@@ -4,6 +4,9 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { exec } from 'node:child_process'
 import fontList from 'font-list'
+// ★ M0a 审查 P1-2：跨进程结果码（§3.3 / §14）—— 渲染层不再与主进程用中文字面量耦合
+//   （core/ 位于 src/src/core/，主进程入口在 src/electron/，故路径为 ../src/core/…）
+import { ResultCode } from '../src/core/model/result-codes'
 
 process.env.DIST = path.join(__dirname, '../dist-renderer')
 
@@ -2320,11 +2323,11 @@ app.whenReady().then(() => {
   // 仅 Windows 平台支持；开发模式下跳过注册表操作（exePath 指向 electron.exe 而非 OncePad.exe）
   ipcMain.handle('set-file-association-group', async (_event, groupId: string, enabled: boolean) => {
     if (process.platform !== 'win32') {
-      return { success: false, error: '仅支持 Windows 平台' }
+      return { success: false, error: ResultCode.UNSUPPORTED_PLATFORM, detail: '仅支持 Windows 平台' }
     }
     const group = FILE_ASSOCIATION_GROUPS.find(g => g.id === groupId)
     if (!group) {
-      return { success: false, error: `未知的文件关联分组: ${groupId}` }
+      return { success: false, error: ResultCode.UNKNOWN_FILE_ASSOCIATION_GROUP, detail: `未知的文件关联分组: ${groupId}` }
     }
 
     // 开发模式下跳过注册表操作（process.execPath 指向 electron.exe）
@@ -2721,7 +2724,7 @@ app.whenReady().then(() => {
         { name: '所有文件', extensions: ['*'] },
       ],
     })
-    if (result.canceled || !result.filePath) return { success: false, error: '用户取消' }
+    if (result.canceled || !result.filePath) return { success: false, error: ResultCode.USER_CANCELLED }
     try {
       fs.writeFileSync(result.filePath, content, 'utf-8')
       // 更新窗口关联文件

@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import './i18n'
+import { applyLanguage } from './i18n'
+// ★ M0a 审查 P1-2：跨进程结果码 —— 不再与主进程用中文字面量比较（§3.3 / §14）
+import { ResultCode } from './core/model/result-codes'
 import type { Note, NoteIndexEntry, NoteColor, NoteType, NoteFormat, Workspace, Tag, NoteQuery, TrashNoteEntry, AppInfo } from './types'
 import { renderMarkdown, detectMarkdownSyntax } from './lib/markdown'
 import { matchShortcut, formatShortcut, detectShortcutConflict, matchesShortcutString } from './lib/shortcuts'
@@ -36,6 +38,12 @@ function App() {
   // 如果 React state 保留 CRLF，match.start 偏移会大于 ta.value.length
   // → setSelectionRange 被 clamp 到末尾 → caret 错位、滚动错位
   // 因此 setText 时统一 normalize（CRLF → LF；单独 CR → LF）
+  //
+  // ★ TODO(M0b)：随 CM6 接入一并删除（设计书 §9.3 / §15 / §16 M0b 验收项）。
+  //   CM6 的 EditorState.doc 不做行尾规范化，CRLF 会被改成 LF —— 与红线①
+  //   （保存字节级保真）冲突。届时改由 core/util/encoding.ts 的 FileMeta
+  //   记录 eol、并在保存时按原 eol 还原（字符串级还原，见设计书 §9.3）。
+  //   现在删除会导致 textarea 场景 caret 错位回归，故 M0a 保守保留。
   const normalizeText = useCallback((s: string): string => s.replace(/\r\n?/g, '\n'), [])
   const [text, setText] = useState('')
   // === 编辑器模式：code=代码编辑模式，preview=MD 渲染阅读模式 ===
@@ -484,7 +492,8 @@ function App() {
       setUiScale(config.uiScale)
       setUiScalePreview(config.uiScale)
       setLanguage(config.language)
-      i18n.changeLanguage(config.language)
+      // ★ M0a 审查 P1-1：先确保语言包就位再切语言，否则会闪一次原始 i18n key
+      void applyLanguage(config.language)
     })
     window.electronAPI.getSystemFonts().then(setSystemFonts)
   }, [])
@@ -1561,9 +1570,10 @@ function App() {
   const handleLanguageChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const lang = e.target.value
     setLanguage(lang)
-    await i18n.changeLanguage(lang)
+    // ★ M0a 审查 P1-1/P1-2：先加载语言包再切换；加载失败由 applyLanguage 回退 zh-CN
+    await applyLanguage(lang)
     await window.electronAPI.setLanguage(lang)
-  }, [i18n])
+  }, [])
 
   const adjustFontSize = useCallback(async (delta: number) => {
     const newSize = Math.min(24, Math.max(12, fontSize + delta))
@@ -1829,7 +1839,7 @@ function App() {
       // v1.1.1 修复 Bug 2：另存为成功后也显示 toast 反馈
       setToastMessage(t('editor.saved'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
-    } else if (!result.success && result.error !== '用户取消') {
+    } else if (!result.success && result.error !== ResultCode.USER_CANCELLED) {
       alert(`另存为失败：${result.error || '未知错误'}`)
     }
   }, [fileInfo, text, t])

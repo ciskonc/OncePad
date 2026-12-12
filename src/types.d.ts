@@ -1,72 +1,43 @@
-export interface HistoryEntry {
-  id: string
-  text: string
-  createdAt: string
+// ============================================================================
+// types.d.ts —— 渲染层类型入口（兼容再导出）
+//
+// 数据模型的单一数据源已迁至 core/model/index.ts（设计书 §3.1）。
+// 此处用 import type + export type 再导出，保持既有
+// `import type { Note } from '../types'` 等写法不变（移动 + 兼容再导出策略）。
+//
+// 平台 / IPC 契约类型（FileContent / SaveFileResult / SaveAsResult / AppInfo /
+// ElectronAPI）保留在本文件 —— 它们描述 preload 桥，M0b 随 PlatformPorts 收敛。
+// ============================================================================
+
+import type {
+  NoteColor,
+  NoteType,
+  NoteFormat,
+  Note,
+  NoteIndexEntry,
+  Workspace,
+  Tag,
+  NoteQuery,
+  HistoryEntry,
+  TrashNoteEntry,
+  AppConfig,
+} from './core/model'
+
+export type {
+  NoteColor,
+  NoteType,
+  NoteFormat,
+  Note,
+  NoteIndexEntry,
+  Workspace,
+  Tag,
+  NoteQuery,
+  HistoryEntry,
+  TrashNoteEntry,
+  AppConfig,
 }
 
-// ===== 笔记存储相关类型（Task 1 新增） =====
-
-// 笔记颜色标记
-export type NoteColor = 'default' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple'
-// 笔记类型：草稿 / 收藏
-export type NoteType = 'draft' | 'pin'
-// 笔记格式：纯文本 / Markdown
-export type NoteFormat = 'plain' | 'md'
-
-// 笔记完整数据结构
-export interface Note {
-  id: string              // UUID v4
-  title: string           // 自动截取首行，可手动修改
-  content: string         // 正文内容
-  type: NoteType          // 草稿 / 收藏
-  tags: string[]          // 标签 ID 数组
-  color: NoteColor        // 颜色标记
-  workspace: string       // 所属工作区 ID（空字符串=默认区）
-  createdAt: string       // ISO 8601
-  updatedAt: string       // ISO 8601
-  expiresAt: string | null // 草稿=创建时间+3天，收藏=null
-  format: NoteFormat      // 纯文本 / Markdown
-  pinned?: boolean        // 是否置顶（仅在收藏列表内生效，置顶笔记显示在列表顶部）
-}
-
-// 笔记索引条目（用于列表展示，避免加载全部正文）
-export interface NoteIndexEntry {
-  id: string
-  title: string
-  type: NoteType
-  color: NoteColor
-  tags: string[]
-  workspace: string
-  updatedAt: string
-  expiresAt: string | null
-  pinned?: boolean        // 是否置顶
-}
-
-// 工作区
-export interface Workspace {
-  id: string
-  name: string
-  icon: string            // emoji 图标
-  createdAt: string
-}
-
-// 标签
-export interface Tag {
-  id: string
-  name: string
-  color: string
-  usageCount: number
-}
-
-// 笔记查询过滤参数
-export interface NoteQuery {
-  workspaceId?: string
-  type?: NoteType
-  tagId?: string
-  searchKeyword?: string
-}
-
-// ===== Task 12: 文件打开/保存相关类型 =====
+// ===== Task 12: 文件打开/保存相关类型（preload 桥契约，留平台层） =====
 
 // 文件内容返回结构（openFile 的返回值）
 export interface FileContent {
@@ -98,74 +69,6 @@ export interface AppInfo {
   node: string
   platform: string
   arch: string
-}
-
-export interface AppConfig {
-  shortcut: string
-  newShortcut: string
-  copyShortcut: string
-  // v1.3.0 需求 3：历史文件面板快捷键（默认 Control+Shift+O）
-  recentFilesShortcut?: string
-  alwaysOnTop: boolean
-  indentType: 'space' | 'tab'
-  indentSize: number
-  fontEn: string
-  fontCn: string
-  fontSize: number
-  fontSplit: boolean
-  uiScale: number
-  language: string
-  windowBounds?: { x: number; y: number; width: number; height: number }
-  closeLastWindowBehavior?: 'hide' | 'confirm' | 'quit'
-  draftTtlDays?: number
-  autoLaunch?: boolean
-  autoLaunchHidden?: boolean
-  // v1.4.0：显示系统原生标题栏（重启生效）；false=内置 WinUI 3 风格标题栏
-  showSystemWindow?: boolean
-  blurToHide?: boolean
-  defaultWorkspaceId?: string
-  showLineNumbers?: boolean
-  lineNumberMode?: 'logical' | 'visual'
-  editorLineHeight?: number
-  editorPadding?: number
-  showMinimap?: boolean
-  // 导航栏按钮显示/隐藏配置
-  navbarButtons?: {
-    pin: boolean
-    color: boolean
-    newBtn: boolean
-    copy: boolean
-    notes: boolean
-    settings: boolean
-    // v1.3.0 需求 3：最近打开文件按钮（用户可在导航栏设置里隐藏）
-    recentFiles: boolean
-    // v1.3.0 后续 3：复制文件路径按钮（用户可在导航栏设置里隐藏）
-    copyPath: boolean
-  }
-  // v1.1.0：是否显示调试面板（默认 false）
-  showDebugTab?: boolean
-  // v1.1.0：序号补全开关（VS Code 风格 inline suggestion，默认 false）
-  enableSequenceSuggestion?: boolean
-  // v1.1.0：序号补全接受方式（方案 B：仅 Tab/Enter，移除"继续输入即接受"）
-  seqAcceptOnTab?: boolean
-  seqAcceptOnEnter?: boolean
-  // v1.2.0 P0-A：链接点击行为（direct=直接系统浏览器打开，ask=弹窗询问）
-  linkClickBehavior?: 'direct' | 'ask'
-  // v1.2.0 P0-B：已启用的文件关联分组 ID 列表（动态注册到注册表）
-  fileAssociationGroups?: string[]
-}
-
-// ===== 回收站条目类型（回收站机制新增） =====
-export interface TrashNoteEntry {
-  id: string
-  title: string
-  type: NoteType
-  color: NoteColor
-  tags: string[]
-  workspace: string
-  format: NoteFormat
-  deletedAt: string
-  expiresAt: string
 }
 
 export interface ElectronAPI {

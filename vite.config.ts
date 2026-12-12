@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import electron from 'vite-plugin-electron'
-import renderer from 'vite-plugin-electron-renderer'
 
 export default defineConfig({
+  // v2 清理（设计书 §15）：vite-plugin-electron-renderer 为空转依赖（仅贡献 base:'./'），
+  // 已删除；其唯一作用直接写进此处。删除后 npm run build 仍产出相对路径资源（file:// 可用）。
+  base: './',
   build: {
     outDir: 'dist-renderer',
   },
@@ -30,6 +32,5 @@ export default defineConfig({
         },
       },
     ]),
-    renderer(),
   ],
 })
