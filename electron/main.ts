@@ -11,6 +11,11 @@ import { ResultCode } from '../src/core/model/result-codes'
 //   （设计书 §3.1 platform/electron / §9.3 保真保存 / §10.5 CSP / §3.3 schema 校验）
 import { createFsPort } from '../src/platform/electron/fs-port'
 import { installCsp } from '../src/platform/electron/csp'
+// ★ M1 收尾：StorePort 收敛 —— 设置域模块（§3.4 platform/electron 按域分模块）。
+//   配置模型/规范化、StorePort 文件实现、设置类 IPC 注册均落在 settings/ 下。
+import { createConfigStore, type ConfigStore } from '../src/platform/electron/settings/config-store'
+import { registerSettingsIpc } from '../src/platform/electron/settings/ipc-settings'
+import { normalizeFontName, DEFAULT_SHORTCUT, type SettingsConfig } from '../src/platform/electron/settings/config-normalize'
 import { validateNote } from '../src/core/config/schema'
 import type { FileMeta } from '../src/core/kernel/ports/fs'
 // ★ 对抗审查 P1-1/P1-3：meta 缺失时的编码探测 + iconv 往返校验（替代盲写）
@@ -60,6 +65,9 @@ if (customUserDataDir) {
 
 // Config and history file paths
 const configPath = path.join(app.getPath('userData'), 'config.json')
+// ★ M1 收敛：设置域 StorePort（统一 KV + schema 校验，设计书 §3.2 / §3.4）。
+//   全部设置类配置读写经此端口；写入由 validateAppConfig 做门禁。
+const configStore: ConfigStore = createConfigStore({ configPath })
 const historyPath = path.join(app.getPath('userData'), 'history.json')
 
 // ===== 笔记存储路径（Task 1 新增） =====
@@ -108,25 +116,6 @@ function writeErrorLog(level: string, message: string): void {
   }
 }
 
-// v1.2.0 #5：字体名引号规范化（与 src/lib/format.ts 中 normalizeFontName 逻辑一致）
-// 去除首尾引号（ASCII双引号/单引号/中文弯引号），避免 CSS 双重引号解析失败
-function normalizeFontName(fontName: string): string {
-  if (typeof fontName !== 'string') return ''
-  let s = fontName.trim()
-  while (s.length >= 2) {
-    const first = s[0]
-    const last = s[s.length - 1]
-    const isQuoted =
-      (first === '"' && last === '"') ||
-      (first === "'" && last === "'") ||
-      (first === '\u201C' && last === '\u201D') ||
-      (first === '\u2018' && last === '\u2019')
-    if (!isQuoted) break
-    s = s.slice(1, -1).trim()
-  }
-  return s
-}
-
 // v1.2.0 #6：根据 draftTtlDays 计算草稿过期时间（毫秒）
 // 支持的值：1/2/3/7/30/365 天，默认 3 天
 function getDraftTtlMs(days: number): number {
@@ -135,83 +124,42 @@ function getDraftTtlMs(days: number): number {
   return d * 24 * 60 * 60 * 1000
 }
 
-const defaultMod = 'Control'
-// v1.1.0：默认快捷键调整为 Alt+Q（单手可触），新建/复制默认为空（用户按需配置）
-const defaultShortcut = 'Alt+Q'
-const defaultNewShortcut = ''
-const defaultCopyShortcut = ''
-// v1.3.0 需求 3：默认 Ctrl+Shift+O 唤起历史文件面板（用户可在设置里改）
-const defaultRecentFilesShortcut = 'Control+Shift+O'
-
-const shortcutValidator = /^(Command|Control|Alt|Shift|Meta|Super)(\+(Command|Control|Alt|Shift|Meta|Super))*\+[A-Za-z0-9]$/
-
-interface Config {
-  shortcut: string
-  newShortcut: string
-  copyShortcut: string
-  // v1.3.0 需求 3：历史打开文件面板快捷键（默认 Ctrl+Shift+O）
-  recentFilesShortcut?: string
-  alwaysOnTop: boolean
-  indentType: 'space' | 'tab'
-  indentSize: number
-  fontEn: string
-  fontCn: string
-  fontSize: number
-  fontSplit: boolean
-  uiScale: number
-  language: string
-  // 窗口尺寸/位置记忆（用户调整后持久化，下次启动恢复）
-  windowBounds?: { x: number; y: number; width: number; height: number }
-  // 关闭最后一个窗口时的行为：hide=隐藏到托盘（默认），confirm=弹窗确认退出，quit=直接退出
-  closeLastWindowBehavior?: 'hide' | 'confirm' | 'quit'
-  // 草稿自动清理时长（天）：1/2/3/7，默认 3 天
-  draftTtlDays?: number
-  // 开机自启：默认关闭，用户勾选后系统开机时自动启动
-  autoLaunch?: boolean
-  // 开机自启后隐藏到后台：仅当 autoLaunch=true 时生效，启动后不显示窗口
-  autoLaunchHidden?: boolean
-  // v1.4.0：显示系统原生标题栏（重启应用后生效）；false=WinUI 3 风格内置标题栏
-  showSystemWindow?: boolean
-  // 失焦自动隐藏：窗口失去焦点时自动隐藏到托盘（可配置，默认关闭）
-  blurToHide?: boolean
-  // 默认新建笔记工作区 ID（空字符串=默认工作区，新建笔记自动归入此工作区）
-  defaultWorkspaceId?: string
-  // 行号显示：在编辑区最左侧显示行号（默认关闭，方便代码类文件阅读）
-  showLineNumbers?: boolean
-  // 行号模式：logical=逻辑行号（按换行符分割，不回车算同行，适合代码），visual=视觉行号（软换行后每行都编号，适合阅读）
-  lineNumberMode?: 'logical' | 'visual'
-  // ★ M1 ④：Typora 式空行（普通段落 Enter 插空行=真·新段落；默认 false，D11 / §5.2）
-  typoraBlankLine?: boolean
-  // 编辑器行高：默认 1.7，范围 1.2-2.4
-  editorLineHeight?: number
-  // 编辑器内边距（px）：默认 24，范围 8-48
-  editorPadding?: number
-  // 缩略图（minimap）：在编辑区右侧显示文档缩略图，支持快速跳转（默认关闭）
-  showMinimap?: boolean
-  // 导航栏按钮显示/隐藏配置：用户可自定义导航栏上哪些按钮可见
-  // 所有按钮默认显示，用户可在设置面板"外观"中关闭不需要的按钮
-  navbarButtons?: {
-    pin: boolean      // 收藏按钮
-    color: boolean    // 颜色标记按钮
-    newBtn: boolean   // 新建按钮
-    copy: boolean     // 复制按钮
-    notes: boolean    // 笔记列表按钮
-    settings: boolean // 设置按钮
+// ★ M1 收敛：set-draft-ttl-days 的笔记域副作用 —— TTL 变更时重算所有草稿的
+//   expiresAt（原 handler 内逻辑逐字保留）。
+//   问题：用户从 3 天改成 1 年后，已有草稿的 expiresAt 仍为 createdAt + 3 天，
+//   3 天后仍会被清除。修复：遍历所有草稿，按 createdAt 重算
+//   expiresAt = createdAt + newTtl，同时更新笔记文件与索引，确保
+//   cleanupExpiredNotes 和 isExpiringSoon 都基于一致的 expiresAt。
+function recalcAllDraftExpiry(days: number): void {
+  const newTtlMs = getDraftTtlMs(days)
+  const index = loadNoteIndex()
+  let updated = false
+  for (const entry of index) {
+    if (entry.type !== 'draft') continue
+    try {
+      const notePath = path.join(notesDir, `${entry.id}.json`)
+      if (!fs.existsSync(notePath)) continue
+      const note: Note = JSON.parse(fs.readFileSync(notePath, 'utf-8'))
+      if (!note.createdAt) continue
+      const newExpiresAt = new Date(new Date(note.createdAt).getTime() + newTtlMs).toISOString()
+      note.expiresAt = newExpiresAt
+      fs.writeFileSync(notePath, JSON.stringify(note, null, 2))
+      entry.expiresAt = newExpiresAt
+      updated = true
+    } catch (e) {
+      console.error(`更新草稿 ${entry.id} 的 expiresAt 失败:`, e)
+    }
   }
-  // v1.1.0：是否显示调试面板（默认 false，用户在管理标签页启用）
-  showDebugTab?: boolean
-  // v1.1.0：序号补全开关（VS Code 风格 inline suggestion，默认 false，用户手动开启）
-  enableSequenceSuggestion?: boolean
-  // v1.1.0：序号补全接受方式（方案 B：仅 Tab/Enter，移除"继续输入即接受"）
-  // Tab 键接受建议
-  seqAcceptOnTab?: boolean
-  // Enter 键接受建议（注意：启用后双回车退出列表行为将改变）
-  seqAcceptOnEnter?: boolean
-  // v1.2.0 P0-A：链接点击行为（direct=直接系统浏览器打开，ask=弹窗询问）
-  linkClickBehavior?: 'direct' | 'ask'
-  // v1.2.0 P0-B：已启用的文件关联分组 ID 列表（用户在设置中手动开启，动态注册到注册表）
-  fileAssociationGroups?: string[]
+  if (updated) {
+    saveNoteIndex(index)
+    console.log(`TTL 变更为 ${days} 天，已更新所有草稿的 expiresAt`)
+  }
 }
+
+// ★ M1 收敛：持久化 Config 模型已迁至设置域，单一真相源为
+//   settings/config-normalize.ts 的 SettingsConfig（字段集与旧接口一致）。
+//   此处仅保留类型别名，供 createWindow / registerShortcut 等窗口域函数使用。
+type Config = SettingsConfig
 
 interface HistoryEntry {
   id: string
@@ -440,156 +388,6 @@ function execAsync(cmd: string): Promise<string> {
       else resolve(stdout)
     })
   })
-}
-
-function loadConfig(): Config {
-  try {
-    if (fs.existsSync(configPath)) {
-      const saved = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
-      // v1.1.0 迁移：旧默认 Control+J → 新默认 Alt+Q
-      const migratedShortcut = saved.shortcut === `${defaultMod}+J` ? defaultShortcut : (saved.shortcut || defaultShortcut)
-      return {
-        shortcut: migratedShortcut,
-        newShortcut: typeof saved.newShortcut === 'string' && saved.newShortcut === ''
-          ? '' // 空字符串允许（v1.1.0 新建/复制默认为空）
-          : (typeof saved.newShortcut === 'string' && shortcutValidator.test(saved.newShortcut)
-            ? saved.newShortcut
-            : defaultNewShortcut),
-        copyShortcut: typeof saved.copyShortcut === 'string' && saved.copyShortcut === ''
-          ? '' // 空字符串允许（v1.1.0 新建/复制默认为空）
-          : (typeof saved.copyShortcut === 'string' && shortcutValidator.test(saved.copyShortcut)
-            ? saved.copyShortcut
-            : defaultCopyShortcut),
-        recentFilesShortcut: typeof saved.recentFilesShortcut === 'string' && shortcutValidator.test(saved.recentFilesShortcut)
-          ? saved.recentFilesShortcut
-          : defaultRecentFilesShortcut,
-        alwaysOnTop: saved.alwaysOnTop === true,
-        indentType: saved.indentType === 'tab' ? 'tab' : 'space',
-        indentSize: [2, 4, 6, 8].includes(Number(saved.indentSize)) ? Number(saved.indentSize) : 2,
-        // v1.2.0 #5：对加载的字体名进行引号规范化，处理旧数据中可能残留的引号
-        fontEn: normalizeFontName(typeof saved.fontEn === 'string' && saved.fontEn ? saved.fontEn : 'SF Mono'),
-        fontCn: normalizeFontName(typeof saved.fontCn === 'string' && saved.fontCn ? saved.fontCn : 'Microsoft YaHei'),
-        fontSize: Number.isFinite(Number(saved.fontSize)) && Number(saved.fontSize) >= 12 && Number(saved.fontSize) <= 24
-          ? Number(saved.fontSize)
-          : 14,
-        fontSplit: saved.fontSplit === true,
-        uiScale: Number.isFinite(Number(saved.uiScale)) && Number(saved.uiScale) >= 80 && Number(saved.uiScale) <= 200
-          ? Number(saved.uiScale)
-          : 100,
-        language: typeof saved.language === 'string' && ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru', 'it'].includes(saved.language) ? saved.language : 'zh-CN',
-        windowBounds: saved.windowBounds && typeof saved.windowBounds === 'object'
-          && Number.isFinite(saved.windowBounds.width) && saved.windowBounds.width >= 300
-          && Number.isFinite(saved.windowBounds.height) && saved.windowBounds.height >= 200
-          ? { x: saved.windowBounds.x, y: saved.windowBounds.y, width: saved.windowBounds.width, height: saved.windowBounds.height }
-          : undefined,
-        closeLastWindowBehavior: ['hide', 'confirm', 'quit'].includes(saved.closeLastWindowBehavior)
-          ? saved.closeLastWindowBehavior
-          : 'hide',
-        draftTtlDays: [1, 2, 3, 7, 30, 365].includes(Number(saved.draftTtlDays)) ? Number(saved.draftTtlDays) : 3,
-        autoLaunch: saved.autoLaunch === true,
-        autoLaunchHidden: saved.autoLaunchHidden === true,
-        // v1.4.0：系统标题栏开关（默认关闭=内置 WinUI 3 标题栏）
-        showSystemWindow: saved.showSystemWindow === true,
-        // 修复：必须显式加载 blurToHide 字段，否则 newWin.on('blur') 读取时始终为 undefined
-        blurToHide: saved.blurToHide === true,
-        // 修复：必须显式加载 defaultWorkspaceId 字段，否则新建笔记时无法使用默认工作区
-        defaultWorkspaceId: typeof saved.defaultWorkspaceId === 'string' ? saved.defaultWorkspaceId : '',
-        // 行号显示：从配置加载，默认关闭
-        showLineNumbers: saved.showLineNumbers === true,
-        // 行号模式：默认 logical（逻辑行号），适合代码编辑
-        lineNumberMode: saved.lineNumberMode === 'visual' ? 'visual' : 'logical',
-        // ★ M1 ④：Typora 式空行（默认关，D11）
-        typoraBlankLine: saved.typoraBlankLine === true,
-        // 编辑器行高：默认 1.7，范围 1.2-2.4
-        editorLineHeight: Number.isFinite(Number(saved.editorLineHeight)) && Number(saved.editorLineHeight) >= 1.2 && Number(saved.editorLineHeight) <= 2.4
-          ? Number(saved.editorLineHeight)
-          : 1.7,
-        // 编辑器内边距：默认 24，范围 8-48
-        editorPadding: Number.isFinite(Number(saved.editorPadding)) && Number(saved.editorPadding) >= 8 && Number(saved.editorPadding) <= 48
-          ? Number(saved.editorPadding)
-          : 24,
-        // 缩略图（minimap）开关
-        showMinimap: saved.showMinimap === true,
-        // 导航栏按钮显示/隐藏配置（兼容旧配置，缺失字段默认 true）
-        navbarButtons: {
-          pin: saved.navbarButtons?.pin !== false,
-          color: saved.navbarButtons?.color !== false,
-          newBtn: saved.navbarButtons?.newBtn !== false,
-          copy: saved.navbarButtons?.copy !== false,
-          notes: saved.navbarButtons?.notes !== false,
-          settings: saved.navbarButtons?.settings !== false,
-          // v1.3.0 需求 3：最近打开文件按钮（默认显示）
-          recentFiles: saved.navbarButtons?.recentFiles !== false,
-          // v1.3.0 后续 3：复制文件路径按钮（默认隐藏）
-          copyPath: saved.navbarButtons?.copyPath === true,
-        },
-        // v1.1.0：调试面板开关（默认 false）
-        showDebugTab: saved.showDebugTab === true,
-        // v1.1.0：序号补全开关（默认 false，用户手动开启）
-        enableSequenceSuggestion: saved.enableSequenceSuggestion === true,
-        // v1.1.0：序号补全接受方式（方案 B：仅 Tab/Enter，移除"继续输入即接受"）
-        seqAcceptOnTab: saved.seqAcceptOnTab !== false,
-        seqAcceptOnEnter: saved.seqAcceptOnEnter === true,
-        // v1.2.0 P0-A：链接点击行为（direct=直接系统浏览器打开，ask=弹窗询问）
-        linkClickBehavior: saved.linkClickBehavior === 'ask' ? 'ask' : 'direct',
-        // v1.2.0 P0-B：已启用的文件关联分组 ID 列表（动态注册到注册表）
-        fileAssociationGroups: Array.isArray(saved.fileAssociationGroups) ? saved.fileAssociationGroups.filter((g: unknown) => typeof g === 'string') : [],
-      }
-    }
-  } catch {}
-  return {
-    shortcut: defaultShortcut,
-    newShortcut: defaultNewShortcut,
-    copyShortcut: defaultCopyShortcut,
-    alwaysOnTop: false,
-    indentType: 'space',
-    indentSize: 2,
-    fontEn: 'SF Mono',
-    fontCn: 'Microsoft YaHei',
-    fontSize: 14,
-    fontSplit: false,
-    uiScale: 100,
-    language: 'zh-CN',
-    closeLastWindowBehavior: 'hide',
-    draftTtlDays: 3,
-    autoLaunch: false,
-    autoLaunchHidden: false,
-    // v1.4.0：默认使用内置 WinUI 3 风格标题栏
-    showSystemWindow: false,
-    // 默认关闭失焦自动隐藏（用户需手动在设置中开启）
-    blurToHide: false,
-    // 默认工作区为空字符串（=默认工作区）
-    defaultWorkspaceId: '',
-    // 行号显示默认关闭
-    showLineNumbers: false,
-    // 默认逻辑行号模式
-    lineNumberMode: 'logical',
-    // ★ M1 ④：默认关闭 Typora 式空行（D11 / v1 习惯）
-    typoraBlankLine: false,
-    // 默认行高 1.7
-    editorLineHeight: 1.7,
-    // 默认内边距 24px
-    editorPadding: 24,
-    // 默认关闭缩略图
-    showMinimap: false,
-    // 默认所有导航栏按钮可见
-    navbarButtons: {
-      pin: true,
-      color: true,
-      newBtn: true,
-      copy: true,
-      notes: true,
-      settings: true,
-    },
-    // v1.2.0 P0-A：默认直接用系统浏览器打开链接
-    linkClickBehavior: 'direct',
-    // v1.2.0 P0-B：默认不启用任何可选文件关联分组
-    fileAssociationGroups: [],
-  }
-}
-
-function saveConfig(config: Config) {
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2))
 }
 
 function loadHistory(): HistoryEntry[] {
@@ -1390,7 +1188,7 @@ function loadFileToNewWindow(filePath: string) {
     console.error('文件路径无效或不存在:', filePath)
     return
   }
-  const config = loadConfig()
+  const config = configStore.readConfig()
   createWindow(config, resolved)
 }
 
@@ -1434,7 +1232,7 @@ function createTray() {
         // 显示第一个可见窗口，或恢复第一个隐藏窗口
         const wins = Array.from(windows.values())
         if (wins.length === 0) {
-          createWindow(loadConfig())
+          createWindow(configStore.readConfig())
           return
         }
         const visible = wins.find(w => w.isVisible())
@@ -1449,7 +1247,7 @@ function createTray() {
     {
       label: '新建笔记',
       click: () => {
-        createWindow(loadConfig())
+        createWindow(configStore.readConfig())
       },
     },
     { type: 'separator' },
@@ -1471,7 +1269,7 @@ function createTray() {
   tray.on('click', () => {
     const wins = Array.from(windows.values())
     if (wins.length === 0) {
-      createWindow(loadConfig())
+      createWindow(configStore.readConfig())
       return
     }
     const visible = wins.find(w => w.isVisible())
@@ -1571,9 +1369,9 @@ function createWindow(config: Config, filePath?: string) {
     boundsSaveTimer = setTimeout(() => {
       try {
         const currentBounds = newWin.getNormalBounds()
-        const cfg = loadConfig()
+        const cfg = configStore.readConfig()
         cfg.windowBounds = { x: currentBounds.x, y: currentBounds.y, width: currentBounds.width, height: currentBounds.height }
-        saveConfig(cfg)
+        configStore.writeConfig(cfg)
       } catch {}
     }, 500)
   }
@@ -1582,7 +1380,7 @@ function createWindow(config: Config, filePath?: string) {
 
   // 失焦自动隐藏：窗口失去焦点时自动隐藏到托盘（可配置）
   newWin.on('blur', () => {
-    const cfg = loadConfig()
+    const cfg = configStore.readConfig()
     if (cfg.blurToHide === true) {
       newWin.hide()
     }
@@ -1601,9 +1399,9 @@ function createWindow(config: Config, filePath?: string) {
     // 关闭时立即保存窗口尺寸/位置
     try {
       const currentBounds = newWin.getNormalBounds()
-      const cfg = loadConfig()
+      const cfg = configStore.readConfig()
       cfg.windowBounds = { x: currentBounds.x, y: currentBounds.y, width: currentBounds.width, height: currentBounds.height }
-      saveConfig(cfg)
+      configStore.writeConfig(cfg)
     } catch {}
     if (boundsSaveTimer) clearTimeout(boundsSaveTimer)
     // 关闭时复制该窗口文本到剪贴板并保存到历史
@@ -1697,7 +1495,7 @@ function createWindow(config: Config, filePath?: string) {
 
 function toggleWindow() {
   if (windows.size === 0) {
-    createWindow(loadConfig())
+    createWindow(configStore.readConfig())
     return
   }
   // 检查是否有可见窗口
@@ -1759,7 +1557,7 @@ function registerShortcut(config: Config) {
   } catch {
     // fallback 也使用 Alt+Q（不再用 Control+J）
     try {
-      globalShortcut.register(defaultShortcut, toggleWindow)
+      globalShortcut.register(DEFAULT_SHORTCUT, toggleWindow)
     } catch {}
   }
 }
@@ -1803,7 +1601,7 @@ if (!gotTheLock) {
         lastWin.focus()
       } else {
         // 没有窗口则创建新窗口
-        createWindow(loadConfig())
+        createWindow(configStore.readConfig())
       }
     }
   })
@@ -1852,12 +1650,53 @@ app.whenReady().then(() => {
   //   §20.7 已实测 onHeadersReceived 对 file:// 主文档触发。
   installCsp(!!VITE_DEV_SERVER_URL)
 
-  const config = loadConfig()
+  const config = configStore.readConfig()
   // 如果启动时带有文件路径参数，创建窗口时加载该文件
   createWindow(config, initialFilePath || undefined)
   registerShortcut(config)
   // 创建系统托盘（支持隐藏到托盘、失焦自动隐藏、单击托盘恢复窗口）
   createTray()
+
+  // ★ M1 收敛：设置类 IPC 统一注册到设置域模块（platform/electron/settings/）。
+  //   存储读写经 configStore（StorePort + validateAppConfig 门禁）；
+  //   窗口 / 系统 / 笔记域的副作用通过下列回调注入（行为与原 handler 一致）。
+  registerSettingsIpc({
+    store: configStore,
+    registerIpc: (channel, handler) => {
+      ipcMain.handle(channel, handler)
+    },
+    applyShortcut: (config) => {
+      registerShortcut(config)
+    },
+    applyAlwaysOnTop: (value) => {
+      // 应用到所有窗口
+      for (const w of windows.values()) w.setAlwaysOnTop(value)
+    },
+    rebuildWindow: (event, config) => {
+      // v1.4.2：立即重建窗口使新窗口按钮模式生效（无需手动重启应用）
+      const oldWin = BrowserWindow.fromWebContents(event.sender)
+      if (oldWin) {
+        setImmediate(() => {
+          try {
+            createWindow(config)
+            oldWin.destroy()
+          } catch {
+            // 重建失败时保留原窗口
+          }
+        })
+      }
+    },
+    applyLoginItem: (enabled, hidden) => {
+      // 调用 Electron 系统 API 设置登录项
+      app.setLoginItemSettings({
+        openAtLogin: enabled,
+        args: enabled && hidden ? ['--hidden'] : [],
+      })
+    },
+    recalcDraftExpiry: (days) => {
+      recalcAllDraftExpiry(days)
+    },
+  })
 
   // IPC handlers
   ipcMain.handle('get-history', () => {
@@ -1897,63 +1736,11 @@ app.whenReady().then(() => {
     windowTexts.set(event.sender.id, text)
   })
 
-  ipcMain.handle('get-config', () => {
-    return loadConfig()
-  })
 
-  ipcMain.handle('set-shortcut', (_event, shortcut: string) => {
-    // v1.1.0：允许空字符串（禁用快捷键）或合法快捷键
-    if (shortcut !== '' && !shortcutValidator.test(shortcut)) return false
-    const config = loadConfig()
-    config.shortcut = shortcut
-    saveConfig(config)
-    registerShortcut(config)
-    return true
-  })
 
-  ipcMain.handle('set-local-shortcut', (_event, name: string, shortcut: string) => {
-    // v1.3.0 需求 3：扩展支持 'recentFiles' 历史文件面板快捷键
-    if (name !== 'new' && name !== 'copy' && name !== 'recentFiles') return false
-    // v1.1.0：允许空字符串（禁用快捷键）或合法快捷键
-    if (shortcut !== '' && !shortcutValidator.test(shortcut)) return false
-    const config = loadConfig()
-    if (name === 'new') {
-      config.newShortcut = shortcut
-    } else if (name === 'copy') {
-      config.copyShortcut = shortcut
-    } else if (name === 'recentFiles') {
-      config.recentFilesShortcut = shortcut
-    }
-    saveConfig(config)
-    return true
-  })
 
-  ipcMain.handle('set-always-on-top', (_event, alwaysOnTop: boolean) => {
-    const config = loadConfig()
-    config.alwaysOnTop = alwaysOnTop === true
-    saveConfig(config)
-    // 应用到所有窗口
-    for (const w of windows.values()) {
-      w.setAlwaysOnTop(config.alwaysOnTop)
-    }
-    return config.alwaysOnTop
-  })
 
-  ipcMain.handle('set-close-last-window-behavior', (_event, behavior: string) => {
-    const valid: string[] = ['hide', 'confirm', 'quit']
-    if (!valid.includes(behavior)) return false
-    const config = loadConfig()
-    config.closeLastWindowBehavior = behavior as 'hide' | 'confirm' | 'quit'
-    saveConfig(config)
-    return true
-  })
 
-  ipcMain.handle('set-indent', (_event, indentType: string, indentSize: number) => {
-    const config = loadConfig()
-    config.indentType = indentType === 'tab' ? 'tab' : 'space'
-    config.indentSize = [2, 4, 6, 8].includes(indentSize) ? indentSize : 2
-    saveConfig(config)
-  })
 
   ipcMain.handle('get-system-fonts', async () => {
     try {
@@ -1967,55 +1754,11 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('set-font-en', (_event, fontEn: string) => {
-    if (typeof fontEn !== 'string' || !fontEn) return false
-    const config = loadConfig()
-    config.fontEn = fontEn
-    saveConfig(config)
-    return true
-  })
 
-  ipcMain.handle('set-font-cn', (_event, fontCn: string) => {
-    if (typeof fontCn !== 'string' || !fontCn) return false
-    const config = loadConfig()
-    config.fontCn = fontCn
-    saveConfig(config)
-    return true
-  })
 
-  ipcMain.handle('set-font-size', (_event, fontSize: number) => {
-    const size = Number(fontSize)
-    if (!Number.isFinite(size) || size < 12 || size > 24) return false
-    const config = loadConfig()
-    config.fontSize = size
-    saveConfig(config)
-    return true
-  })
 
-  ipcMain.handle('set-font-split', (_event, fontSplit: boolean) => {
-    const config = loadConfig()
-    config.fontSplit = fontSplit === true
-    saveConfig(config)
-    return true
-  })
 
-  ipcMain.handle('set-ui-scale', (_event, uiScale: number) => {
-    const scale = Number(uiScale)
-    if (!Number.isFinite(scale) || scale < 80 || scale > 200) return false
-    const config = loadConfig()
-    config.uiScale = scale
-    saveConfig(config)
-    return true
-  })
 
-  ipcMain.handle('set-language', (_event, language: string) => {
-    const VALID_LANGUAGES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru', 'it']
-    if (typeof language !== 'string' || !VALID_LANGUAGES.includes(language)) return false
-    const config = loadConfig()
-    config.language = language
-    saveConfig(config)
-    return true
-  })
 
   ipcMain.handle('hide-window', (event) => {
     // 隐藏发起请求的窗口（支持多窗口）
@@ -2041,7 +1784,7 @@ app.whenReady().then(() => {
     }
 
     // 是最后一个窗口，根据配置决定行为
-    const config = loadConfig()
+    const config = configStore.readConfig()
     const behavior = config.closeLastWindowBehavior || 'hide'
 
     if (behavior === 'hide') {
@@ -2186,87 +1929,9 @@ app.whenReady().then(() => {
     return loadTrashIndex()
   })
 
-  // 设置草稿自动清理时长（天）
-  // v1.2.0 #6：新增 30 天（1 个月）和 365 天（1 年）选项
-  ipcMain.handle('set-draft-ttl-days', (_event, days: number) => {
-    if (![1, 2, 3, 7, 30, 365].includes(Number(days))) return false
-    const config = loadConfig()
-    config.draftTtlDays = Number(days)
-    saveConfig(config)
 
-    // v1.2.0 #6：当 TTL 改变时，重新计算所有现有草稿的 expiresAt
-    // 问题：用户从3天改成1年后，已有草稿的 expiresAt 仍为 createdAt + 3天，3天后仍会被清除
-    // 修复：遍历所有草稿，根据其 createdAt 重新计算 expiresAt = createdAt + newTtl
-    // 同时更新笔记文件和索引，确保 cleanupExpiredNotes 和 isExpiringSoon 都基于一致的 expiresAt
-    const newTtlMs = getDraftTtlMs(Number(days))
-    const index = loadNoteIndex()
-    let updated = false
-    for (const entry of index) {
-      if (entry.type !== 'draft') continue
-      try {
-        const notePath = path.join(notesDir, `${entry.id}.json`)
-        if (!fs.existsSync(notePath)) continue
-        const note: Note = JSON.parse(fs.readFileSync(notePath, 'utf-8'))
-        if (!note.createdAt) continue
-        const newExpiresAt = new Date(new Date(note.createdAt).getTime() + newTtlMs).toISOString()
-        note.expiresAt = newExpiresAt
-        fs.writeFileSync(notePath, JSON.stringify(note, null, 2))
-        entry.expiresAt = newExpiresAt
-        updated = true
-      } catch (e) {
-        console.error(`更新草稿 ${entry.id} 的 expiresAt 失败:`, e)
-      }
-    }
-    if (updated) {
-      saveNoteIndex(index)
-      console.log(`TTL 变更为 ${days} 天，已更新所有草稿的 expiresAt`)
-    }
 
-    return true
-  })
 
-  // 设置开机自启：调用系统 API 注册/取消登录项
-  ipcMain.handle('set-auto-launch', (_event, enabled: boolean, hidden: boolean) => {
-    const config = loadConfig()
-    config.autoLaunch = enabled === true
-    config.autoLaunchHidden = hidden === true
-    saveConfig(config)
-    // 调用 Electron 系统 API 设置登录项
-    // hidden=true 时通过 --hidden 参数传递，启动时检测此参数隐藏窗口
-    app.setLoginItemSettings({
-      openAtLogin: enabled === true,
-      args: enabled === true && hidden === true ? ['--hidden'] : [],
-    })
-    return true
-  })
-
-  // 失焦自动隐藏开关
-  ipcMain.handle('set-blur-to-hide', (_event, enabled: boolean) => {
-    const config = loadConfig()
-    config.blurToHide = enabled === true
-    saveConfig(config)
-    return true
-  })
-
-  // v1.4.0：显示系统窗口开关（持久化，重启应用后生效）
-  ipcMain.handle('set-show-system-window', (event, enabled: boolean) => {
-    const config = loadConfig()
-    config.showSystemWindow = enabled === true
-    saveConfig(config)
-    // v1.4.2：立即重建窗口使新窗口按钮模式生效（无需手动重启应用）
-    const oldWin = BrowserWindow.fromWebContents(event.sender)
-    if (oldWin) {
-      setImmediate(() => {
-        try {
-          createWindow(config)
-          oldWin.destroy()
-        } catch {
-          // 重建失败时保留原窗口
-        }
-      })
-    }
-    return true
-  })
 
   // v1.4.0：WinUI 3 内置标题栏窗口控制（最小化/最大化切换/查询）
   ipcMain.handle('minimize-window', (event) => {
@@ -2298,82 +1963,18 @@ app.whenReady().then(() => {
     }
   })
 
-  // 行号显示开关：开启后在编辑区最左侧显示行号
-  ipcMain.handle('set-show-line-numbers', (_event, enabled: boolean) => {
-    const config = loadConfig()
-    config.showLineNumbers = enabled === true
-    saveConfig(config)
-    return true
-  })
 
-  // 行号模式设置：logical=逻辑行号，visual=视觉行号
-  ipcMain.handle('set-line-number-mode', (_event, mode: 'logical' | 'visual') => {
-    const config = loadConfig()
-    config.lineNumberMode = mode === 'visual' ? 'visual' : 'logical'
-    saveConfig(config)
-    return true
-  })
 
-  // ★ M1 ④：Typora 式空行设置（普通段落 Enter 插空行；默认关，D11 / §5.2）
-  ipcMain.handle('set-typora-blank-line', (_event, enabled: boolean) => {
-    const config = loadConfig()
-    config.typoraBlankLine = enabled === true
-    saveConfig(config)
-    return true
-  })
 
-  // 编辑器行高设置
-  ipcMain.handle('set-editor-line-height', (_event, value: number) => {
-    const config = loadConfig()
-    config.editorLineHeight = Number.isFinite(value) && value >= 1.2 && value <= 2.4 ? value : 1.7
-    saveConfig(config)
-    return true
-  })
 
-  // 编辑器内边距设置
-  ipcMain.handle('set-editor-padding', (_event, value: number) => {
-    const config = loadConfig()
-    config.editorPadding = Number.isFinite(value) && value >= 8 && value <= 48 ? value : 24
-    saveConfig(config)
-    return true
-  })
 
-  // 缩略图（minimap）开关设置
-  ipcMain.handle('set-show-minimap', (_event, enabled: boolean) => {
-    const config = loadConfig()
-    config.showMinimap = enabled === true
-    saveConfig(config)
-    return true
-  })
 
-  // v1.1.0：序号补全开关设置（VS Code 风格 inline suggestion）
-  ipcMain.handle('set-enable-sequence-suggestion', (_event, enabled: boolean) => {
-    const config = loadConfig()
-    config.enableSequenceSuggestion = enabled === true
-    saveConfig(config)
-    return true
-  })
 
-  // v1.1.0：序号补全接受方式设置（方案 B：仅 tab / enter）
-  ipcMain.handle('set-seq-accept-mode', (_event, mode: string, enabled: boolean) => {
-    const config = loadConfig()
-    if (mode === 'tab') config.seqAcceptOnTab = enabled === true
-    else if (mode === 'enter') config.seqAcceptOnEnter = enabled === true
-    saveConfig(config)
-    return true
-  })
 
-  // v1.2.0 P0-A：链接点击行为设置（direct=直接打开，ask=弹窗询问）
-  ipcMain.handle('set-link-click-behavior', (_event, behavior: string) => {
-    const config = loadConfig()
-    config.linkClickBehavior = behavior === 'ask' ? 'ask' : 'direct'
-    saveConfig(config)
-    return true
-  })
 
   // v1.2.0 P0-B：获取可选文件关联分组列表及当前启用状态
   ipcMain.handle('get-file-association-groups', async () => {
-    const config = loadConfig()
+    const config = configStore.readConfig()
     const enabledGroups = config.fileAssociationGroups || []
     return FILE_ASSOCIATION_GROUPS.map(g => ({
       id: g.id,
@@ -2399,12 +2000,12 @@ app.whenReady().then(() => {
     const isDev = !!VITE_DEV_SERVER_URL
     if (isDev) {
       // 仍然更新 config，以便用户在打包版中看到设置生效
-      const config = loadConfig()
+      const config = configStore.readConfig()
       const groups = new Set(config.fileAssociationGroups || [])
       if (enabled) groups.add(groupId)
       else groups.delete(groupId)
       config.fileAssociationGroups = Array.from(groups)
-      saveConfig(config)
+      configStore.writeConfig(config)
       return { success: true, dev: true }
     }
 
@@ -2431,12 +2032,12 @@ app.whenReady().then(() => {
         }
       }
       // 更新 config 持久化
-      const config = loadConfig()
+      const config = configStore.readConfig()
       const groups = new Set(config.fileAssociationGroups || [])
       if (enabled) groups.add(groupId)
       else groups.delete(groupId)
       config.fileAssociationGroups = Array.from(groups)
-      saveConfig(config)
+      configStore.writeConfig(config)
       return { success: true }
     } catch (err) {
       writeErrorLog('ERROR', `set-file-association-group failed (group=${groupId}, enabled=${enabled}): ${err}`)
@@ -2444,40 +2045,7 @@ app.whenReady().then(() => {
     }
   })
 
-  // 设置导航栏按钮显示/隐藏
-  // 接收按钮 key 和 enabled 状态，更新 config 并持久化
-  ipcMain.handle('set-navbar-button', (_event, key: string, enabled: boolean) => {
-    // 设置按钮禁止隐藏（入口保护：防止用户隐藏后无法打开设置面板恢复）
-    if (key === 'settings') {
-      return false
-    }
-    const config = loadConfig()
-    if (!config.navbarButtons) {
-      config.navbarButtons = {
-        pin: true, color: true, newBtn: true,
-        copy: true, notes: true, settings: true,
-        recentFiles: true, copyPath: false,
-      }
-    } else {
-      // v1.3.0 后续 3：补齐新版字段（兼容旧 config 文件）
-      if (config.navbarButtons.recentFiles === undefined) config.navbarButtons.recentFiles = true
-      if (config.navbarButtons.copyPath === undefined) config.navbarButtons.copyPath = false
-    }
-    if (key in config.navbarButtons) {
-      (config.navbarButtons as Record<string, boolean>)[key] = enabled === true
-      saveConfig(config)
-      return true
-    }
-    return false
-  })
 
-  // v1.1.0：显示/隐藏调试面板
-  ipcMain.handle('set-show-debug-tab', (_event, enabled: boolean) => {
-    const config = loadConfig()
-    config.showDebugTab = enabled === true
-    saveConfig(config)
-    return true
-  })
 
   // ===== 工作区相关 IPC handler =====
 
@@ -2518,10 +2086,10 @@ app.whenReady().then(() => {
       }
     }
     // 如果默认工作区被删除，重置为''
-    const config = loadConfig()
+    const config = configStore.readConfig()
     if (config.defaultWorkspaceId === id) {
       config.defaultWorkspaceId = ''
-      saveConfig(config)
+      configStore.writeConfig(config)
     }
     return workspaces
   })
@@ -2557,13 +2125,6 @@ app.whenReady().then(() => {
     return loadNoteIndex()
   })
 
-  // 设置默认新建笔记工作区
-  ipcMain.handle('set-default-workspace', (_event, workspaceId: string) => {
-    const config = loadConfig()
-    config.defaultWorkspaceId = typeof workspaceId === 'string' ? workspaceId : ''
-    saveConfig(config)
-    return true
-  })
 
   // ===== 标签相关 IPC handler =====
 
@@ -3006,7 +2567,7 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
   // macOS: 点击 dock 图标时，如果没有窗口则创建新窗口，否则聚焦最后一个窗口
   if (windows.size === 0) {
-    createWindow(loadConfig())
+    createWindow(configStore.readConfig())
   } else {
     const lastWin = getLastWindow()
     if (lastWin) {
