@@ -41,6 +41,10 @@ export const SHORTCUT_VALIDATOR =
 // v1.2.0 #6: valid draft TTL options (days). Default 3.
 export const VALID_DRAFT_TTL_DAYS: readonly number[] = [1, 2, 3, 7, 30, 365]
 
+// ★ M1 收尾：草稿 TTL 默认天数的单一真相源 —— normalizeConfig / defaultConfig /
+//   history 迁移回退共用此常量（取代散落各处的魔法数字 3）。
+export const DEFAULT_DRAFT_TTL_DAYS = 3
+
 // v1.2.0 P0-A: supported UI languages.
 export const VALID_LANGUAGES: readonly string[] = [
   'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru', 'it',
@@ -159,7 +163,7 @@ export function normalizeConfig(saved: any): AppConfig {
     closeLastWindowBehavior: ['hide', 'confirm', 'quit'].includes(saved.closeLastWindowBehavior)
       ? saved.closeLastWindowBehavior
       : 'hide',
-    draftTtlDays: VALID_DRAFT_TTL_DAYS.includes(Number(saved.draftTtlDays)) ? Number(saved.draftTtlDays) : 3,
+    draftTtlDays: VALID_DRAFT_TTL_DAYS.includes(Number(saved.draftTtlDays)) ? Number(saved.draftTtlDays) : DEFAULT_DRAFT_TTL_DAYS,
     autoLaunch: saved.autoLaunch === true,
     autoLaunchHidden: saved.autoLaunchHidden === true,
     // v1.4.0: system title bar (default off = built-in WinUI 3 title bar)
@@ -241,7 +245,7 @@ export function defaultConfig(): AppConfig {
     uiScale: 100,
     language: 'zh-CN',
     closeLastWindowBehavior: 'hide',
-    draftTtlDays: 3,
+    draftTtlDays: DEFAULT_DRAFT_TTL_DAYS,
     autoLaunch: false,
     autoLaunchHidden: false,
     // v1.4.0: default to built-in WinUI 3 style title bar

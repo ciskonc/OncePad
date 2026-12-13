@@ -1,0 +1,36 @@
+{
+  // ============================================================================
+  // tsconfig.electron.json —— 主进程/预加载脚本的独立类型检查配置（M1 收尾）
+  //
+  // 背景：`npm run build` = `tsc && vite build`，其中 tsc 用的 tsconfig.json
+  // 只覆盖 src/（渲染层）。electron/main.ts 与 electron/preload.ts 从不在任何
+  // 类型检查范围内，主进程类型写错构建照样通过。
+  //
+  // 本配置把 electron/ 纳入 `tsc --noEmit`，由 vite.config.ts 中的
+  // oncepad:electron-typecheck 插件在 `vite build` 阶段驱动（不改 package.json）。
+  //
+  // 上下文隔离（与渲染层 tsconfig.json 的关键差异）：
+  //   - lib 仅 ES2020，不含 DOM —— 主进程/预加载是 Node 上下文，
+  //     不暴露 window/document 等渲染层全局，避免全局类型污染；
+  //   - types 仅 node —— 提供 process/__dirname/Buffer 等 Node 全局；
+  //   - esModuleInterop —— 主进程使用 `import path from 'node:path'` 等
+  //     default import 写法（渲染层 tsconfig 未启用，二者互不影响）。
+  // 渲染层 src/ 仍由根 tsconfig.json 独立检查（DOM 上下文），两套配置互不引用。
+  // ============================================================================
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noFallthroughCasesInSwitch": true,
+    "types": ["node"]
+  },
+  "include": ["electron/**/*.ts"]
+}

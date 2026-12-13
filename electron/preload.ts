@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { Note, NoteQuery, FileMeta } from '../src/types'
 
 contextBridge.exposeInMainWorld('electronAPI', {

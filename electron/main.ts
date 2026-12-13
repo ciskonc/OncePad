@@ -21,6 +21,10 @@ import type { FileMeta } from '../src/core/kernel/ports/fs'
 // ★ 对抗审查 P1-1/P1-3：meta 缺失时的编码探测 + iconv 往返校验（替代盲写）
 import { detectEncoding, detectEol } from '../src/core/util/encoding'
 import { decode, roundTripOk } from '../src/platform/electron/file-codec'
+// ★ M1 收尾：history.json → notes/ 迁移核心提取至 platform/electron/migration.ts
+//   （依赖注入、可在 vitest 中用临时目录驱动真实文件系统验证），本文件改为薄包装。
+//   提取动机与行为零变化说明详见 migration.ts 头注释。
+import { migrateHistoryToNotes as runMigrateHistoryToNotes } from '../src/platform/electron/migration'
 
 process.env.DIST = path.join(__dirname, '../dist-renderer')
 
@@ -264,7 +268,10 @@ function ignoreNextWatcherEvent(windowId: number, filePath: string) {
 }
 
 
-// ===== 笔记存储相关类型（Task 1 新增，与 types.d.ts 保持一致） =====
+// ===== 笔记存储相关类型（Task 1 新增，与 src/core/model/index.ts 保持一致） =====
+// ★ M1 收尾：补齐 pinned 字段 —— 单一数据源 core/model/index.ts 的 Note/NoteIndexEntry
+//   早已带 `pinned?: boolean`（置顶功能），本文件本地镜像接口此前未同步，导致
+//   set-note-pinned / 索引重建等处使用 pinned 时类型报错。此处仅补类型声明，零行为变化。
 type NoteColor = 'default' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple'
 type NoteType = 'draft' | 'pin'
 type NoteFormat = 'plain' | 'md'
@@ -281,6 +288,7 @@ interface Note {
   updatedAt: string       // ISO 8601
   expiresAt: string | null // 草稿=创建时间+3天，收藏=null
   format: NoteFormat      // 纯文本 / Markdown
+  pinned?: boolean        // 是否置顶（仅在收藏列表内生效，置顶笔记显示在列表顶部）
 }
 
 interface NoteIndexEntry {
@@ -292,6 +300,7 @@ interface NoteIndexEntry {
   workspace: string
   updatedAt: string
   expiresAt: string | null
+  pinned?: boolean        // 是否置顶
 }
 
 // ===== 回收站条目类型（回收站机制新增） =====
@@ -897,83 +906,28 @@ function copyDirRecursive(src: string, dst: string) {
 
 // 检测 history.json 存在且 notes/ 目录不存在时触发迁移
 function migrateHistoryToNotes() {
-  try {
-    // notes/ 目录已存在则不迁移
-    if (fs.existsSync(notesDir)) {
-      return
-    }
-    // history.json 不存在则不迁移
-    if (!fs.existsSync(historyPath)) {
-      return
-    }
-    // 读取旧 history.json
-    const history: HistoryEntry[] = JSON.parse(fs.readFileSync(historyPath, 'utf-8'))
-    if (!Array.isArray(history)) {
-      return
-    }
-    // 创建 notes/ 目录
-    fs.mkdirSync(notesDir, { recursive: true })
-    // 将每条记录转为 Note 对象并保存
-    for (const entry of history) {
-      const createdAt = entry.createdAt || new Date().toISOString()
-      // 草稿过期时间 = 创建时间 + draftTtlDays 天（v1.2.0 #6：使用 getDraftTtlMs 统一计算）
-      const ttlMs = getDraftTtlMs(config.draftTtlDays || 3)
-      const expiresAt = new Date(new Date(createdAt).getTime() + ttlMs).toISOString()
-      // title = text 首行截取前60字符
-      const firstLine = (entry.text || '').split('\n')[0] || ''
-      const title = firstLine.slice(0, 60)
-      const note: Note = {
-        id: crypto.randomUUID(),
-        title,
-        content: entry.text || '',
-        type: 'draft',
-        tags: [],
-        color: 'default',
-        workspace: '', // 默认区
-        createdAt,
-        updatedAt: createdAt,
-        expiresAt,
-        format: 'plain',
-      }
-      // 直接写入文件，避免 saveNote 触发 index.json 重复读写
-      const notePath = path.join(notesDir, `${note.id}.json`)
-      fs.writeFileSync(notePath, JSON.stringify(note, null, 2))
-    }
-    // 将原 history.json 重命名为 history.json.bak
-    const bakPath = path.join(app.getPath('userData'), 'history.json.bak')
-    if (fs.existsSync(bakPath)) {
-      fs.unlinkSync(bakPath)
-    }
-    fs.renameSync(historyPath, bakPath)
-    // 迁移完成后调用 initNotesDir() 补全其他文件（index.json、workspaces.json、tags.json）
-    // 扫描 notes/ 目录下所有 .json 文件（排除 index.json），读取并构建索引
-    const rebuiltIndex: NoteIndexEntry[] = []
-    const files = fs.readdirSync(notesDir).filter(f => f.endsWith('.json') && f !== 'index.json')
-    for (const file of files) {
-      try {
-        const notePath = path.join(notesDir, file)
-        const note: Note = JSON.parse(fs.readFileSync(notePath, 'utf-8'))
-        rebuiltIndex.push({
-          id: note.id,
-          title: note.title,
-          type: note.type,
-          color: note.color,
-          tags: note.tags,
-          workspace: note.workspace,
-          updatedAt: note.updatedAt,
-          expiresAt: note.expiresAt,
-        })
-      } catch (e) {
-        console.error(`迁移重建索引时读取 ${file} 失败:`, e)
-      }
-    }
-    saveNoteIndex(rebuiltIndex)
-    // 补全 workspaces.json 和 tags.json
-    initNotesDir()
-    console.log(`迁移完成：共迁移 ${history.length} 条历史记录到 notes/`)
-  } catch (e) {
-    console.error('迁移 history.json 到 notes/ 失败:', e)
-  }
+  // ★ M1 收尾（真实 bug 修复）：原实现在此引用了未定义的 `config` 变量（TS2304），
+  //   migrateHistoryToNotes 执行到 TTL 计算即抛 ReferenceError，被外层 catch 吞掉，
+  //   导致旧 history.json 迁移静默失败——该函数自 2026-07-10 起从未成功执行过。
+  //   现 TTL 改经 configStore.readConfig() 读取（StorePort 收敛后的单一真相源，与
+  //   本文件其余 6+ 处取配置方式一致），draftTtlDays 缺省回退 3 天。
+  //   迁移核心逻辑已逐字提取至 src/platform/electron/migration.ts（依赖注入，配
+  //   migration.test.ts 用临时目录驱动真实文件系统做单元覆盖）；此处仅做依赖装配，
+  //   函数签名（无参 void）与调用点（app.whenReady 内）均不变，行为零变化。
+  runMigrateHistoryToNotes({
+    notesDir,
+    historyPath,
+    backupPath: path.join(app.getPath('userData'), 'history.json.bak'),
+    readDraftTtlDays: () => configStore.readConfig().draftTtlDays,
+    getDraftTtlMs,
+    saveNoteIndex,
+    initNotesDir,
+    // 日志文案由主进程提供（platform/ 层保持零硬编码中文，遵循架构门禁 ③）；
+    // 文案与迁移函数原实现逐字一致，运行时输出不变。
+    onMigrated: (count) => console.log(`迁移完成：共迁移 ${count} 条历史记录到 notes/`),
+    onIndexRebuildItemFailed: (file, err) => console.error(`迁移重建索引时读取 ${file} 失败:`, err),
+    onMigrationFailed: (err) => console.error('迁移 history.json 到 notes/ 失败:', err),
+  })
 }
 
 // ===== Task 3: 草稿过期清理机制 =====
@@ -1421,17 +1375,26 @@ function createWindow(config: Config, filePath?: string) {
   })
 
   // 编辑器右键菜单：剪切/复制/粘贴/全选（原生 Electron Menu）
-  newWin.webContents.on('context-menu', (_event, params) => {
+  // ★ M1 收尾（真实 bug 修复）：Electron 44 起主进程 clipboard 全部异步化（官方
+  //   breaking change：readText/writeText 等返回 Promise，对齐 W3C Clipboard API）。
+  //   原代码 `clipboard.readText().length` 取的是 Promise.length（undefined），使
+  //   hasClipboard 恒为 false，右键菜单"粘贴"项被永久禁用——M0b"Electron 升 45"
+  //   时漏改的调用点。修复：handler 改 async + await readText()。
+  //   另两处类型/语义对齐：剪切/复制的 enabled 用 Boolean(hasSelection) && canCut 显式
+  //   布尔（主 agent 裁决：保持"无选区即禁用"的原意，避免空串 "" 泄漏到 enabled?: boolean
+  //   被 Electron 按"未设置→默认可用"处理）；popup 改用 Electron 45 的 PopupOptions 签名
+  //   （context-menu 触发时 newWin 即焦点窗口，与 Electron 文档"默认为焦点窗口"语义等价）。
+  newWin.webContents.on('context-menu', async (_event, params) => {
     const hasSelection = params.selectionText && params.selectionText.length > 0
-    const hasClipboard = clipboard.readText().length > 0
+    const hasClipboard = (await clipboard.readText()).length > 0
     const menu = Menu.buildFromTemplate([
-      { label: '剪切', role: 'cut', enabled: hasSelection && params.editFlags.canCut },
-      { label: '复制', role: 'copy', enabled: hasSelection && params.editFlags.canCopy },
+      { label: '剪切', role: 'cut', enabled: Boolean(hasSelection) && params.editFlags.canCut },
+      { label: '复制', role: 'copy', enabled: Boolean(hasSelection) && params.editFlags.canCopy },
       { label: '粘贴', role: 'paste', enabled: hasClipboard && params.editFlags.canPaste },
       { type: 'separator' },
       { label: '全选', role: 'selectAll', enabled: params.editFlags.canSelectAll },
     ])
-    menu.popup(newWin)
+    menu.popup({ window: newWin })
   })
 
   // v1.2.0 P0-A Layer 1：拦截窗口内导航（根本防御）
@@ -2266,7 +2229,10 @@ app.whenReady().then(() => {
       }
       let writeMeta = meta
       if (!writeMeta) {
-        writeMeta = probeFileMeta(resolved)
+        // ★ M1 收尾（纯类型修正）：probeFileMeta 返回 FileMeta | null，writeMeta 声明为
+        //   FileMeta | undefined；?? undefined 把 null 收窄为 undefined（对后续真值判断
+        //   语义等价），零行为变化。
+        writeMeta = probeFileMeta(resolved) ?? undefined
         if (!writeMeta) {
           // 探测不出编码 → 拒绝盲写（§9.3：unknown/不可识别禁止静默写回）
           return { success: false, error: 'META_PROBE_FAILED' }
@@ -2405,7 +2371,9 @@ app.whenReady().then(() => {
         let exists = false
         try { fs.statSync(result.filePath); exists = true } catch { /* 新文件 */ }
         if (exists) {
-          writeMeta = probeFileMeta(result.filePath)
+          // ★ M1 收尾（纯类型修正）：同 save-file —— probeFileMeta 返回 FileMeta | null，
+          //   ?? undefined 收窄到声明类型 FileMeta | undefined，零行为变化。
+          writeMeta = probeFileMeta(result.filePath) ?? undefined
           if (!writeMeta) {
             return { success: false, error: 'META_PROBE_FAILED' }
           }
