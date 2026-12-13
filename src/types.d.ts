@@ -24,6 +24,9 @@ import type {
 } from './core/model'
 // ★ M0b：保真元数据契约（设计书 §3.2 / §9.3）—— 文件打开/保存 IPC 携带
 import type { FileMeta } from './core/kernel/ports/fs'
+// ★ M1 收尾：统一设置端口契约派生自统一配置模型（core/config/settings-fields，
+//   设置项名字与类型的单一真相源）—— preload 桥与渲染层共用，不再多处各写一遍。
+import type { SettingsPort } from './core/config/settings-fields'
 
 export type {
   NoteColor,
@@ -92,21 +95,12 @@ export interface ElectronAPI {
   deleteHistoryEntry: (id: string) => Promise<HistoryEntry[]>
   copyToClipboard: (text: string) => Promise<void>
   syncText: (text: string) => Promise<void>
-  getConfig: () => Promise<AppConfig>
-  setShortcut: (shortcut: string) => Promise<boolean>
-  setLocalShortcut: (name: 'new' | 'copy' | 'recentFiles', shortcut: string) => Promise<boolean>
-  setAlwaysOnTop: (alwaysOnTop: boolean) => Promise<boolean>
-  setIndent: (indentType: string, indentSize: number) => Promise<void>
+  // ★ M1 收尾：统一设置端口（取代旧 getConfig + 27 个 setXxx 方法）。
+  //   设置项名字与类型派生自 core/config/settings-fields（单一真相源）。
+  settings: SettingsPort
   getSystemFonts: () => Promise<string[]>
-  setFontEn: (fontEn: string) => Promise<boolean>
-  setFontCn: (fontCn: string) => Promise<boolean>
-  setFontSize: (fontSize: number) => Promise<boolean>
-  setFontSplit: (fontSplit: boolean) => Promise<boolean>
-  setUiScale: (uiScale: number) => Promise<boolean>
-  setLanguage: (language: string) => Promise<boolean>
   hideWindow: () => Promise<void>
   closeWindow: () => Promise<void>
-  setCloseLastWindowBehavior: (behavior: string) => Promise<boolean>
 
   // ===== Task 4: 笔记相关方法 =====
   getNotes: (query?: NoteQuery) => Promise<NoteIndexEntry[]>
@@ -123,11 +117,6 @@ export interface ElectronAPI {
   restoreNote: (id: string) => Promise<NoteIndexEntry[]>
   permanentlyDeleteNote: (id: string) => Promise<TrashNoteEntry[]>
   emptyTrash: () => Promise<TrashNoteEntry[]>
-  setDraftTtlDays: (days: number) => Promise<boolean>
-  setAutoLaunch: (enabled: boolean, hidden: boolean) => Promise<boolean>
-  setBlurToHide: (enabled: boolean) => Promise<boolean>
-  // v1.4.0：显示系统原生标题栏开关（重启生效）
-  setShowSystemWindow: (enabled: boolean) => Promise<boolean>
   // v1.4.0：WinUI 3 内置标题栏窗口控制
   minimizeWindow: () => Promise<void>
   toggleMaximizeWindow: () => Promise<boolean>
@@ -135,23 +124,6 @@ export interface ElectronAPI {
   onWindowMaximizeChange: (callback: (maximized: boolean) => void) => () => void
   // v1.4.1：同步 WCO 原生窗口按钮配色（跟随主题）
   setTitleBarOverlay: (colors: { color?: string; symbolColor?: string; height?: number }) => Promise<boolean>
-  setShowLineNumbers: (enabled: boolean) => Promise<boolean>
-  setLineNumberMode: (mode: 'logical' | 'visual') => Promise<boolean>
-  // ★ M1 ④：Typora 式空行设置（默认关，D11 / §5.2）
-  setTyporaBlankLine: (enabled: boolean) => Promise<boolean>
-  setEditorLineHeight: (value: number) => Promise<boolean>
-  setEditorPadding: (value: number) => Promise<boolean>
-  setShowMinimap: (enabled: boolean) => Promise<boolean>
-  // 导航栏按钮显示/隐藏（key: pin/color/newBtn/copy/notes/settings）
-  setNavbarButton: (key: string, enabled: boolean) => Promise<boolean>
-  // v1.1.0：显示/隐藏调试面板
-  setShowDebugTab: (enabled: boolean) => Promise<boolean>
-  // v1.1.0：序号补全开关（VS Code 风格 inline suggestion）
-  setEnableSequenceSuggestion: (enabled: boolean) => Promise<boolean>
-  // v1.1.0：序号补全接受方式（key: seqAcceptOnTab / seqAcceptOnEnter）
-  setSeqAcceptMode: (key: string, enabled: boolean) => Promise<boolean>
-  // v1.2.0 P0-A：链接点击行为设置（direct=直接打开，ask=弹窗询问）
-  setLinkClickBehavior: (behavior: 'direct' | 'ask') => Promise<boolean>
   // v1.2.0 P0-B：获取可选文件关联分组列表及当前启用状态
   getFileAssociationGroups: () => Promise<Array<{ id: string; name: string; description: string; exts: string[]; enabled: boolean }>>
   // v1.2.0 P0-B：设置文件关联分组（动态注册/注销 Windows 注册表）
@@ -176,8 +148,6 @@ export interface ElectronAPI {
   updateWorkspaceIcon: (id: string, icon: string) => Promise<Workspace[]>
   // 移动笔记到指定工作区
   moveNoteToWorkspace: (noteId: string, workspaceId: string) => Promise<NoteIndexEntry[]>
-  // 设置默认新建笔记工作区
-  setDefaultWorkspace: (workspaceId: string) => Promise<boolean>
 
   // ===== 标签相关方法 =====
   getTags: () => Promise<Tag[]>

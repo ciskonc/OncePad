@@ -439,7 +439,7 @@ function App() {
   useEffect(() => {
     window.electronAPI.getWorkspaces().then(setWorkspaces)
     window.electronAPI.getTags().then(setTags)
-    window.electronAPI.getConfig().then((config) => {
+    window.electronAPI.settings.get().then((config) => {
       setToggleShortcut(config.shortcut)
       setToggleShortcutInput(config.shortcut)
       setNewShortcut(config.newShortcut)
@@ -1046,7 +1046,7 @@ function App() {
   // === 工作区管理：设置默认工作区 ===
   const handleSetDefaultWorkspace = useCallback(async (workspaceId: string) => {
     setDefaultWorkspaceId(workspaceId)
-    await window.electronAPI.setDefaultWorkspace(workspaceId)
+    await window.electronAPI.settings.set('defaultWorkspaceId', workspaceId)
   }, [])
 
   // === 移动笔记到工作区 ===
@@ -1229,7 +1229,7 @@ function App() {
         window.alert(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
         return
       }
-      const success = await window.electronAPI.setShortcut(toggleShortcutInput)
+      const success = await window.electronAPI.settings.set('shortcut', toggleShortcutInput)
       if (success) {
         setToggleShortcut(toggleShortcutInput)
       }
@@ -1247,7 +1247,7 @@ function App() {
           return
         }
       }
-      const success = await window.electronAPI.setLocalShortcut('new', newShortcutInput)
+      const success = await window.electronAPI.settings.set('localShortcut', { name: 'new', shortcut: newShortcutInput })
       if (success) {
         setNewShortcut(newShortcutInput)
       }
@@ -1265,7 +1265,7 @@ function App() {
           return
         }
       }
-      const success = await window.electronAPI.setLocalShortcut('copy', copyShortcutInput)
+      const success = await window.electronAPI.settings.set('localShortcut', { name: 'copy', shortcut: copyShortcutInput })
       if (success) {
         setCopyShortcut(copyShortcutInput)
       }
@@ -1274,7 +1274,7 @@ function App() {
 
   // 快捷键恢复默认
   const handleResetToggleShortcut = useCallback(async () => {
-    const success = await window.electronAPI.setShortcut(DEFAULT_TOGGLE_SHORTCUT)
+    const success = await window.electronAPI.settings.set('shortcut', DEFAULT_TOGGLE_SHORTCUT)
     if (success) {
       setToggleShortcut(DEFAULT_TOGGLE_SHORTCUT)
       setToggleShortcutInput(DEFAULT_TOGGLE_SHORTCUT)
@@ -1282,7 +1282,7 @@ function App() {
   }, [])
 
   const handleResetNewShortcut = useCallback(async () => {
-    const success = await window.electronAPI.setLocalShortcut('new', DEFAULT_NEW_SHORTCUT)
+    const success = await window.electronAPI.settings.set('localShortcut', { name: 'new', shortcut: DEFAULT_NEW_SHORTCUT })
     if (success) {
       setNewShortcut(DEFAULT_NEW_SHORTCUT)
       setNewShortcutInput(DEFAULT_NEW_SHORTCUT)
@@ -1290,7 +1290,7 @@ function App() {
   }, [])
 
   const handleResetCopyShortcut = useCallback(async () => {
-    const success = await window.electronAPI.setLocalShortcut('copy', DEFAULT_COPY_SHORTCUT)
+    const success = await window.electronAPI.settings.set('localShortcut', { name: 'copy', shortcut: DEFAULT_COPY_SHORTCUT })
     if (success) {
       setCopyShortcut(DEFAULT_COPY_SHORTCUT)
       setCopyShortcutInput(DEFAULT_COPY_SHORTCUT)
@@ -1322,7 +1322,7 @@ function App() {
           return
         }
       }
-      const success = await window.electronAPI.setLocalShortcut('recentFiles', recentFilesShortcutInput)
+      const success = await window.electronAPI.settings.set('localShortcut', { name: 'recentFiles', shortcut: recentFilesShortcutInput })
       if (success) {
         setRecentFilesShortcut(recentFilesShortcutInput)
       }
@@ -1331,7 +1331,7 @@ function App() {
 
   const handleResetRecentFilesShortcut = useCallback(async () => {
     const defaultShortcut = 'Control+Shift+O'
-    const success = await window.electronAPI.setLocalShortcut('recentFiles', defaultShortcut)
+    const success = await window.electronAPI.settings.set('localShortcut', { name: 'recentFiles', shortcut: defaultShortcut })
     if (success) {
       setRecentFilesShortcut(defaultShortcut)
       setRecentFilesShortcutInput(defaultShortcut)
@@ -1344,20 +1344,20 @@ function App() {
 
   const handleAlwaysOnTopChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const next = e.target.checked
-    const applied = await window.electronAPI.setAlwaysOnTop(next)
+    const applied = await window.electronAPI.settings.set('alwaysOnTop', next)
     setAlwaysOnTop(applied)
   }, [])
 
   const handleCloseLastWindowBehaviorChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const next = e.target.value as 'hide' | 'confirm' | 'quit'
-    await window.electronAPI.setCloseLastWindowBehavior(next)
+    await window.electronAPI.settings.set('closeLastWindowBehavior', next)
     setCloseLastWindowBehavior(next)
   }, [])
 
   // 草稿自动清理时长变更
   const handleDraftTtlDaysChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const next = Number(e.target.value)
-    const success = await window.electronAPI.setDraftTtlDays(next)
+    const success = await window.electronAPI.settings.set('draftTtlDays', next)
     if (success) {
       setDraftTtlDays(next)
     }
@@ -1366,37 +1366,37 @@ function App() {
   const handleIndentTypeChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newType = e.target.value as 'space' | 'tab'
     setIndentType(newType)
-    await window.electronAPI.setIndent(newType, indentSize)
+    await window.electronAPI.settings.set('indent', { indentType: newType, indentSize })
   }, [indentSize])
 
   const handleIndentSizeChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newSize = Number(e.target.value)
     setIndentSize(newSize)
-    await window.electronAPI.setIndent(indentType, newSize)
+    await window.electronAPI.settings.set('indent', { indentType, indentSize: newSize })
   }, [indentType])
 
   const handleFontEnChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const font = e.target.value
     setFontEn(font)
-    await window.electronAPI.setFontEn(font)
+    await window.electronAPI.settings.set('fontEn', font)
   }, [])
 
   const handleFontCnChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const font = e.target.value
     setFontCn(font)
-    await window.electronAPI.setFontCn(font)
+    await window.electronAPI.settings.set('fontCn', font)
   }, [])
 
   const handleFontSizeChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const size = Number(e.target.value)
     setFontSize(size)
-    await window.electronAPI.setFontSize(size)
+    await window.electronAPI.settings.set('fontSize', size)
   }, [])
 
   const handleFontSplitChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const next = e.target.checked
     setFontSplit(next)
-    await window.electronAPI.setFontSplit(next)
+    await window.electronAPI.settings.set('fontSplit', next)
   }, [])
 
   // UI 缩放：onChange 只更新预览值（不触发缩放），onMouseUp/onTouchEnd 才真正应用
@@ -1406,7 +1406,7 @@ function App() {
 
   const applyUiScale = useCallback(async (scale: number) => {
     setUiScale(scale)
-    await window.electronAPI.setUiScale(scale)
+    await window.electronAPI.settings.set('uiScale', scale)
   }, [])
 
   // 开机自启开关变更（提取自 SettingsPanel JSX 内联 onChange）
@@ -1414,25 +1414,25 @@ function App() {
     setAutoLaunch(enabled)
     // 关闭开机自启时同步关闭隐藏选项
     if (!enabled) setAutoLaunchHidden(false)
-    window.electronAPI.setAutoLaunch(enabled, enabled ? autoLaunchHidden : false)
+    window.electronAPI.settings.set('autoLaunch', { enabled, hidden: enabled ? autoLaunchHidden : false })
   }, [autoLaunchHidden])
 
   // 开机自启后隐藏到后台（提取自 SettingsPanel JSX 内联 onChange）
   const handleAutoLaunchHiddenChange = useCallback((hidden: boolean) => {
     setAutoLaunchHidden(hidden)
-    window.electronAPI.setAutoLaunch(true, hidden)
+    window.electronAPI.settings.set('autoLaunch', { enabled: true, hidden })
   }, [])
 
   // 失焦自动隐藏开关
   const handleBlurToHideChange = useCallback((enabled: boolean) => {
     setBlurToHide(enabled)
-    window.electronAPI.setBlurToHide(enabled)
+    window.electronAPI.settings.set('blurToHide', enabled)
   }, [])
 
   // v1.4.0：显示系统窗口开关（持久化，重启应用后生效）
   const handleShowSystemWindowChange = useCallback((enabled: boolean) => {
     setShowSystemWindow(enabled)
-    window.electronAPI.setShowSystemWindow(enabled)
+    window.electronAPI.settings.set('showSystemWindow', enabled)
   }, [])
 
   // v1.4.1：WCO 原生窗口按钮配色跟随配色方案（其次日夜主题）——配色方案影响原生标题栏
@@ -1496,19 +1496,19 @@ function App() {
   // 行号显示开关：同步到主进程持久化
   const handleShowLineNumbersChange = useCallback((enabled: boolean) => {
     setShowLineNumbers(enabled)
-    window.electronAPI.setShowLineNumbers(enabled)
+    window.electronAPI.settings.set('showLineNumbers', enabled)
   }, [])
 
   // 行号模式切换：同步到主进程持久化
   const handleLineNumberModeChange = useCallback((mode: 'logical' | 'visual') => {
     setLineNumberMode(mode)
-    window.electronAPI.setLineNumberMode(mode)
+    window.electronAPI.settings.set('lineNumberMode', mode)
   }, [])
 
   // ★ M1 ④：Typora 式空行开关：同步到主进程持久化（默认关，D11 / §5.2）
   const handleTyporaBlankLineChange = useCallback((enabled: boolean) => {
     setTyporaBlankLine(enabled)
-    window.electronAPI.setTyporaBlankLine(enabled)
+    window.electronAPI.settings.set('typoraBlankLine', enabled)
   }, [])
 
   // ★ M1 ①：live/source 切换（Ctrl+/ 命令回调；CodeMirrorEditor 经 livePreview prop → kernel.setMode）
@@ -1519,50 +1519,50 @@ function App() {
   // 编辑器行高调整：同步到主进程持久化 + 实时更新 CSS 变量
   const handleEditorLineHeightChange = useCallback((value: number) => {
     setEditorLineHeight(value)
-    window.electronAPI.setEditorLineHeight(value)
+    window.electronAPI.settings.set('editorLineHeight', value)
   }, [])
 
   // 编辑器内边距调整：同步到主进程持久化 + 实时更新 CSS 变量
   const handleEditorPaddingChange = useCallback((value: number) => {
     setEditorPadding(value)
-    window.electronAPI.setEditorPadding(value)
+    window.electronAPI.settings.set('editorPadding', value)
   }, [])
 
   // 缩略图（minimap）开关：同步到主进程持久化
   const handleShowMinimapChange = useCallback((enabled: boolean) => {
     setShowMinimap(enabled)
-    window.electronAPI.setShowMinimap(enabled)
+    window.electronAPI.settings.set('showMinimap', enabled)
   }, [])
 
   // 导航栏按钮显示/隐藏：同步到主进程持久化
   const handleNavbarButtonChange = useCallback((key: string, enabled: boolean) => {
     setNavbarButtons(prev => ({ ...prev, [key]: enabled }))
-    window.electronAPI.setNavbarButton(key, enabled)
+    window.electronAPI.settings.set('navbarButton', { key, enabled })
   }, [])
 
   // v1.1.0：调试面板显示开关
   const handleShowDebugTabChange = useCallback((enabled: boolean) => {
     setShowDebugTab(enabled)
-    window.electronAPI.setShowDebugTab(enabled)
+    window.electronAPI.settings.set('showDebugTab', enabled)
   }, [])
 
   // v1.1.0：序号补全开关（VS Code 风格 inline suggestion）
   const handleEnableSequenceSuggestionChange = useCallback((enabled: boolean) => {
     setEnableSequenceSuggestion(enabled)
-    window.electronAPI.setEnableSequenceSuggestion(enabled)
+    window.electronAPI.settings.set('enableSequenceSuggestion', enabled)
   }, [])
 
   // v1.1.0：序号补全接受方式变更（方案 B：仅 tab / enter）
   const handleSeqAcceptModeChange = useCallback((mode: 'tab' | 'enter', enabled: boolean) => {
     if (mode === 'tab') setSeqAcceptOnTab(enabled)
     else if (mode === 'enter') setSeqAcceptOnEnter(enabled)
-    window.electronAPI.setSeqAcceptMode(mode, enabled)
+    window.electronAPI.settings.set('seqAcceptMode', { mode, enabled })
   }, [])
 
   // v1.2.0 P0-A：链接点击行为变更
   const handleLinkClickBehaviorChange = useCallback((behavior: 'direct' | 'ask') => {
     setLinkClickBehavior(behavior)
-    window.electronAPI.setLinkClickBehavior(behavior)
+    window.electronAPI.settings.set('linkClickBehavior', behavior)
   }, [])
 
   // v1.2.0 P0-B：文件关联分组切换（乐观更新 + 失败回滚）
@@ -1597,14 +1597,14 @@ function App() {
     setLanguage(lang)
     // ★ M0a 审查 P1-1/P1-2：先加载语言包再切换；加载失败由 applyLanguage 回退 zh-CN
     await applyLanguage(lang)
-    await window.electronAPI.setLanguage(lang)
+    await window.electronAPI.settings.set('language', lang)
   }, [])
 
   const adjustFontSize = useCallback(async (delta: number) => {
     const newSize = Math.min(24, Math.max(12, fontSize + delta))
     if (newSize === fontSize) return
     setFontSize(newSize)
-    await window.electronAPI.setFontSize(newSize)
+    await window.electronAPI.settings.set('fontSize', newSize)
   }, [fontSize])
 
   // === 编辑器滚动监听：高亮期间使高亮条跟随内容滚动 ===
@@ -2111,7 +2111,7 @@ function App() {
         if (e.key === '0') {
           e.preventDefault()
           setFontSize(14)
-          window.electronAPI.setFontSize(14)
+          window.electronAPI.settings.set('fontSize', 14)
           return
         }
       }

@@ -11,7 +11,7 @@ import { primeLanguage } from './i18n'
 //   也不能卡住启动。zh-CN 是同步加载的，默认用户零等待。
 async function bootstrap(): Promise<void> {
   try {
-    const config = await window.electronAPI?.getConfig?.()
+    const config = await window.electronAPI?.settings?.get?.()
     const lang = typeof config?.language === 'string' ? config.language : 'zh-CN'
     await primeLanguage(lang)
   } catch (e) {

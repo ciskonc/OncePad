@@ -7,21 +7,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   deleteHistoryEntry: (id: string) => ipcRenderer.invoke('delete-history-entry', id),
   copyToClipboard: (text: string) => ipcRenderer.invoke('copy-to-clipboard', text),
   syncText: (text: string) => ipcRenderer.invoke('sync-text', text),
-  getConfig: () => ipcRenderer.invoke('get-config'),
-  setShortcut: (shortcut: string) => ipcRenderer.invoke('set-shortcut', shortcut),
-  setLocalShortcut: (name: 'new' | 'copy' | 'recentFiles', shortcut: string) => ipcRenderer.invoke('set-local-shortcut', name, shortcut),
-  setAlwaysOnTop: (alwaysOnTop: boolean) => ipcRenderer.invoke('set-always-on-top', alwaysOnTop),
-  setIndent: (indentType: string, indentSize: number) => ipcRenderer.invoke('set-indent', indentType, indentSize),
+  // ★ M1 收尾：统一设置端口（取代旧 get-config + 27 个 set-* 通道）。
+  //   类型契约派生自 core/config/settings-fields 的 SettingsPort（单一真相源）。
+  settings: {
+    get: () => ipcRenderer.invoke('settings:get'),
+    set: (key: string, value: unknown) => ipcRenderer.invoke('settings:set', key, value),
+  },
   getSystemFonts: () => ipcRenderer.invoke('get-system-fonts'),
-  setFontEn: (fontEn: string) => ipcRenderer.invoke('set-font-en', fontEn),
-  setFontCn: (fontCn: string) => ipcRenderer.invoke('set-font-cn', fontCn),
-  setFontSize: (fontSize: number) => ipcRenderer.invoke('set-font-size', fontSize),
-  setFontSplit: (fontSplit: boolean) => ipcRenderer.invoke('set-font-split', fontSplit),
-  setUiScale: (uiScale: number) => ipcRenderer.invoke('set-ui-scale', uiScale),
-  setLanguage: (language: string) => ipcRenderer.invoke('set-language', language),
   hideWindow: () => ipcRenderer.invoke('hide-window'),
   closeWindow: () => ipcRenderer.invoke('close-window'),
-  setCloseLastWindowBehavior: (behavior: string) => ipcRenderer.invoke('set-close-last-window-behavior', behavior),
 
   // ===== Task 4: 笔记相关 IPC 方法 =====
   getNotes: (query?: NoteQuery) => ipcRenderer.invoke('get-notes', query),
@@ -38,11 +32,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   restoreNote: (id: string) => ipcRenderer.invoke('restore-note', id),
   permanentlyDeleteNote: (id: string) => ipcRenderer.invoke('permanently-delete-note', id),
   emptyTrash: () => ipcRenderer.invoke('empty-trash'),
-  setDraftTtlDays: (days: number) => ipcRenderer.invoke('set-draft-ttl-days', days),
-  setAutoLaunch: (enabled: boolean, hidden: boolean) => ipcRenderer.invoke('set-auto-launch', enabled, hidden),
-  setBlurToHide: (enabled: boolean) => ipcRenderer.invoke('set-blur-to-hide', enabled),
-  // v1.4.0：显示系统原生标题栏开关（重启生效）
-  setShowSystemWindow: (enabled: boolean) => ipcRenderer.invoke('set-show-system-window', enabled),
   // v1.4.0：WinUI 3 内置标题栏窗口控制
   minimizeWindow: () => ipcRenderer.invoke('minimize-window'),
   toggleMaximizeWindow: () => ipcRenderer.invoke('toggle-maximize-window'),
@@ -54,23 +43,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // v1.4.1：同步 WCO 原生窗口按钮配色（跟随主题）
   setTitleBarOverlay: (colors: { color?: string; symbolColor?: string; height?: number }) => ipcRenderer.invoke('set-title-bar-overlay', colors),
-  setShowLineNumbers: (enabled: boolean) => ipcRenderer.invoke('set-show-line-numbers', enabled),
-  setLineNumberMode: (mode: 'logical' | 'visual') => ipcRenderer.invoke('set-line-number-mode', mode),
-  // ★ M1 ④：Typora 式空行设置（默认关，D11 / §5.2）
-  setTyporaBlankLine: (enabled: boolean) => ipcRenderer.invoke('set-typora-blank-line', enabled),
-  setEditorLineHeight: (value: number) => ipcRenderer.invoke('set-editor-line-height', value),
-  setEditorPadding: (value: number) => ipcRenderer.invoke('set-editor-padding', value),
-  setShowMinimap: (enabled: boolean) => ipcRenderer.invoke('set-show-minimap', enabled),
-  // 导航栏按钮显示/隐藏（key: pin/color/newBtn/copy/notes/settings）
-  setNavbarButton: (key: string, enabled: boolean) => ipcRenderer.invoke('set-navbar-button', key, enabled),
-  // v1.1.0：显示/隐藏调试面板
-  setShowDebugTab: (enabled: boolean) => ipcRenderer.invoke('set-show-debug-tab', enabled),
-  // v1.1.0：序号补全开关（VS Code 风格 inline suggestion）
-  setEnableSequenceSuggestion: (enabled: boolean) => ipcRenderer.invoke('set-enable-sequence-suggestion', enabled),
-  // v1.1.0：序号补全接受方式（key: seqAcceptOnType / seqAcceptOnTab / seqAcceptOnEnter）
-  setSeqAcceptMode: (key: string, enabled: boolean) => ipcRenderer.invoke('set-seq-accept-mode', key, enabled),
-  // v1.2.0 P0-A：链接点击行为设置（direct=直接打开，ask=弹窗询问）
-  setLinkClickBehavior: (behavior: 'direct' | 'ask') => ipcRenderer.invoke('set-link-click-behavior', behavior),
   // v1.2.0 P0-B：获取可选文件关联分组列表及当前启用状态
   getFileAssociationGroups: () => ipcRenderer.invoke('get-file-association-groups'),
   // v1.2.0 P0-B：设置文件关联分组（动态注册/注销 Windows 注册表）
@@ -83,7 +55,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   renameWorkspace: (id: string, name: string) => ipcRenderer.invoke('rename-workspace', id, name),
   updateWorkspaceIcon: (id: string, icon: string) => ipcRenderer.invoke('update-workspace-icon', id, icon),
   moveNoteToWorkspace: (noteId: string, workspaceId: string) => ipcRenderer.invoke('move-note-to-workspace', noteId, workspaceId),
-  setDefaultWorkspace: (workspaceId: string) => ipcRenderer.invoke('set-default-workspace', workspaceId),
 
   // ===== 标签相关 IPC 方法 =====
   getTags: () => ipcRenderer.invoke('get-tags'),
