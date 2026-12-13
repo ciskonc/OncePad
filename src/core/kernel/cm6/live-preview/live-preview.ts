@@ -59,10 +59,22 @@ export function buildDecoSet(specs: MarkDecoSpec[]): DecorationSet {
   return builder.finish()
 }
 
-/** 过滤掉完全落在原子块内的标记规格（原子块已整体替换为 widget） */
-function filterOutOfAtomic(specs: MarkDecoSpec[], blocks: readonly AtomicBlock[]): MarkDecoSpec[] {
+/**
+ * 过滤掉完全落在「被整体替换为 widget 的原子块」内的标记规格（那些块整体是
+ * widget，内部标记不可见，无需再装饰）。
+ * ★ U5：光标处显示源码的块（revealed）**不排除** —— 其内部标记按普通规则处理
+ * （源码可见，标记装饰照常）。
+ */
+function filterOutOfAtomic(
+  specs: MarkDecoSpec[],
+  blocks: readonly AtomicBlock[],
+  revealed: readonly AtomicBlock[],
+): MarkDecoSpec[] {
   if (blocks.length === 0) return specs
-  return specs.filter((s) => !blocks.some((b) => s.from >= b.from && s.to <= b.to))
+  const revealedFrom = new Set(revealed.map((b) => b.from))
+  return specs.filter(
+    (s) => !blocks.some((b) => !revealedFrom.has(b.from) && s.from >= b.from && s.to <= b.to),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -130,7 +142,7 @@ export class LivePreviewPlugin {
       view.visibleRanges,
     )
     const atomic = state.field(atomicBlockField)
-    return buildDecoSet(filterOutOfAtomic(specs, atomic.blocks))
+    return buildDecoSet(filterOutOfAtomic(specs, atomic.blocks, atomic.revealed))
   }
 }
 

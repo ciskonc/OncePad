@@ -17,6 +17,7 @@
 import { Facet, type StateCommand, type EditorState } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { headingLevelAtPos } from './nodes'
+import { parseListPrefix } from '../../feature/sequence'
 
 // ---------------------------------------------------------------------------
 // ★ M1 ④：Typora 式空行配置（facet 驱动，kernel 用 Compartment 注入，设置切换即时生效）
@@ -137,6 +138,49 @@ export const deleteHeadingMarkupBackward: StateCommand = ({ state, dispatch }) =
       selection: { anchor: line.from },
       scrollIntoView: true,
       userEvent: 'delete',
+    }),
+  )
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// ★ U4：空列表项上 Enter 一次退出列表（§5.1；对齐 v1.3.2 行为）
+// ---------------------------------------------------------------------------
+
+/**
+ * 空列表项上按 Enter → 一次退出列表：剥掉列表标记（保留行首缩进），
+ * 光标停在缩进之后，**不新建行**。
+ *
+ * 背景（§5.1「列表项 + Enter → 续下一项；空项再按 → 退出列表」）：官方
+ * insertNewlineContinueMarkup 对多项列表的空项，第一次 Enter 走「把第二项下移、
+ * 列表变非紧凑」分支，第二次才删标记退出 —— 与「一次退出」不符。v1.3.2 的行为
+ * （EditorArea.handleSequenceKeyDown）：空列表项 Enter → 剥掉该行标记（保留前导
+ * 空白），一次完成。本命令对齐 v1。
+ *
+ * 触发条件（全部满足）：
+ *   - 空选区；
+ *   - 当前行能被 parseListPrefix 解析出列表前缀（9 种模式，允许前导缩进）；
+ *   - **空项**：整行 trim 等于前缀 trim（前缀后无实际内容）。
+ * 动作：删除 [行首空白后, 行尾)，光标落在行首空白后。
+ * 非空列表项返回 false（交 sequenceEnterCommand / insertNewlineContinueMarkup 续行）。
+ * 源码模式同样适用（本命令只读文档与行文本，与 live/source 模式无关）。
+ */
+export const exitEmptyListItemOnEnter: StateCommand = ({ state, dispatch }) => {
+  const sel = state.selection.main
+  if (!sel.empty) return false
+  const line = state.doc.lineAt(sel.head)
+  const prefix = parseListPrefix(line.text)
+  if (!prefix) return false
+  // 空项判定（v1.3.2 同款）：整行 trim == 前缀 trim（前缀后无实际内容）
+  if (line.text.trim() !== prefix.trim()) return false
+  const leadingLen = /^\s*/.exec(line.text)![0].length
+  const caret = line.from + leadingLen
+  dispatch(
+    state.update({
+      changes: { from: caret, to: line.to, insert: '' },
+      selection: { anchor: caret },
+      scrollIntoView: true,
+      userEvent: 'input',
     }),
   )
   return true

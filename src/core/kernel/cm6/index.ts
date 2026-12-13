@@ -18,6 +18,7 @@ export { extractOutline } from './outline'
 export {
   oncepadEnter,
   deleteHeadingMarkupBackward,
+  exitEmptyListItemOnEnter,
   isPlainParagraphAt,
   typoraBlankLineFacet,
   DEFAULT_TYPORA_BLANK_LINE,

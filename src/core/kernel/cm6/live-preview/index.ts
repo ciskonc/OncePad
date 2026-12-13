@@ -22,6 +22,7 @@ export {
 } from './options'
 export {
   findAtomicBlocks,
+  computeRevealedBlocks,
   atomicBlockField,
   type AtomicBlock,
   type AtomicBlockKind,

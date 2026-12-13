@@ -150,9 +150,12 @@ export function findAtomicBlocks(state: EditorState): AtomicBlock[] {
 export interface AtomicFieldState {
   mode: 'live' | 'source'
   blocks: AtomicBlock[]
-  /** 原子块整体替换为 widget 的装饰集 */
+  /** ★ U5：当前显示源码（不整体替换为 widget、不进 atomicRanges）的块 —— 光标
+   *  落在其范围内或紧邻其边界时。其余块仍替换为 widget。 */
+  revealed: AtomicBlock[]
+  /** 原子块整体替换为 widget 的装饰集（仅非 revealed 块） */
   deco: DecorationSet
-  /** atomicRanges facet 用（光标约束）；facet 值类型为 RangeSet<any> */
+  /** atomicRanges facet 用（光标约束；仅非 revealed 块）；facet 值类型为 RangeSet<any> */
   ranges: RangeSet<any>
 }
 
@@ -169,38 +172,124 @@ function makeWidget(b: AtomicBlock): WidgetType {
   return new SourcePlaceholderWidget(b.source, b.info ?? 'diagram', 'cm-live-ph-diagram')
 }
 
-function computeAtomic(state: EditorState, mode: 'live' | 'source'): AtomicFieldState {
-  if (mode === 'source') {
-    return { mode, blocks: [], deco: Decoration.none, ranges: RangeSet.empty }
+// ---------------------------------------------------------------------------
+// ★ U5：光标感知的显示决策（纯函数，headless 可单测）
+// ---------------------------------------------------------------------------
+
+/**
+ * 光标 pos 是否落在块 b 的范围内或紧邻其边界（U5 的「紧邻」判定）。
+ * 紧邻 = 光标恰在块首字符前（pos === from）或块尾字符后（pos === to）。
+ */
+function cursorTouchesBlock(b: AtomicBlock, pos: number): boolean {
+  return pos >= b.from && pos <= b.to
+}
+
+/**
+ * 决策（纯函数）：给定块列表与主选区 anchor / head，返回应**显示源码**（不加
+ * replace 装饰、不进 atomicRanges）的块 —— 即光标落在块内或紧邻块首/块尾的块。
+ * 其余块仍整体替换为 widget。anchor 与 head 任一触碰即算（兼容反向选区/多光标主段）。
+ */
+export function computeRevealedBlocks(
+  blocks: readonly AtomicBlock[],
+  anchor: number,
+  head: number,
+): AtomicBlock[] {
+  if (blocks.length === 0) return []
+  return blocks.filter((b) => cursorTouchesBlock(b, anchor) || cursorTouchesBlock(b, head))
+}
+
+/** revealed 集合是否与旧值相同（按 from/to 逐块比较；选区变化时的短路复用依据） */
+function sameBlockRanges(a: readonly AtomicBlock[], b: readonly AtomicBlock[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].from !== b[i].from || a[i].to !== b[i].to) return false
   }
-  const blocks = findAtomicBlocks(state)
-  if (blocks.length === 0) {
-    return { mode, blocks, deco: Decoration.none, ranges: RangeSet.empty }
-  }
-  const builder = new RangeSetBuilder<Decoration>()
-  for (const b of blocks) {
-    builder.add(b.from, b.to, Decoration.replace({ widget: makeWidget(b), inclusive: true }))
-  }
-  // atomicRanges 的 RangeSet：Range 构造函数私有，用 RangeSetBuilder 构建；
-  // value 必须是有效 RangeValue（AtomicMarker），不可用 undefined（addInner 会读 value.point）。
+  return true
+}
+
+/**
+ * 对「非 revealed」的块构建 replace 装饰（widget 替换）+ atomicRanges。
+ * ★ U5：revealed（光标处显示源码）的块跳过 —— 不加 replace、不进 atomicRanges，
+ *   否则光标无法进入（§4.4「方向键掉进被隐藏的标记字符 → atomicRanges」的反向应用）。
+ * ★ RangeSetBuilder 的 value 不可为 undefined（§2.4 探针崩溃：addInner 读 value.point），
+ *   atomicRanges 用 AtomicMarker 占位。
+ */
+function buildAtomicDecorations(
+  blocks: readonly AtomicBlock[],
+  revealed: readonly AtomicBlock[],
+): { deco: DecorationSet; ranges: RangeSet<any> } {
+  const revealedFrom = new Set(revealed.map((b) => b.from))
+  const decoBuilder = new RangeSetBuilder<Decoration>()
   const rangeBuilder = new RangeSetBuilder<AtomicMarker>()
   for (const b of blocks) {
+    if (revealedFrom.has(b.from)) continue
+    decoBuilder.add(b.from, b.to, Decoration.replace({ widget: makeWidget(b), inclusive: true }))
     rangeBuilder.add(b.from, b.to, ATOMIC_MARKER)
   }
-  return { mode, blocks, deco: builder.finish(), ranges: rangeBuilder.finish() }
+  return { deco: decoBuilder.finish(), ranges: rangeBuilder.finish() }
+}
+
+function emptyAtomicState(mode: 'live' | 'source'): AtomicFieldState {
+  return { mode, blocks: [], revealed: [], deco: Decoration.none, ranges: RangeSet.empty }
+}
+
+/**
+ * 完整重算：扫描文档得块列表（findAtomicBlocks），useCursor=true 时再按当前光标
+ * 算 revealed。★ 性能（§4.4）：全文档扫描**只**发生在这里（docChanged / mode 变化）；
+ * 选区变化走 rebuildForSelection，绝不重新扫描。
+ *
+ * useCursor=false 仅用于 create：初始基线全部块替换、不依赖光标（避免文档初始
+ * 光标恰落在首个块上时把首块误 reveal；交互后由 selectionSet/docChanged 接管）。
+ */
+function computeAtomic(
+  state: EditorState,
+  mode: 'live' | 'source',
+  useCursor: boolean,
+): AtomicFieldState {
+  if (mode === 'source') return emptyAtomicState('source')
+  const blocks = findAtomicBlocks(state)
+  if (blocks.length === 0) return emptyAtomicState('live')
+  const revealed = useCursor
+    ? computeRevealedBlocks(blocks, state.selection.main.anchor, state.selection.main.head)
+    : []
+  const { deco, ranges } = buildAtomicDecorations(blocks, revealed)
+  return { mode, blocks, revealed, deco, ranges }
+}
+
+/**
+ * ★ U5 轻量重建：仅选区变化时调用 —— 复用已扫描的 blocks（**不重新扫描**），按新
+ * 光标重算 revealed / deco / ranges。revealed 集合未变时整体复用旧值（光标在同一
+ * 块内移动零重建成本）。
+ */
+function rebuildForSelection(value: AtomicFieldState, state: EditorState): AtomicFieldState {
+  if (value.mode === 'source' || value.blocks.length === 0) return value
+  const sel = state.selection.main
+  const revealed = computeRevealedBlocks(value.blocks, sel.anchor, sel.head)
+  if (sameBlockRanges(revealed, value.revealed)) return value
+  const { deco, ranges } = buildAtomicDecorations(value.blocks, revealed)
+  return { mode: 'live', blocks: value.blocks, revealed, deco, ranges }
 }
 
 /**
  * 原子块 StateField（§4.4：表格整体替换用 StateField）。
  * provide：EditorView.decorations（widget 替换）+ EditorView.atomicRanges（光标约束）。
- * 仅在 mode 变化或文档变化时重算（selectionSet 不影响原子块）。
+ *
+ * 重算时机（★ U5 性能分层，§4.4「移动光标不得触发全文档扫描」）：
+ *   - mode 变化 / docChanged：computeAtomic 完整重算（含全文档扫描）；
+ *   - 仅 selectionSet：rebuildForSelection 轻量重建（复用 blocks，不扫描）；
+ *   - 其余事务（视口/焦点/几何等）：原值复用。
+ * create 为初始基线（useCursor=false，全部块替换）。
  */
 export const atomicBlockField = StateField.define<AtomicFieldState>({
-  create: (state) => computeAtomic(state, state.field(livePreviewOptionsField).mode),
+  create: (state) => computeAtomic(state, state.field(livePreviewOptionsField).mode, false),
   update: (value, tr) => {
     const nextMode = tr.state.field(livePreviewOptionsField).mode
-    if (!tr.docChanged && nextMode === value.mode) return value
-    return computeAtomic(tr.state, nextMode)
+    if (nextMode !== value.mode) return computeAtomic(tr.state, nextMode, true)
+    if (tr.docChanged) return computeAtomic(tr.state, nextMode, true)
+    // ★ U5：Transaction 上**没有** selectionSet 属性（那是 ViewUpdate 的）；
+    //   选区是否变化用 startState.selection 与 state.selection 比较。
+    if (!tr.startState.selection.eq(tr.state.selection)) return rebuildForSelection(value, tr.state)
+    return value
   },
   provide: (f) => [
     EditorView.decorations.from(f, (v) => v.deco),

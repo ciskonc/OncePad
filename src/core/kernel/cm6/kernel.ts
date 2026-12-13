@@ -50,6 +50,7 @@ import { extractOutline } from './outline'
 import {
   oncepadEnter,
   deleteHeadingMarkupBackward,
+  exitEmptyListItemOnEnter,
   typoraBlankLineFacet,
   DEFAULT_TYPORA_BLANK_LINE,
   type TyporaBlankLineOptions,
@@ -140,6 +141,9 @@ export function buildBaseExtensions(opts: BaseExtensionOptions = {}): Extension[
     keymap.of([
       { key: 'Enter', run: oncepadEnter },
       { key: 'Enter', run: sequenceEnterCommand },
+      // ★ U4：空列表项 Enter 一次退出列表（§5.1；官方 insertNewlineContinueMarkup
+      //   对多项列表的空项要按两次，故在其之前拦截；非空项放行交官方续行）
+      { key: 'Enter', run: exitEmptyListItemOnEnter },
       { key: 'Tab', run: sequenceAcceptTabCommand },
       // ★ M1 ②：标题 # 的 Backspace 去标记（官方 deleteMarkupBackward 不覆盖 ATX 标题）
       { key: 'Backspace', run: deleteHeadingMarkupBackward },

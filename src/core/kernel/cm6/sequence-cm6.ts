@@ -7,8 +7,10 @@
 //     ② 「空列表项 Enter 退出列表」专门分支（§5.1 语义表：空项再按 → 退出列表）。
 //   本模块在 CM6 下恢复两者：
 //     - 幽灵预览用 Decoration.widget（半透明 span，CSS 类 .cm-sequence-ghost）；
-//     - 空列表项 Enter 返回 false，交 markdownKeymap 的 insertNewlineContinueMarkup
-//       （官方实现对空列表项即"删标记退出列表"）；
+//     - 空列表项 Enter 返回 false，交 commands.ts 的 exitEmptyListItemOnEnter
+//       一次退出列表（★ U4 订正：官方 insertNewlineContinueMarkup 对多项列表的
+//       空项第一次 Enter 只是把列表变非紧凑并下移、第二次才删标记退出，并非
+//       「即删标记退出列表」；「一次退出」语义由自定义命令对齐 v1.3.2 实现）；
 //     - 接受键沿用 v1 语义：acceptOnEnter / acceptOnTab 两个开关（设置面板驱动）。
 //
 // 配置经 sequenceOptionsFacet（Compartment 可 reconfigure，设置切换立即生效，
@@ -207,7 +209,7 @@ export const sequencePreviewExtension = ViewPlugin.fromClass(SequencePreviewPlug
 /**
  * Enter 序号命令（StateCommand；置于 oncepadEnter 之后、markdownKeymap 之前）。
  * - 未启用 / acceptOnEnter=false / 非行尾 / 无前缀 → 返回 false 放行；
- * - **空列表项 → 返回 false**（交 insertNewlineContinueMarkup 退出列表，§5.1）；
+ * - **空列表项 → 返回 false**（交 exitEmptyListItemOnEnter 一次退出列表，§5.1 / U4）；
  * - 否则插入 \n + 下一序号（acceptOnEnter=true 时）。
  */
 export const sequenceEnterCommand: StateCommand = ({ state, dispatch }) => {
@@ -220,7 +222,7 @@ export const sequenceEnterCommand: StateCommand = ({ state, dispatch }) => {
   if (pos !== line.to) return false
   const current = parseListPrefix(line.text)
   if (!current) return false
-  // ★ 空列表项 → 退出列表（不在这里续行；返回 false 交官方命令删标记）
+  // ★ 空列表项 → 退出列表（不在这里续行；返回 false 交 exitEmptyListItemOnEnter 一次剥标记）
   if (line.text.slice(current.length).trim() === '') return false
   const next = nextListPrefix(current)
   if (!next) return false
