@@ -20,6 +20,9 @@ import { stripComments, countCjk } from './lib/cjk-scan.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SRC = join(__dirname, '..', 'src')
+// ★ P2-16：electron/ 主进程目录也纳入基线（与 check-architecture.mjs 扫描范围一致，
+//   否则 --check 会因键名/范围不匹配而漂移）
+const ELECTRON = join(__dirname, '..', 'electron')
 const OUT = join(__dirname, 'baselines', 'zh-cjk.json')
 const CHECK_ONLY = process.argv.includes('--check')
 
@@ -41,13 +44,19 @@ function walk(dir, filter, base = dir) {
 
 const isSource = (full) => /\.(ts|tsx)$/.test(full) && !/\.test\.tsx?$/.test(full) && !/\.d\.ts$/.test(full)
 
+// ★ P2-16：扫描 SRC（键名 = 相对 src/ 路径）+ ELECTRON（键名 = 'electron/' 前缀），
+//   与 check-architecture.mjs 的键名规则完全一致。
 const baseline = {}
-for (const relRaw of walk(SRC, isSource)) {
-  const rel = relRaw.split(sep).join('/')
-  const text = readFileSync(join(SRC, relRaw), 'utf-8')
-  const { hard } = countCjk(stripComments(text.split('\n')))
-  if (hard > 0) baseline[rel] = hard
+const scanDir = (dir, prefix) => {
+  for (const relRaw of walk(dir, isSource)) {
+    const rel = prefix + relRaw.split(sep).join('/')
+    const text = readFileSync(join(dir, relRaw), 'utf-8')
+    const { hard } = countCjk(stripComments(text.split('\n')))
+    if (hard > 0) baseline[rel] = hard
+  }
 }
+scanDir(SRC, '')
+scanDir(ELECTRON, 'electron/')
 
 const sorted = Object.fromEntries(Object.entries(baseline).sort(([a], [b]) => a.localeCompare(b)))
 const json = JSON.stringify(sorted, null, 2) + '\n'

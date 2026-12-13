@@ -1,6 +1,7 @@
 {
-  "App.tsx": 8,
+  "App.tsx": 5,
   "components/SettingsPanel.tsx": 6,
   "core/feature/format.ts": 1,
-  "core/feature/sequence.ts": 24
+  "core/feature/sequence.ts": 24,
+  "electron/main.ts": 89
 }

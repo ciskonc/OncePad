@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Note, NoteQuery } from '../src/types'
+import type { Note, NoteQuery, FileMeta } from '../src/types'
 
 contextBridge.exposeInMainWorld('electronAPI', {
   getHistory: () => ipcRenderer.invoke('get-history'),
@@ -97,13 +97,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 打开文件：读取 .md/.markdown 文件内容，返回 { content, fileName, filePath } 或 null
   openFile: (filePath: string) => ipcRenderer.invoke('open-file', filePath),
   // 保存文件：将内容写入指定路径，返回 { success: boolean, error?: string }
-  saveFile: (filePath: string, content: string) => ipcRenderer.invoke('save-file', filePath, content),
+  // ★ M0b：meta 可选 —— 传入 FileMeta 走 writeAtomic 保真写回（§9.3）
+  saveFile: (filePath: string, content: string, meta?: FileMeta) => ipcRenderer.invoke('save-file', filePath, content, meta),
   // v1.1.0：设置窗口关联文件（打开/关闭文件时同步主进程状态）
   setWindowFile: (filePath: string | null) => ipcRenderer.invoke('set-window-file', filePath),
   // v1.1.0：打开文件对话框（弹出系统选择框）
   openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
   // v1.1.0：另存为（弹出系统保存框，返回 { success, filePath?, fileName?, error? }）
-  saveFileAs: (content: string, suggestedName?: string) => ipcRenderer.invoke('save-file-as', content, suggestedName),
+  // ★ M0b：meta 可选，语义同 saveFile
+  saveFileAs: (content: string, suggestedName?: string, meta?: FileMeta) => ipcRenderer.invoke('save-file-as', content, suggestedName, meta),
   // v1.1.0：获取应用信息（关于对话框使用）
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
   // v1.1.0：使用系统默认浏览器打开外部链接（避免在 Electron 内部打开）

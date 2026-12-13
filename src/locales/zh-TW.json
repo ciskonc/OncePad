@@ -308,7 +308,10 @@
       "reloaded": "已重载",
       "kept": "已保留我的修改",
       "reloadFailed": "重载失败：{{error}}"
-    }
+    },
+    "openFailed": "無法開啟檔案：編碼無法識別、檔案過大或路徑無效。",
+    "saveProbeFailed": "無法識別檔案編碼，已拒絕儲存。請另存為 UTF-8 或選擇編碼。",
+    "saveFailed": "儲存檔案失敗：{{error}}"
   },
   "recentFiles": {
     "title": "最近打开的文件",

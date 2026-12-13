@@ -308,7 +308,10 @@
       "reloaded": "Reloaded",
       "kept": "Kept my changes",
       "reloadFailed": "Reload failed: {{error}}"
-    }
+    },
+    "openFailed": "Failed to open file: encoding unrecognized, file too large, or invalid path.",
+    "saveProbeFailed": "File encoding unrecognized; save refused. Please save as UTF-8 or choose an encoding.",
+    "saveFailed": "Failed to save file: {{error}}"
   },
   "recentFiles": {
     "title": "Recent files",

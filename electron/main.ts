@@ -7,6 +7,15 @@ import fontList from 'font-list'
 // ★ M0a 审查 P1-2：跨进程结果码（§3.3 / §14）—— 渲染层不再与主进程用中文字面量耦合
 //   （core/ 位于 src/src/core/，主进程入口在 src/electron/，故路径为 ../src/core/…）
 import { ResultCode } from '../src/core/model/result-codes'
+// ★ M0b：平台端口实现 + CSP 注入 + schema 校验器 + 保真元数据契约
+//   （设计书 §3.1 platform/electron / §9.3 保真保存 / §10.5 CSP / §3.3 schema 校验）
+import { createFsPort } from '../src/platform/electron/fs-port'
+import { installCsp } from '../src/platform/electron/csp'
+import { validateNote } from '../src/core/config/schema'
+import type { FileMeta } from '../src/core/kernel/ports/fs'
+// ★ 对抗审查 P1-1/P1-3：meta 缺失时的编码探测 + iconv 往返校验（替代盲写）
+import { detectEncoding, detectEol } from '../src/core/util/encoding'
+import { decode, roundTripOk } from '../src/platform/electron/file-codec'
 
 process.env.DIST = path.join(__dirname, '../dist-renderer')
 
@@ -21,6 +30,10 @@ const windowTexts = new Map<number, string>()
 const windowFiles = new Map<number, string>()
 // v1.1.0：强制关闭标记（用户确认未保存对话框后，跳过未保存检查直接关闭）
 const forceClose = new Set<number>()
+
+// ★ M0b：FsPort 实现（文件读写走编码探测 + FileMeta 字符串级还原，§9.3）。
+//   替代旧 open-file/save-file handler 的 readFileSync/writeFileSync(path,'utf-8') 盲读写。
+const fsPort = createFsPort()
 
 const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL']
 
@@ -1344,6 +1357,26 @@ function validateFilePath(filePath: string): string | null {
   return null
 }
 
+// ★ 对抗审查 P1-1：meta 缺失时的编码探测辅助 —— 探测现有文件的
+//   encoding/eol/bom（走 core detectEncoding + iconv 往返校验，§9.3），
+//   探测不出（文件不存在 / 非文件 / 过大 / unknown 编码）返回 null，
+//   调用方据此**拒绝盲写**（初版在 meta 缺失时 writeFileSync 强制 utf-8，
+//   非原子且绕过 unknown 守卫）。
+function probeFileMeta(filePath: string): FileMeta | null {
+  try {
+    const stat = fs.statSync(filePath)
+    if (!stat.isFile()) return null
+    if (stat.size > 10 * 1024 * 1024) return null
+    const bytes = new Uint8Array(fs.readFileSync(filePath))
+    const probe = detectEncoding(bytes, { roundTrip: roundTripOk })
+    if (probe.encoding === 'unknown') return null
+    const text = decode(bytes, probe.encoding, true)
+    return { encoding: probe.encoding, eol: detectEol(text), bom: probe.bom }
+  } catch {
+    return null
+  }
+}
+
 // 创建新窗口加载指定文件（用于 second-instance 场景）
 function loadFileToNewWindow(filePath: string) {
   const resolved = validateFilePath(filePath)
@@ -1808,6 +1841,11 @@ app.whenReady().then(() => {
   // Task 3: 清理过期草稿
   cleanupExpiredNotes()
 
+  // ★ M0b：CSP 注入（§10.5 / R12）—— 必须在窗口加载前注册。
+  //   dev（VITE_DEV_SERVER_URL）放宽内联脚本与 ws HMR；prod（file://）用严格策略。
+  //   §20.7 已实测 onHeadersReceived 对 file:// 主文档触发。
+  installCsp(!!VITE_DEV_SERVER_URL)
+
   const config = loadConfig()
   // 如果启动时带有文件路径参数，创建窗口时加载该文件
   createWindow(config, initialFilePath || undefined)
@@ -2059,7 +2097,13 @@ app.whenReady().then(() => {
   })
 
   // 保存笔记，返回更新后的 NoteIndexEntry[]
+  // ★ M0b：schema 校验闸（§3.3「外部输入经 schema 校验」）—— 非法笔记拒绝落盘并记日志
   ipcMain.handle('save-note', (_event, note: Note) => {
+    const check = validateNote(note)
+    if (!check.ok) {
+      writeErrorLog('ERROR', `save-note rejected by schema: ${check.issues.map(i => i.message).join('; ')}`)
+      return loadNoteIndex()
+    }
     saveNote(note)
     return loadNoteIndex()
   })
@@ -2067,6 +2111,13 @@ app.whenReady().then(() => {
   // v1.1.2 修复 Bug S-1：同步保存笔记（beforeunload 场景使用，避免异步保存未完成窗口已关闭）
   ipcMain.on('save-note-sync', (event, note: Note) => {
     try {
+      // ★ M0b：schema 校验闸（§3.3）—— 同步路径同样拦截非法结构
+      const check = validateNote(note)
+      if (!check.ok) {
+        writeErrorLog('ERROR', `save-note-sync rejected by schema: ${check.issues.map(i => i.message).join('; ')}`)
+        event.returnValue = false
+        return
+      }
       saveNote(note)
       event.returnValue = true
     } catch (err) {
@@ -2591,7 +2642,10 @@ app.whenReady().then(() => {
   // ===== Task 12: 文件打开/保存 IPC handler =====
 
   // 打开文件：读取 .md/.markdown 文件内容，返回 { content, fileName, filePath } 或 null
-  ipcMain.handle('open-file', (_event, filePath: string) => {
+  // ★ M0b：读取走 FsPort.read —— 编码探测（BOM→UTF-8→GBK 三级）+ FileMeta + 行尾保真（§9.3）。
+  //   替代 readFileSync(resolved,'utf-8') 盲读（GBK 乱码 / CRLF 静默丢失的根因）。
+  //   返回同时携带 content（兼容旧渲染层）与 text/meta/probe/mtimeMs（保真链路）。
+  ipcMain.handle('open-file', async (_event, filePath: string) => {
     try {
       // 路径安全校验
       const resolved = validateFilePath(filePath)
@@ -2599,16 +2653,21 @@ app.whenReady().then(() => {
         console.error('文件路径无效或不存在:', filePath)
         return null
       }
-      // 文件大小限制：防止超大文件导致内存溢出（上限 10MB）
-      const stat = fs.statSync(resolved)
-      const MAX_FILE_SIZE = 10 * 1024 * 1024
-      if (stat.size > MAX_FILE_SIZE) {
-        console.error(`文件过大（${(stat.size / 1024 / 1024).toFixed(1)}MB），超过 10MB 上限`)
+      const read = await fsPort.read(resolved)
+      if (!read) {
+        // null 含两种情形：文件过大 / 编码不可识别（unknown 禁止静默交付，§9.3）
         return null
       }
-      const content = fs.readFileSync(resolved, 'utf-8')
       const fileName = path.basename(resolved)
-      return { content, fileName, filePath: resolved }
+      return {
+        content: read.text,
+        text: read.text,
+        meta: read.meta,
+        probe: read.probe,
+        mtimeMs: read.mtimeMs,
+        fileName,
+        filePath: resolved,
+      }
     } catch (e) {
       console.error('打开文件失败:', e)
       return null
@@ -2617,10 +2676,31 @@ app.whenReady().then(() => {
 
   // 保存文件：将内容写入指定路径，返回 { success: boolean, error?: string }
   // v1.1.0 扩展：允许保存为任意后缀名（用户可选择保存为 .txt/.log/.json 等）
-  ipcMain.handle('save-file', (event, filePath: string, content: string) => {
+  // ★ M0b：meta 可选 —— 渲染层传入打开时记录的 FileMeta 则走 fsPort.writeAtomic
+  //   按编码/行尾/BOM 字符串级还原（§9.3）。
+  // ★ 对抗审查 P1-1 修复：移除 meta 缺失时的 writeFileSync 盲写降级（非原子 +
+  //   强制 utf-8 + 绕过 unknown 守卫）。现 meta 缺失时先探测现有文件（probeFileMeta），
+  //   探测不出则**拒绝写**（返回 META_PROBE_FAILED，UI 提示用户）；并补
+  //   validateFilePath（与 open-file/reload-file 一致的路径安全校验）。
+  ipcMain.handle('save-file', async (event, filePath: string, content: string, meta?: FileMeta) => {
     try {
-      const resolved = path.resolve(filePath)
-      fs.writeFileSync(resolved, content, 'utf-8')
+      const resolved = validateFilePath(filePath)
+      if (!resolved) {
+        console.error('保存路径无效或文件不存在:', filePath)
+        return { success: false, error: 'INVALID_PATH' }
+      }
+      let writeMeta = meta
+      if (!writeMeta) {
+        writeMeta = probeFileMeta(resolved)
+        if (!writeMeta) {
+          // 探测不出编码 → 拒绝盲写（§9.3：unknown/不可识别禁止静默写回）
+          return { success: false, error: 'META_PROBE_FAILED' }
+        }
+      }
+      const result = await fsPort.writeAtomic(resolved, content, writeMeta)
+      if (!result.success) {
+        return { success: false, error: result.code ?? 'write failed' }
+      }
       const win = BrowserWindow.fromWebContents(event.sender)
       if (win) ignoreNextWatcherEvent(win.id, resolved)
       return { success: true }
@@ -2662,14 +2742,21 @@ app.whenReady().then(() => {
   })
 
   // ===== v1.3.0：需求 2 - 读取最新文件内容（外部变更弹窗"重载"调用） =====
-  ipcMain.handle('reload-file', (_event, filePath: string) => {
+  // ★ M0b：走 FsPort.read（编码探测 + FileMeta + mtimeMs，§9.3 / M0a P2-b）
+  ipcMain.handle('reload-file', async (_event, filePath: string) => {
     try {
       const resolved = validateFilePath(filePath)
       if (!resolved) return { success: false, error: 'invalid path' }
-      const stat = fs.statSync(resolved)
-      if (stat.size > 10 * 1024 * 1024) return { success: false, error: 'too large' }
-      const content = fs.readFileSync(resolved, 'utf-8')
-      return { success: true, content, mtimeMs: stat.mtimeMs }
+      const read = await fsPort.read(resolved)
+      if (!read) return { success: false, error: 'read failed or unsupported encoding' }
+      return {
+        success: true,
+        content: read.text,
+        text: read.text,
+        meta: read.meta,
+        probe: read.probe,
+        mtimeMs: read.mtimeMs,
+      }
     } catch (e) {
       return { success: false, error: String(e) }
     }
@@ -2695,14 +2782,21 @@ app.whenReady().then(() => {
     try {
       const resolved = validateFilePath(filePath)
       if (!resolved) return null
-      const stat = fs.statSync(resolved)
-      const MAX_FILE_SIZE = 10 * 1024 * 1024
-      if (stat.size > MAX_FILE_SIZE) return null
-      const content = fs.readFileSync(resolved, 'utf-8')
+      // ★ M0b：走 FsPort.read（编码探测 + FileMeta，§9.3；大小上限在 FsPort 内一致执行）
+      const read = await fsPort.read(resolved)
+      if (!read) return null
       const fileName = path.basename(resolved)
       // 更新窗口关联文件
       windowFiles.set(win.id, resolved)
-      return { content, fileName, filePath: resolved }
+      return {
+        content: read.text,
+        text: read.text,
+        meta: read.meta,
+        probe: read.probe,
+        mtimeMs: read.mtimeMs,
+        fileName,
+        filePath: resolved,
+      }
     } catch (e) {
       console.error('打开文件对话框失败:', e)
       return null
@@ -2711,7 +2805,8 @@ app.whenReady().then(() => {
 
   // 另存为：弹出系统保存对话框，将内容写入用户选择的路径
   // v1.1.0 扩展：支持保存为多种文本格式，移除后缀名限制
-  ipcMain.handle('save-file-as', async (event, content: string, suggestedName?: string) => {
+  // ★ M0b：meta 可选 —— 传入 FileMeta 走 writeAtomic 保真写回（§9.3）；不传回退 utf-8
+  ipcMain.handle('save-file-as', async (event, content: string, suggestedName?: string, meta?: FileMeta) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win) return { success: false, error: '窗口不存在' }
     const result = await dialog.showSaveDialog(win, {
@@ -2726,7 +2821,25 @@ app.whenReady().then(() => {
     })
     if (result.canceled || !result.filePath) return { success: false, error: ResultCode.USER_CANCELLED }
     try {
-      fs.writeFileSync(result.filePath, content, 'utf-8')
+      // ★ 对抗审查 P1-1 修复：移除 meta 缺失时的 writeFileSync 盲写降级。
+      //   - 目标已存在 → 探测其编码（probeFileMeta），探测不出拒绝写；
+      //   - 目标不存在（另存为新文件）→ 无保真约束，用默认 UTF-8 meta，
+      //     但仍走 writeAtomic（原子 + fsync），不再是盲写。
+      let writeMeta = meta
+      if (!writeMeta) {
+        let exists = false
+        try { fs.statSync(result.filePath); exists = true } catch { /* 新文件 */ }
+        if (exists) {
+          writeMeta = probeFileMeta(result.filePath)
+          if (!writeMeta) {
+            return { success: false, error: 'META_PROBE_FAILED' }
+          }
+        } else {
+          writeMeta = { encoding: 'utf-8', eol: 'lf', bom: false }
+        }
+      }
+      const writeResult = await fsPort.writeAtomic(result.filePath, content, writeMeta)
+      if (!writeResult.success) return { success: false, error: writeResult.code ?? 'write failed' }
       // 更新窗口关联文件
       windowFiles.set(win.id, result.filePath)
       return { success: true, filePath: result.filePath, fileName: path.basename(result.filePath) }

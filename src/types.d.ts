@@ -22,6 +22,8 @@ import type {
   TrashNoteEntry,
   AppConfig,
 } from './core/model'
+// ★ M0b：保真元数据契约（设计书 §3.2 / §9.3）—— 文件打开/保存 IPC 携带
+import type { FileMeta } from './core/kernel/ports/fs'
 
 export type {
   NoteColor,
@@ -35,15 +37,28 @@ export type {
   HistoryEntry,
   TrashNoteEntry,
   AppConfig,
+  FileMeta,
 }
 
 // ===== Task 12: 文件打开/保存相关类型（preload 桥契约，留平台层） =====
 
 // 文件内容返回结构（openFile 的返回值）
+// ★ M0b 适配层映射（§9.3）：FsPort.read 的字段名是 text/meta/probe/mtimeMs，
+//   既有 IPC 契约用 content —— 为不破坏渲染层既有调用点，主进程在适配层
+//   同时返回 content（= text 的兼容别名）与 text/meta/probe/mtimeMs（保真链路）。
+//   新代码一律读 text + meta；content 仅为兼容保留（后续里程碑移除）。
 export interface FileContent {
   content: string
   fileName: string
   filePath: string
+  /** ★ M0b：解码后文本（与 content 同值；BOM 已剥离，行尾保持原样） */
+  text?: string
+  /** ★ M0b：保真元数据（encoding/eol/bom），保存时原样传回 writeAtomic */
+  meta?: FileMeta
+  /** ★ M0b：编码探测置信度（'bom'|'strict-utf8'|'ascii'|'icu-gbk'|'fallback'） */
+  probe?: string
+  /** ★ M0b：文件修改时间（外部变更检测比对用，承接 reload-file 语义） */
+  mtimeMs?: number
 }
 
 // 文件保存结果（saveFile 的返回值）
@@ -178,21 +193,23 @@ export interface ElectronAPI {
   // 打开文件：读取 .md/.markdown 文件内容，返回 { content, fileName, filePath } 或 null
   openFile: (filePath: string) => Promise<FileContent | null>
   // 保存文件：将内容写入指定路径，返回 { success: boolean, error?: string }
-  saveFile: (filePath: string, content: string) => Promise<SaveFileResult>
+  // ★ M0b：meta 可选 —— 传入打开时记录的 FileMeta 则按编码/行尾/BOM 还原写回（§9.3）；
+  //   不传则回退旧 utf-8 盲写（兼容路径，新代码不应使用）
+  saveFile: (filePath: string, content: string, meta?: FileMeta) => Promise<SaveFileResult>
   // v1.1.0：设置窗口关联文件
   setWindowFile: (filePath: string | null) => Promise<boolean>
   // v1.1.0：打开文件对话框
   openFileDialog: () => Promise<FileContent | null>
-  // v1.1.0：另存为
-  saveFileAs: (content: string, suggestedName?: string) => Promise<SaveAsResult>
+  // v1.1.0：另存为（★ M0b：meta 可选，语义同 saveFile）
+  saveFileAs: (content: string, suggestedName?: string, meta?: FileMeta) => Promise<SaveAsResult>
   // v1.1.0：获取应用信息
   getAppInfo: () => Promise<AppInfo>
   // v1.1.0：使用系统默认浏览器打开外部链接
   openExternal: (url: string) => Promise<boolean>
   // v1.1.0：强制关闭窗口
   forceCloseWindow: () => Promise<void>
-  // v1.3.0 需求 2：文件外部变更
-  reloadFile: (filePath: string) => Promise<{ success: boolean; content?: string; mtimeMs?: number; error?: string }>
+  // v1.3.0 需求 2：文件外部变更（★ M0b：返回值增加 text/meta/probe，语义同 FileContent）
+  reloadFile: (filePath: string) => Promise<{ success: boolean; content?: string; text?: string; meta?: FileMeta; probe?: string; mtimeMs?: number; error?: string }>
   onFileExternalChange: (callback: (info: { filePath: string; eventType: string }) => void) => () => void
   // v1.3.0 需求 3：历史打开文件记录
   addRecentFile: (filePath: string, preview: string) => Promise<boolean>

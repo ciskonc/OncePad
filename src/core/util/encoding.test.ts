@@ -209,19 +209,88 @@ function srcOf(s: string): Uint8Array {
   return enc(s)
 }
 
-describe('GBK 边界 —— M0a 仅解码/探测，写回留 M0b', () => {
+describe('GBK 边界 —— core 仅解码/探测，写回走 platform file-codec', () => {
   it('GBK 解码正确（中国）', () => {
     const text = decodeBytes(bytes(0xd6, 0xd0, 0xb9, 0xfa), 'gbk')
     expect(text).toBe('中国')
   })
 
-  it('GBK 写回抛错（留 M0b，不假装支持）', () => {
+  it('GBK 写回抛错（core 无 iconv，写回由 platform file-codec 承担）', () => {
     const meta: FileMeta = { encoding: 'gbk', eol: 'lf', bom: false }
-    expect(() => encodeWithMeta('中国\n', meta)).toThrow(/M0b/)
+    expect(() => encodeWithMeta('中国\n', meta)).toThrow(/iconv-lite/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// ★ 对抗审查 P1-3：latin1 被误判为 gbk 的修复验证
+// ---------------------------------------------------------------------------
+
+describe('P1-3 · latin1 / gbk 启发式分流', () => {
+  it('café 的 latin1 字节（é=0xE9 结尾，GBK fatal 失败）→ latin1 而非 unknown/gbk', () => {
+    // 'café' 的 iso-8859-1 编码：c a f é(0xE9)
+    const p = detectEncoding(bytes(0x63, 0x61, 0x66, 0xe9))
+    expect(p.encoding).toBe('latin1')
+    expect(p.confidence).toBe('latin1-heuristic')
   })
 
-  it('latin1 写回抛错（留 M0b）', () => {
+  it('caféx 的 latin1 字节（é 后跟 x，GBK 解码"成功"但无中文特征）→ latin1', () => {
+    // 初版会误判 gbk（E9 78 恰为合法 GBK 双字节）→ 交付乱码
+    const p = detectEncoding(bytes(0x63, 0x61, 0x66, 0xe9, 0x78))
+    expect(p.encoding).toBe('latin1')
+  })
+
+  it('über 的 latin1 字节（ü=0xFC）→ latin1', () => {
+    const p = detectEncoding(bytes(0xfc, 0x62, 0x65, 0x72))
+    expect(p.encoding).toBe('latin1')
+  })
+
+  it('真中文 GBK（连续汉字词）仍判 gbk', () => {
+    const p = detectEncoding(bytes(0xd6, 0xd0, 0xb9, 0xfa)) // 中国
+    expect(p.encoding).toBe('gbk')
+    expect(p.confidence).toBe('icu-gbk')
+  })
+
+  it('中英混合 GBK（连续汉字"世界"）仍判 gbk', () => {
+    // 'Hello 世界' 的 GBK 编码：世界 = CA C0 BD E7
+    const p = detectEncoding(bytes(0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x20, 0xca, 0xc0, 0xbd, 0xe7))
+    expect(p.encoding).toBe('gbk')
+  })
+
+  it('二进制（高位密集）不被 latin1 兜底误收 → unknown', () => {
+    const p = detectEncoding(bytes(0xff, 0xff, 0xff, 0xfe, 0xfd))
+    expect(p.encoding).toBe('unknown')
+  })
+
+  it('latin1 解码为真 iso-8859-1（byte 直接映射，非 cp1252）', () => {
+    // 0x93 在 cp1252 是 "（U+201C），在真 latin1 是 U+0093 控制符
+    const text = decodeBytes(bytes(0x61, 0x93, 0x62), 'latin1')
+    expect(text.charCodeAt(1)).toBe(0x93)
+  })
+
+  it('latin1 写回往返一致（真 latin1，byte 直接映射）', () => {
     const meta: FileMeta = { encoding: 'latin1', eol: 'lf', bom: false }
-    expect(() => encodeWithMeta('abc\n', meta)).toThrow(/M0b/)
+    const text = 'café naïve\n'
+    const out = encodeWithMeta(text, meta)
+    expect(Array.from(out)).toEqual([0x63, 0x61, 0x66, 0xe9, 0x20, 0x6e, 0x61, 0xef, 0x76, 0x65, 0x0a])
+    expect(decodeBytes(out, 'latin1')).toBe(text)
+  })
+
+  it('latin1 写回含 >0xFF 字符抛错（满射边界）', () => {
+    const meta: FileMeta = { encoding: 'latin1', eol: 'lf', bom: false }
+    expect(() => encodeWithMeta('中文', meta)).toThrow(/latin1 cannot represent/)
+  })
+
+  it('roundTrip 钩子：GBK 往返校验失败 → unknown（禁静默写回）', () => {
+    const gbkBytes = bytes(0xd6, 0xd0, 0xb9, 0xfa) // 中国
+    // 注入"往返失败"的钩子 → 规则 1 命中但校验不过 → unknown
+    const p = detectEncoding(gbkBytes, { roundTrip: () => false })
+    expect(p.encoding).toBe('unknown')
+    expect(canWriteBack(p)).toBe(false)
+  })
+
+  it('roundTrip 钩子：往返成功 → 仍判 gbk', () => {
+    const gbkBytes = bytes(0xd6, 0xd0, 0xb9, 0xfa)
+    const p = detectEncoding(gbkBytes, { roundTrip: () => true })
+    expect(p.encoding).toBe('gbk')
   })
 })

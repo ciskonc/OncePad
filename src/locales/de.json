@@ -308,7 +308,10 @@
       "reloaded": "已重载",
       "kept": "已保留我的修改",
       "reloadFailed": "重载失败：{{error}}"
-    }
+    },
+    "openFailed": "Datei konnte nicht geöffnet werden: Codierung nicht erkannt, Datei zu groß oder ungültiger Pfad.",
+    "saveProbeFailed": "Dateicodierung nicht erkannt; Speichern abgelehnt. Bitte als UTF-8 speichern oder eine Codierung wählen.",
+    "saveFailed": "Datei konnte nicht gespeichert werden: {{error}}"
   },
   "recentFiles": {
     "title": "最近打开的文件",

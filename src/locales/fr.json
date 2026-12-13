@@ -308,7 +308,10 @@
       "reloaded": "已重载",
       "kept": "已保留我的修改",
       "reloadFailed": "重载失败：{{error}}"
-    }
+    },
+    "openFailed": "Échec de l'ouverture du fichier : encodage non reconnu, fichier trop volumineux ou chemin invalide.",
+    "saveProbeFailed": "Encodage du fichier non reconnu ; enregistrement refusé. Veuillez enregistrer en UTF-8 ou choisir un encodage.",
+    "saveFailed": "Échec de l'enregistrement du fichier : {{error}}"
   },
   "recentFiles": {
     "title": "最近打开的文件",

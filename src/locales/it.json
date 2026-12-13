@@ -308,7 +308,10 @@
       "reloaded": "已重载",
       "kept": "已保留我的修改",
       "reloadFailed": "重载失败：{{error}}"
-    }
+    },
+    "openFailed": "Impossibile aprire il file: codifica non riconosciuta, file troppo grande o percorso non valido.",
+    "saveProbeFailed": "Codifica del file non riconosciuta; salvataggio rifiutato. Salvare come UTF-8 o scegliere una codifica.",
+    "saveFailed": "Impossibile salvare il file: {{error}}"
   },
   "recentFiles": {
     "title": "最近打开的文件",

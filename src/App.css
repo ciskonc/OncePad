@@ -821,6 +821,83 @@ body {
   min-height: 0;
 }
 
+/* ===== M0b: CM6 编辑区内核样式（替换 textarea，设计书 §4） ===== */
+/* host 占据 editor-container 剩余空间（状态栏之外），flex 列布局 */
+.cm-editor-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  flex-direction: column;
+}
+/* CM6 EditorView 根：占满 host，背景/文字/字体对齐 v1 .editor */
+.cm-editor-host .cm-editor {
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--editor-font, 'Microsoft YaHei', monospace);
+  font-size: var(--editor-font-size);
+}
+/* 滚动区：padding/行高/字距对齐 v1 .editor；滚动条适配主题 */
+.cm-editor-host .cm-scroller {
+  padding: var(--editor-padding-y, 24px) 32px;
+  line-height: var(--editor-line-height, 1.7);
+  letter-spacing: 0.3px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.cm-editor-host .cm-scroller::-webkit-scrollbar { width: 8px; }
+.cm-editor-host .cm-scroller::-webkit-scrollbar-track { background: transparent; }
+.cm-editor-host .cm-scroller::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 4px; }
+/* 内容区 padding 由 scroller 承担，避免双重 padding */
+.cm-editor-host .cm-content {
+  padding: 0;
+  caret-color: var(--text-primary);
+}
+/* CM6 行号栏：对齐 v1 gutter 视觉（右对齐、弱化色、不可选） */
+.cm-editor-host .cm-lineNumbers .cm-gutterElement {
+  padding: 0 8px 0 16px;
+  min-width: 40px;
+  color: var(--text-muted);
+  font-family: var(--editor-font, 'SF Mono', monospace);
+  font-size: var(--editor-font-size, 14px);
+  text-align: right;
+  user-select: none;
+}
+/* 活动行不额外加背景（对齐 v1 textarea 观感） */
+.cm-editor-host .cm-activeLine { background: transparent; }
+/* 选区与光标 */
+.cm-editor-host .cm-selectionBackground { background: rgba(80, 120, 200, 0.35) !important; }
+.cm-editor-host .cm-cursor { border-left-color: var(--text-primary); }
+/* 占位符 */
+.cm-editor-host .cm-placeholder { color: var(--text-muted); }
+/* 搜索高亮（CM6 Decoration，替代 v1 手写 overlay + mark.js） */
+.cm-search-match {
+  background: rgba(255, 214, 0, 0.30);
+  border-radius: 2px;
+}
+.cm-search-current {
+  background: rgba(255, 160, 0, 0.55);
+  border-radius: 2px;
+}
+/* ★ P1-5：序号补全幽灵预览（半透明下一序号提示，Decoration.widget 渲染；
+   接受键 Tab/Enter 由 core/kernel/cm6/sequence-cm6.ts 处理） */
+.cm-editor-host .cm-sequence-ghost {
+  color: var(--text-muted);
+  opacity: 0.45;
+  pointer-events: none;
+  user-select: none;
+}
+/* ★ P1-9：focusLine 高亮行（highlightMs 时长后由内核自动清除） */
+.cm-editor-host .cm-focused-line {
+  background: rgba(137, 180, 250, 0.18);
+}
+/* ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js；
+   Range 由 App.tsx 按搜索词在预览 DOM text node 中定位后注册） */
+::highlight(oncepad-search-preview) {
+  background: rgba(255, 214, 0, 0.30);
+}
+
 /* 行号显示模式：使用 Grid 布局，行号栏在左、编辑器在右、状态栏跨底部 */
 .editor-container.with-gutter {
   display: grid;

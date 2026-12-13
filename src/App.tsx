@@ -4,8 +4,10 @@ import { useTranslation } from 'react-i18next'
 import { applyLanguage } from './i18n'
 // ★ M0a 审查 P1-2：跨进程结果码 —— 不再与主进程用中文字面量比较（§3.3 / §14）
 import { ResultCode } from './core/model/result-codes'
-import type { Note, NoteIndexEntry, NoteColor, NoteType, NoteFormat, Workspace, Tag, NoteQuery, TrashNoteEntry, AppInfo } from './types'
+import type { Note, NoteIndexEntry, NoteColor, NoteType, NoteFormat, Workspace, Tag, NoteQuery, TrashNoteEntry, AppInfo, FileMeta } from './types'
 import { renderMarkdown, detectMarkdownSyntax } from './lib/markdown'
+// ★ P0-2 / P1-11：搜索正则构造单一来源（core），预览态高亮复用
+import { buildSearchRegExp } from './core/kernel/cm6/search'
 import { matchShortcut, formatShortcut, detectShortcutConflict, matchesShortcutString } from './lib/shortcuts'
 import { sortNotes, isExpiringSoon, getDraftTtlMs, type SortBy } from './lib/notes'
 import { DEFAULT_TOGGLE_SHORTCUT, DEFAULT_NEW_SHORTCUT, DEFAULT_COPY_SHORTCUT, NOTE_COLORS, COLOR_HEX } from './lib/constants'
@@ -26,6 +28,7 @@ const SCHEME_WCO_COLORS: Record<string, { color: string; symbolColor: string }> 
 }
 import { NotesPanel, type NoteFilter } from './components/NotesPanel'
 import { EditorArea, type OutlineItem } from './components/EditorArea'
+import type { EditorHandle } from './components/CodeMirrorEditor'
 import { SearchReplacePanel } from './components/SearchReplacePanel'
 import { useSearchReplace } from './hooks/useSearchReplace'
 import { ExternalChangeDialog } from './components/ExternalChangeDialog'
@@ -34,17 +37,12 @@ import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFil
 function App() {
   const { t, i18n } = useTranslation()
   // === 编辑器状态 ===
-  // v1.3.2 bug 修复：HTML textarea 浏览器自动把 \r\n normalize 为 \n。
-  // 如果 React state 保留 CRLF，match.start 偏移会大于 ta.value.length
-  // → setSelectionRange 被 clamp 到末尾 → caret 错位、滚动错位
-  // 因此 setText 时统一 normalize（CRLF → LF；单独 CR → LF）
-  //
-  // ★ TODO(M0b)：随 CM6 接入一并删除（设计书 §9.3 / §15 / §16 M0b 验收项）。
-  //   CM6 的 EditorState.doc 不做行尾规范化，CRLF 会被改成 LF —— 与红线①
-  //   （保存字节级保真）冲突。届时改由 core/util/encoding.ts 的 FileMeta
-  //   记录 eol、并在保存时按原 eol 还原（字符串级还原，见设计书 §9.3）。
-  //   现在删除会导致 textarea 场景 caret 错位回归，故 M0a 保守保留。
-  const normalizeText = useCallback((s: string): string => s.replace(/\r\n?/g, '\n'), [])
+  // ★ M0b（设计书 §9.3 / §15 / §16 M0b 验收项）：normalizeText 已删除。
+  //   v1 时代 textarea 依赖它把 CRLF/CR 归一为 LF（否则 match.start 偏移 > ta.value.length
+  //   → setSelectionRange 被 clamp → caret 错位）。现在行尾保真改走 FileMeta 链路：
+  //   主进程 FsPort.read 交付前已把行尾规范化为 LF（原始行尾记录在 meta.eol），保存时
+  //   writeAtomic 按 meta.eol 还原 —— 渲染层永远只接触 LF，无需再 normalize。
+  //   （CM6 接入后行为一致：EditorState 的 DefaultSplit 同样把 CRLF/CR 规范化为 LF。）
   const [text, setText] = useState('')
   // === 编辑器模式：code=代码编辑模式，preview=MD 渲染阅读模式 ===
   const [editorMode, setEditorMode] = useState<'code' | 'preview'>('code')
@@ -52,6 +50,9 @@ function App() {
   const [editorFormat, setEditorFormat] = useState<NoteFormat>('plain')
   // === 文件模式状态（通过双击 .md 文件打开时） ===
   const [fileInfo, setFileInfo] = useState<{ filePath: string; fileName: string } | null>(null)
+  // ★ M0b：打开文件时记录的保真元数据（encoding/eol/bom，§9.3）—— 保存时原样传回
+  //   writeAtomic 做字符串级还原；非文件模式（笔记）为 null。
+  const [fileMeta, setFileMeta] = useState<FileMeta | null>(null)
 
   // v1.3.0 需求 2：文件外部变更检测
   // 检测到外部修改时弹出 dialog，用户选"重载"或"保留我的修改"
@@ -196,18 +197,16 @@ function App() {
   const [wcoVisible, setWcoVisible] = useState(
     () => !!(navigator as unknown as { windowControlsOverlay?: { visible: boolean } }).windowControlsOverlay?.visible
   )
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  // ★ M0b：textarea → CM6 EditorHandle（CodeMirrorEditor 的命令式句柄）
+  const editorRef = useRef<EditorHandle | null>(null)
   // MD 预览区引用，用于切换模式时同步滚动位置
   const previewRef = useRef<HTMLDivElement>(null)
-  // 搜索高亮 overlay 层引用（v1.3.0 搜索替换功能）
-  const overlayRef = useRef<HTMLDivElement>(null)
-  // 搜索替换功能 hook（v1.3.0）
-  // v1.3.2：传入 setText 直接同步 React state（用于 replaceAll：execCommand 改 textarea.value 后）
+  // 搜索替换功能 hook（v1.3.0；★ M0b 高亮渲染改 CM6 Decoration，overlayRef 移除）
   const searchReplace = useSearchReplace({
     text,
     onTextChange: setText,
     setText,
-    textareaRef,
+    editorRef,
     // v1.3.2 P1 修复：传入 editorMode 让 hook 在 preview 模式下用 navAnchor 计算 navigate
     editorMode,
   })
@@ -507,7 +506,9 @@ function App() {
       // v1.1.0：文件模式 — 加载文本文件内容到编辑区（支持任意纯文本格式）
       window.electronAPI.openFile(filePath).then((result) => {
         if (result) {
-          setText(normalizeText(result.content))
+          // ★ M0b：主进程已做行尾 LF 规范化，直接 setText；记录 FileMeta 供保存还原（§9.3）
+          setText(result.text ?? result.content)
+          setFileMeta(result.meta ?? null)
           // v1.1.0：根据文件后缀名判断格式（md/markdown 为 MD 格式，其他为纯文本）
           const ext = result.fileName.toLowerCase().match(/\.([^.]+)$/)?.[1] || ''
           const isMd = ext === 'md' || ext === 'markdown'
@@ -570,19 +571,17 @@ function App() {
 
   // === 跟踪光标行号（用于模式切换时定位） ===
   const updateCursorLine = useCallback(() => {
-    const textarea = textareaRef.current
-    if (!textarea) return
-    const pos = textarea.selectionStart
-    const lines = textarea.value.slice(0, pos).split('\n')
-    cursorLineRef.current = lines.length - 1
+    const editor = editorRef.current
+    if (!editor) return
+    cursorLineRef.current = editor.getCursorLine()
     // v1.3.2 P7 修复：用户手动移动光标后重置 navAnchor，
-    //   下次 navigateMatch 基于新的 selectionStart 计算（VS Code 风格）
+    //   下次 navigateMatch 基于新的 caret 计算（VS Code 风格）
     searchReplaceRef.current?.resetNavAnchor?.()
   }, [])
 
   useEffect(() => {
     if (!showNotes && !showSettings) {
-      textareaRef.current?.focus()
+      editorRef.current?.focus()
     }
   }, [showNotes, showSettings])
 
@@ -752,7 +751,8 @@ function App() {
     setEditorFormat('plain')
     setEditorMode('code')
     setFileInfo(null) // 清除文件模式
-    textareaRef.current?.focus()
+    setFileMeta(null) // ★ M0b：清除保真元数据
+    editorRef.current?.focus()
   }, [saveCurrentNote, fileInfo])
 
   const handleCopy = useCallback(async () => {
@@ -781,15 +781,15 @@ function App() {
         setEditorFormat(note.format)
         setEditorMode('code')
         setFileInfo(null) // 清除文件模式
+        setFileMeta(null) // ★ M0b：清除保真元数据（笔记模式无文件元数据）
         // 加载后从顶部开始浏览，而非跳到末尾
         // focus() 默认将光标置于文本末尾导致滚动到底部，需显式重置光标和滚动位置
         safeTimeout(() => {
-          const textarea = textareaRef.current
-          if (textarea) {
-            textarea.selectionStart = 0
-            textarea.selectionEnd = 0
-            textarea.scrollTop = 0
-            textarea.focus()
+          const editor = editorRef.current
+          if (editor) {
+            editor.setSelection(0, 0)
+            editor.setScrollTop(0)
+            editor.focus()
           }
         }, 0)
       }
@@ -1582,21 +1582,14 @@ function App() {
     await window.electronAPI.setFontSize(newSize)
   }, [fontSize])
 
-  // Ctrl+滚轮缩放字号
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLTextAreaElement>) => {
-    if (!e.ctrlKey) return
-    e.preventDefault()
-    adjustFontSize(e.deltaY < 0 ? 1 : -1)
-  }, [adjustFontSize])
-
   // === 编辑器滚动监听：高亮期间使高亮条跟随内容滚动 ===
   const handleEditorScroll = useCallback(() => {
     const info = editorHighlightInfoRef.current
     if (!info) return
-    const textarea = textareaRef.current
-    if (!textarea) return
+    const editor = editorRef.current
+    if (!editor) return
     const { line, lineHeight, paddingTop } = info
-    const newY = paddingTop + line * lineHeight - textarea.scrollTop
+    const newY = paddingTop + line * lineHeight - editor.getScrollTop()
     setEditorHighlightY(newY)
   }, [])
 
@@ -1610,108 +1603,67 @@ function App() {
 
   // === 包裹选中文本（用于粗体、斜体、行内代码快捷标记） ===
   const wrapSelection = useCallback((before: string, after: string, placeholder: string) => {
-    const textarea = textareaRef.current
-    if (!textarea) return
-    const start = textarea.selectionStart
-    const end = textarea.selectionEnd
-    const value = textarea.value
+    const editor = editorRef.current
+    if (!editor) return
+    const { from: start, to: end } = editor.getSelection()
+    const value = editor.getText()
     const selected = value.slice(start, end)
     const content = selected || placeholder
     const newValue = value.slice(0, start) + before + content + after + value.slice(end)
-    setText(newValue)
+    // ★ M0b：CM6 单事务替换 + 选区（替代 v1 setText + safeRaf 设选区；onChange 自动同步 React state）
+    let selAnchor: number
+    let selHead: number
+    if (selected) {
+      // 有选中文本：选中包裹后的整体
+      selAnchor = start
+      selHead = start + before.length + content.length + after.length
+    } else {
+      // 无选中：选中占位符文本（方便直接替换）
+      selAnchor = start + before.length
+      selHead = start + before.length + content.length
+    }
+    editor.setText(newValue, { anchor: selAnchor, head: selHead })
     markAsMarkdown()
-    safeRaf(() => {
-      if (selected) {
-        // 有选中文本：选中包裹后的整体
-        textarea.selectionStart = start
-        textarea.selectionEnd = start + before.length + content.length + after.length
-      } else {
-        // 无选中：选中占位符文本（方便直接替换）
-        textarea.selectionStart = start + before.length
-        textarea.selectionEnd = start + before.length + content.length
-      }
-    })
   }, [markAsMarkdown])
 
   // === 插入链接模板（Ctrl+K） ===
   const insertLink = useCallback(() => {
-    const textarea = textareaRef.current
-    if (!textarea) return
-    const start = textarea.selectionStart
-    const end = textarea.selectionEnd
-    const value = textarea.value
+    const editor = editorRef.current
+    if (!editor) return
+    const { from: start, to: end } = editor.getSelection()
+    const value = editor.getText()
     const selected = value.slice(start, end)
     const placeholder = t('editor.linkPlaceholder')
     if (selected) {
       // 有选中文本：变为 [选中文本](url)，选中 url 部分便于替换
       const newValue = value.slice(0, start) + `[${selected}](url)` + value.slice(end)
-      setText(newValue)
+      const urlStart = start + selected.length + 3 // `[${selected}](` 的长度
+      editor.setText(newValue, { anchor: urlStart, head: urlStart + 3 })
       markAsMarkdown()
-      safeRaf(() => {
-        const urlStart = start + selected.length + 3 // `[${selected}](` 的长度
-        textarea.selectionStart = urlStart
-        textarea.selectionEnd = urlStart + 3 // 'url' 的长度
-      })
     } else {
       // 无选中：插入 [链接文本](url)，选中"链接文本"部分
       const newValue = value.slice(0, start) + `[${placeholder}](url)` + value.slice(end)
-      setText(newValue)
+      editor.setText(newValue, { anchor: start + 1, head: start + 1 + placeholder.length })
       markAsMarkdown()
-      safeRaf(() => {
-        textarea.selectionStart = start + 1 // `[` 之后
-        textarea.selectionEnd = start + 1 + placeholder.length
-      })
     }
   }, [t, markAsMarkdown])
 
-  const handleTabKey = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== 'Tab' || e.nativeEvent.isComposing) return
-    e.preventDefault()
-    const textarea = e.currentTarget
-    const start = textarea.selectionStart
-    const end = textarea.selectionEnd
-    const value = textarea.value
-
-    if (e.shiftKey) {
-      const lineStart = value.lastIndexOf('\n', start - 1) + 1
-      const linePrefix = value.slice(lineStart, start)
-      let removeCount = 0
-      if (indentType === 'tab' && linePrefix.startsWith('\t')) {
-        removeCount = 1
-      } else {
-        const match = linePrefix.match(/^ +/)
-        if (match) {
-          removeCount = Math.min(match[0].length, indentSize)
-        }
-      }
-      if (removeCount > 0) {
-        const newValue = value.slice(0, lineStart) + value.slice(lineStart + removeCount)
-        setText(newValue)
-        const newPos = Math.max(lineStart, start - removeCount)
-        safeRaf(() => {
-          textarea.selectionStart = newPos
-          textarea.selectionEnd = Math.max(lineStart, end - removeCount)
-        })
-      }
-    } else {
-      const indent = indentType === 'tab' ? '\t' : ' '.repeat(indentSize)
-      const newValue = value.slice(0, start) + indent + value.slice(end)
-      setText(newValue)
-      const newPos = start + indent.length
-      safeRaf(() => {
-        textarea.selectionStart = newPos
-        textarea.selectionEnd = newPos
-      })
-    }
-  }, [indentType, indentSize])
+  // ★ M0b：handleTabKey 已删除 —— Tab 缩进由 CM6 的 indentWithTab 承接（CodeMirrorEditor keymap）。
+  //   indentType/indentSize 的精确 CM6 集成（indentUnit facet + Shift+Tab 反缩进）留后续里程碑，
+  //   见 docs/M0B-IMPLEMENTATION.md 降级清单。
 
   // === Task 12: 保存到文件（文件模式下 Ctrl+S 保存到原文件路径） ===
   const handleSaveToFile = useCallback(async () => {
     if (!fileInfo) return
-    const result = await window.electronAPI.saveFile(fileInfo.filePath, text)
+    // ★ M0b：传入 FileMeta → 主进程 writeAtomic 按编码/行尾/BOM 字符串级还原（§9.3）
+    const result = await window.electronAPI.saveFile(fileInfo.filePath, text, fileMeta ?? undefined)
     if (!result.success) {
-      // 保存失败时提示用户，而非仅 console.error（用户无感知）
-      alert(`保存文件失败：${result.error || '未知错误'}`)
+      // 保存失败时提示用户，而非仅 console.error（用户无感知）。
+      // ★ P1-1：META_PROBE_FAILED（编码探测不出，拒绝盲写）给专门文案。
+      const msg = result.error === 'META_PROBE_FAILED'
+        ? t('file.saveProbeFailed')
+        : t('file.saveFailed', { error: result.error || 'unknown' })
+      alert(msg)
     } else {
       // v1.1.0：更新 lastSavedText 以清除 dirty 状态
       setLastSavedText(text)
@@ -1719,7 +1671,7 @@ function App() {
       setToastMessage(t('editor.saved'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
     }
-  }, [fileInfo, text, t])
+  }, [fileInfo, text, fileMeta, t])
 
   // v1.1.1：在已有窗口中加载外部文件（双击文件复用窗口场景）
   // 主进程 second-instance 事件中，优先复用已有窗口而非创建新窗口，减少 Electron 进程启动开销
@@ -1731,7 +1683,9 @@ function App() {
         // 清除笔记关联，避免后续自动保存用文件内容覆盖旧笔记
         setCurrentNote(null)
         setCurrentNoteId(null)
-        setText(normalizeText(result.content))
+        // ★ M0b：LF 已规范化，直接 setText；记录 FileMeta（§9.3）
+        setText(result.text ?? result.content)
+        setFileMeta(result.meta ?? null)
         // 根据文件后缀名判断格式（md/markdown 为 MD 格式，其他为纯文本）
         const ext = result.fileName.toLowerCase().match(/\.([^.]+)$/)?.[1] || ''
         const isMd = ext === 'md' || ext === 'markdown'
@@ -1743,9 +1697,14 @@ function App() {
         window.electronAPI.setWindowFile(result.filePath)
         // v1.3.0 需求 3：记入最近打开文件记录
         window.electronAPI.addRecentFile(result.filePath, result.content).catch(() => {})
+      } else {
+        // ★ P1-4：unknown 编码 / 文件过大 / 路径无效 → 提示用户（初版静默失败，
+        //   违反 §9.3/D20「提示用户选择编码或显式转存 UTF-8」）。
+        setToastMessage(t('file.openFailed'))
+        safeTimeout(() => { setToastMessage(null) }, 3000)
       }
     })
-  }, [checkUnsavedAndExecute])
+  }, [checkUnsavedAndExecute, t, safeTimeout])
 
   // v1.1.0：未保存对话框 - 保存
   // v1.1.3 修复 Bug 2：区分文件模式和笔记模式
@@ -1755,7 +1714,8 @@ function App() {
   const handleUnsavedDialogSave = useCallback(async () => {
     setShowUnsavedDialog(false)
     if (fileInfo) {
-      const result = await window.electronAPI.saveFile(fileInfo.filePath, text)
+      // ★ M0b：传入 FileMeta（§9.3）
+      const result = await window.electronAPI.saveFile(fileInfo.filePath, text, fileMeta ?? undefined)
       if (result.success) {
         setLastSavedText(text)
       } else {
@@ -1770,7 +1730,7 @@ function App() {
     const action = pendingActionRef.current
     pendingActionRef.current = null
     if (action) action()
-  }, [fileInfo, text, currentNote, saveCurrentNote])
+  }, [fileInfo, text, fileMeta, currentNote, saveCurrentNote])
 
   // v1.1.0：未保存对话框 - 不保存
   const handleUnsavedDialogDiscard = useCallback(() => {
@@ -1800,7 +1760,9 @@ function App() {
       if (result) {
         setCurrentNote(null)
         setCurrentNoteId(null)
-        setText(normalizeText(result.content))
+        // ★ M0b：LF 已规范化，直接 setText；记录 FileMeta（§9.3）
+        setText(result.text ?? result.content)
+        setFileMeta(result.meta ?? null)
         // v1.1.0：根据文件后缀名判断格式（md/markdown 为 MD 格式，其他为纯文本）
         const ext = result.fileName.toLowerCase().match(/\.([^.]+)$/)?.[1] || ''
         const isMd = ext === 'md' || ext === 'markdown'
@@ -1831,7 +1793,8 @@ function App() {
   // v1.1.0：另存为
   const handleSaveAs = useCallback(async () => {
     const suggestedName = fileInfo?.fileName || 'untitled.md'
-    const result = await window.electronAPI.saveFileAs(text, suggestedName)
+    // ★ M0b：传入 FileMeta —— 另存为保持原编码/行尾/BOM（§9.3）
+    const result = await window.electronAPI.saveFileAs(text, suggestedName, fileMeta ?? undefined)
     if (result.success && result.filePath && result.fileName) {
       setFileInfo({ filePath: result.filePath, fileName: result.fileName })
       setLastSavedText(text)
@@ -1840,14 +1803,19 @@ function App() {
       setToastMessage(t('editor.saved'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
     } else if (!result.success && result.error !== ResultCode.USER_CANCELLED) {
-      alert(`另存为失败：${result.error || '未知错误'}`)
+      // ★ P1-1：META_PROBE_FAILED 给专门文案（编码探测不出，拒绝盲写）
+      const msg = result.error === 'META_PROBE_FAILED'
+        ? t('file.saveProbeFailed')
+        : t('file.saveFailed', { error: result.error || 'unknown' })
+      alert(msg)
     }
-  }, [fileInfo, text, t])
+  }, [fileInfo, text, fileMeta, t])
 
   // v1.1.0：关闭文件（退出文件模式，回到笔记模式）
   const handleCloseFile = useCallback(() => {
     checkUnsavedAndExecute(() => {
       setFileInfo(null)
+      setFileMeta(null) // ★ M0b：清除保真元数据
       setLastSavedText('')
       setText('')
       setEditorFormat('plain')
@@ -1935,7 +1903,9 @@ function App() {
         // 清除笔记关联，避免后续自动保存用文件内容覆盖旧笔记
         setCurrentNote(null)
         setCurrentNoteId(null)
-        setText(normalizeText(result.content))
+        // ★ M0b：LF 已规范化，直接 setText；记录 FileMeta（§9.3）
+        setText(result.text ?? result.content)
+        setFileMeta(result.meta ?? null)
         // v1.1.0：根据文件后缀名判断格式（md/markdown 为 MD 格式，其他为纯文本）
         const ext = result.fileName.toLowerCase().match(/\.([^.]+)$/)?.[1] || ''
         const isMd = ext === 'md' || ext === 'markdown'
@@ -1948,9 +1918,14 @@ function App() {
         window.electronAPI.setWindowFile(result.filePath)
         // v1.3.0 需求 3：拖入文件也记入最近打开记录（之前漏了）
         window.electronAPI.addRecentFile(result.filePath, result.content).catch(() => {})
+      } else {
+        // ★ P1-4：unknown 编码 / 文件过大 / 路径无效 → 提示（初版静默失败）。
+        //   拖拽无"取消"语义，null 必为打开失败，可安全提示。
+        setToastMessage(t('file.openFailed'))
+        safeTimeout(() => { setToastMessage(null) }, 3000)
       }
     })
-  }, [checkUnsavedAndExecute])
+  }, [checkUnsavedAndExecute, t, safeTimeout])
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     // 必须 preventDefault 才能触发 drop 事件
@@ -1983,7 +1958,9 @@ function App() {
     if (!externalChange) return
     const result = await window.electronAPI.reloadFile(externalChange.filePath)
     if (result.success && result.content !== undefined) {
-      setText(normalizeText(result.content))
+      // ★ M0b：LF 已规范化，直接 setText；刷新 FileMeta（外部文件可能改了编码/行尾，§9.3）
+      setText(result.text ?? result.content)
+      setFileMeta(result.meta ?? fileMeta)
       setLastSavedText(result.content)
       setExternalChange(null)
       setToastMessage(t('file.externalChange.reloaded'))
@@ -2068,8 +2045,8 @@ function App() {
       return
     }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
-      // MD 快捷标记：仅在代码模式下且焦点在 textarea 时生效
-      if (editorMode === 'code' && e.target === textareaRef.current) {
+      // MD 快捷标记：仅在代码模式下且焦点在编辑器内时生效（★ M0b：CM6 DOM 包含判断）
+      if (editorMode === 'code' && editorRef.current?.getDom()?.contains(e.target as Node)) {
         const lowerKey = e.key.toLowerCase()
         if (lowerKey === 'b') {
           e.preventDefault()
@@ -2092,8 +2069,8 @@ function App() {
           return
         }
       }
-      // 字号快捷键：仅在焦点在 textarea 时生效，避免在设置输入框中误触发
-      if (e.target === textareaRef.current) {
+      // 字号快捷键：仅在焦点在编辑器内时生效，避免在设置输入框中误触发
+      if (editorRef.current?.getDom()?.contains(e.target as Node)) {
         if (e.key === '=' || e.key === '+') {
           e.preventDefault()
           adjustFontSize(1)
@@ -2149,47 +2126,110 @@ function App() {
     return renderMarkdown(text)
   }, [editorMode, text])
 
-  // === 大纲：解析 Markdown 标题（h1-h6）用于跳转 ===
-  const outlineItems = useMemo(() => {
-    if (!text) return []
-    const lines = text.split('\n')
-    const items: OutlineItem[] = []
-    let inCodeBlock = false
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
-      // 跳过代码块内的内容
-      if (line.trimStart().startsWith('```')) {
-        inCodeBlock = !inCodeBlock
-        continue
-      }
-      if (inCodeBlock) continue
-      const match = line.match(/^(#{1,6})\s+(.+)$/)
-      if (match) {
-        items.push({
-          level: match[1].length,
-          text: match[2].trim(),
-          line: i
-        })
-      }
+  // ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js）。
+  //   v1.3.2 曾在预览态用 mark.js 做高亮 + scrollIntoView，M0b 移除 mark.js 后
+  //   预览态只剩计数。此处用 Highlight API 按搜索词在预览 DOM 的 text node 中
+  //   定位高亮（视觉与编辑区 .cm-search-match 一致），并按当前匹配行号 scrollIntoView。
+  //   Highlight API 不可用 / 正则非法时静默降级（仅保留计数）。
+  useEffect(() => {
+    const win = window as unknown as {
+      CSS?: { highlights?: Map<string, unknown> }
+      Highlight?: new (...ranges: Range[]) => unknown
     }
-    return items
+    const highlights = win.CSS?.highlights
+    if (!highlights || typeof win.Highlight !== 'function') return
+    const sr = searchReplaceRef.current
+    const preview = previewRef.current
+    const clear = () => { highlights.delete('oncepad-search-preview') }
+    if (editorMode !== 'preview' || !sr.state.isActive || !sr.state.query || !preview) {
+      clear()
+      return
+    }
+    let ranges: Range[]
+    try {
+      const re = buildSearchRegExp(sr.state.query, {
+        caseSensitive: sr.state.options.caseSensitive,
+        wholeWord: sr.state.options.wholeWord,
+        regex: sr.state.options.regex,
+      })
+      ranges = []
+      const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT)
+      let node: Node | null
+      let guard = 0
+      while ((node = walker.nextNode()) !== null && guard < 20000) {
+        guard++
+        const nodeText = node.textContent ?? ''
+        re.lastIndex = 0
+        let m: RegExpExecArray | null
+        let innerGuard = 0
+        while ((m = re.exec(nodeText)) !== null && innerGuard < 5000) {
+          innerGuard++
+          if (m[0].length === 0) { re.lastIndex++; continue }
+          // ★ lib.dom 的 Range 构造器只声明无参版本；用 createRange + setStart/setEnd
+          const r = document.createRange()
+          r.setStart(node, m.index)
+          r.setEnd(node, m.index + m[0].length)
+          ranges.push(r)
+        }
+      }
+    } catch {
+      clear()
+      return
+    }
+    if (ranges.length > 0) {
+      highlights.set('oncepad-search-preview', new win.Highlight(...ranges))
+    } else {
+      clear()
+    }
+    // scrollIntoView：把当前匹配对应的源行（data-source-line）滚到视口中部
+    const cur = sr.state.matches[sr.state.currentIndex]
+    if (cur) {
+      const targetLine = cur.line + 1
+      // ★ querySelectorAll<HTMLElement> + for...of：forEach 闭包内赋值 TS 无法跟踪
+      //   （CFA 会把 best 收窄回 null → never），for...of 同步循环可正确跟踪赋值
+      const els = preview.querySelectorAll<HTMLElement>('[data-source-line]')
+      let best: HTMLElement | null = null
+      let bestLine = 0
+      for (const el of els) {
+        const l = parseInt(el.getAttribute('data-source-line') || '0', 10)
+        if (l <= targetLine && l >= bestLine) { bestLine = l; best = el }
+      }
+      if (best) best.scrollIntoView({ block: 'center' })
+    }
+    return clear
+  }, [editorMode, text, searchReplace.state.isActive, searchReplace.state.query, searchReplace.state.options, searchReplace.state.currentIndex, searchReplace.state.matches])
+
+  // === 大纲：★ P0-2 走内核契约 getOutline()（Lezer tree extractOutline） ===
+  //   替代初版的逐行正则（漏解析 setext 标题 / ~~~ 围栏 / 缩进代码块，§3.4 承诺修复）。
+  //   用 useEffect+state 而非 useMemo：CM6 的 text 同步 effect 在子组件先跑，
+  //   父组件 effect 触发时内核 state 已与新 text 一致，getOutline() 拿到最新大纲。
+  const [outlineItems, setOutlineItems] = useState<OutlineItem[]>([])
+  useEffect(() => {
+    if (!text) {
+      setOutlineItems((prev) => (prev.length === 0 ? prev : []))
+      return
+    }
+    const editor = editorRef.current
+    if (!editor) return
+    const items = editor.getOutline()
+    setOutlineItems((prev) => {
+      // 浅比较，避免无谓重渲染
+      if (prev.length === items.length && prev.every((p, i) => p.line === items[i].line && p.level === items[i].level && p.text === items[i].text)) {
+        return prev
+      }
+      return items
+    })
   }, [text])
 
   // === 跳转到指定行（大纲点击时调用） ===
   const jumpToLine = useCallback((line: number) => {
     if (editorMode === 'code') {
-      const textarea = textareaRef.current
-      if (!textarea) return
-      const lines = text.split('\n')
-      let pos = 0
-      for (let i = 0; i < line && i < lines.length; i++) {
-        pos += lines[i].length + 1
-      }
-      textarea.selectionStart = pos
-      textarea.selectionEnd = pos
-      textarea.focus()
-      const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 20
-      textarea.scrollTop = Math.max(0, line * lineHeight - textarea.clientHeight / 3)
+      const editor = editorRef.current
+      if (!editor) return
+      // ★ P1-9：内核 focusLine 完整语义 —— 目标行置于视口上 1/3（viewportFrac）
+      //   + 高亮 3 秒（highlightMs），与 v1 jumpToLine 行为对齐。
+      editor.focusLine(line, { viewportFrac: 1 / 3, highlightMs: 3000 })
+      editor.focus()
     } else {
       // 预览模式：通过 data-source-line 查找对应元素
       const preview = previewRef.current
@@ -2224,12 +2264,12 @@ function App() {
     debugLog(`mode-toggle START: editorMode=${editorMode} text.length=${text.length}`)
     if (editorMode === 'code') {
       // 代码 → 预览：记录光标行号，通过 data-source-line 精确定位预览元素
-      const textarea = textareaRef.current
+      const editor = editorRef.current
       let targetLine = 0
 
-      if (textarea) {
-        const pos = textarea.selectionStart
-        const linesBefore = textarea.value.slice(0, pos).split('\n').length - 1
+      if (editor) {
+        // ★ M0b：CM6 getCursorLine 直接取光标行（替代 selectionStart + split 计数）
+        const linesBefore = editor.getCursorLine()
         cursorLineRef.current = linesBefore
         targetLine = linesBefore + 1 // data-source-line 是 1-based
       }
@@ -2354,63 +2394,41 @@ function App() {
       setEditorHighlightY(-1)
 
       safeTimeout(() => {
-        const textarea = textareaRef.current
-        if (!textarea) {
-          debugLog(`mode-toggle preview→code DONE: textarea is null!`)
+        const editor = editorRef.current
+        if (!editor) {
+          debugLog(`mode-toggle preview→code DONE: editor is null!`)
           return
         }
 
         // 将光标定位到对应行
-        const lines = text.split('\n')
-        let pos = 0
         // v1.3.2 P5 修复：matchStartRef 设置时优先用其值（搜索 match 字符位置）
         if (matchStartRef.current >= 0) {
-          pos = matchStartRef.current
+          const pos = matchStartRef.current
           matchStartRef.current = -1  // 一次性
+          editor.setSelection(pos, pos)
         } else {
-          for (let i = 0; i < targetLine && i < lines.length; i++) {
-            pos += lines[i].length + 1
-          }
+          // ★ M0b：CM6 scrollToLine 定位到目标行并滚动入视野（scrollIntoView 保证 match 行可见，
+          //   替代 v1 手算 pos/scrollTop + maxScroll 截断）
+          editor.scrollToLine(targetLine)
         }
-        textarea.selectionStart = pos
-        textarea.selectionEnd = pos
-        textarea.focus()
+        editor.focus()
 
-        // 确保光标行可见
-        const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 20
-        const desiredScroll = targetLine * lineHeight - textarea.clientHeight / 2
-        textarea.scrollTop = Math.max(0, desiredScroll)
-        // v1.3.2 P5 修复：搜索激活时，确保 match 行在视野内（targetLine = match.line）
-        //   用 scrollToCurrentMatch 重新精确定位（处理 wrap、soft-wrap、minimap 等情况）
-        if (sr && sr.state.isActive && sr.state.matches.length > 0
-            && sr.state.currentIndex >= 0
-            && sr.state.currentIndex < sr.state.matches.length) {
-          // 滚动到当前 match 视觉位置（offsetTop from mirror div 精确测量）
-          // 这里借用 searchMirrorRef，但 toggleEditorMode 在 App 层无法直接访问 EditorArea 的 ref
-          // 改为简单策略：让 match 行在视野 1/3 处
-          const match = sr.state.matches[sr.state.currentIndex]
-          const matchLine = match.line
-          // match 行在 textarea 内的 vertical offset = paddingTop + matchLine * lineHeight
-          // 视觉 line 可能比 text line 多（wrap），用 scrollToCurrentMatch 思路：
-          //   但 toggleEditorMode 在 App 层，无法访问 searchMirrorRef
-          //   折中：targetLine 已经 = match.line（前面已设），desiredScroll 已尽量让 match 在中央
-          // 当 desiredScroll 是负数（match 在视野上半部）时，scrollTop 应保持 0（顶部对齐）
-          // 当 desiredScroll > maxScroll 时，scrollTop = maxScroll（底部对齐）
-          const maxScroll = textarea.scrollHeight - textarea.clientHeight
-          if (desiredScroll > maxScroll) {
-            textarea.scrollTop = Math.max(0, maxScroll)
-          }
+        // ★ P1-8：paddingTop 用 getComputedStyle 实测（初版硬编码 24 近似，
+        //   用户改 editorPadding 设置后即失准）。M0b 的编辑区 padding 落在
+        //   .cm-scroller 上（App.css），故实测 scroller 的 paddingTop。
+        const lineHeight = editor.getLineHeight() || 20
+        const scrollDom = editor.getScrollDom()
+        let paddingTop = 24 // 兜底近似（scrollDom 不可得时）
+        if (scrollDom) {
+          const measured = parseFloat(getComputedStyle(scrollDom).paddingTop)
+          if (!Number.isNaN(measured)) paddingTop = measured
         }
-
-        // 计算目标行在编辑器容器中的 Y 坐标，用于行级高亮 overlay
-        // 行 Y = padding-top + targetLine * lineHeight - scrollTop
-        const paddingTop = parseFloat(getComputedStyle(textarea).paddingTop) || 24
-        const lineY = paddingTop + targetLine * lineHeight - textarea.scrollTop
+        const lineY = paddingTop + targetLine * lineHeight - editor.getScrollTop()
         setEditorHighlightY(lineY)
         // 保存高亮信息到 ref，供 scroll 时动态更新位置（使高亮条跟随内容滚动）
         editorHighlightInfoRef.current = { line: targetLine, lineHeight, paddingTop }
 
-        debugLog(`mode-toggle preview→code DONE: targetLine=${targetLine} pos=${pos} lineHeight=${lineHeight} highlightY=${lineY}`)
+        debugLog(`mode-toggle preview→code DONE: targetLine=${targetLine} lineHeight=${lineHeight} highlightY=${lineY}`)
         // 3秒后清除高亮（与预览模式高亮时长一致）
         safeTimeout(() => {
           setEditorHighlightY(-1)
@@ -2420,6 +2438,11 @@ function App() {
       }, 200)
     }
   }, [editorMode, text])
+
+  // ★ P1-10：文档标识 —— 文件路径优先，其次笔记 id，最后兜底 'new-note'。
+  //   传给 CodeMirrorEditor，变化时触发 kernel.open 重建 state（history 隔离，
+  //   杜绝"打开 A→B 后 Ctrl+Z 把 A 回退进 B"）。
+  const documentId = fileInfo?.filePath ?? currentNoteId ?? 'new-note'
 
   return (
     <div className={`app${wcoVisible ? ' wco' : ''}`} onKeyDown={handleKeyDown}>
@@ -2679,46 +2702,39 @@ function App() {
 
         {/* 编辑器区域 — 拆分为独立组件 EditorArea，所有 state/handlers 通过 props 传入 */}
         <EditorArea
-          textareaRef={textareaRef}
+          editorRef={editorRef}
           previewRef={previewRef}
           text={text}
           editorMode={editorMode}
           editorFormat={editorFormat}
           hasMarkdownSyntax={hasMarkdownSyntax}
           renderedHtml={renderedHtml}
+          indentType={indentType}
           indentSize={indentSize}
           highlightBandY={highlightBandY}
           editorHighlightY={editorHighlightY}
           outlineItems={outlineItems}
           showOutline={showOutline}
+          documentId={documentId}
+          fileMeta={fileMeta}
           onTextChange={setText}
           onToggleOutline={() => setShowOutline(!showOutline)}
           onCloseOutline={() => setShowOutline(false)}
           onDrop={handleDrop}
           onDragOver={handleDragOver}
-          onTabKey={handleTabKey}
-          onWheel={handleWheel}
           onEditorScroll={handleEditorScroll}
           onUpdateCursorLine={updateCursorLine}
           onToggleEditorMode={toggleEditorMode}
           onJumpToLine={jumpToLine}
-          onResetSearchNavAnchor={() => searchReplaceRef.current?.resetNavAnchor?.()}
+          onZoom={adjustFontSize}
           toastMessage={toastMessage}
           showLineNumbers={showLineNumbers}
-          lineNumberMode={lineNumberMode}
-          showMinimap={showMinimap}
           enableSequenceSuggestion={enableSequenceSuggestion}
-          seqAcceptOnTab={seqAcceptOnTab}
           seqAcceptOnEnter={seqAcceptOnEnter}
-          debugMode={debugMode}
           linkClickBehavior={linkClickBehavior}
-          overlayRef={overlayRef}
           searchMatches={searchReplace.state.matches}
           searchCurrentIndex={searchReplace.state.currentIndex}
           searchIsActive={searchReplace.state.isActive}
-          searchNavTick={searchReplace.state.navTick}
-          searchQuery={searchReplace.state.query}
-          searchOptions={searchReplace.state.options}
         />
 
         {/* v1.3.0 需求 2：文件外部变更弹窗（模式 A：手动确认重载） */}

@@ -24,12 +24,18 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, dirname, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+// ★ P2-13：用 Node 官方 builtinModules 列表构造裸模块黑名单（脚本本身在 Node 里跑，
+//   直接 import）。初版手写 12 个模块名，`from 'http'` / `'net'` / `'dns'` 等可绕过。
+import { builtinModules } from 'node:module'
 import { stripComments, countCjk } from './lib/cjk-scan.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const REPO = join(__dirname, '..') // oncepad/src（package.json 所在）
 const SRC = join(REPO, 'src') // 渲染层 + core + platform 根（oncepad/src/src）
 const CORE = join(SRC, 'core')
+// ★ P2-16：electron/ 主进程目录也纳入中文扫描（初版 SRC 只指向 src/src，
+//   主进程的对话框/日志硬编码中文不在范围内，成为门禁盲区）
+const ELECTRON = join(REPO, 'electron')
 const BASELINE_FILE = join(__dirname, 'baselines', 'zh-cjk.json')
 
 let failures = 0
@@ -62,8 +68,12 @@ const isCoreSource = (full) =>
 // ===========================================================================
 // ① core 不得 import electron / node:* / platform / ui
 //    ★ 加固：动态 import()、require()、模板字符串、副作用 import 全部覆盖
+//    ★ P2-13：裸模块黑名单改用 Node builtinModules 全量列表（覆盖 http/net/dns/
+//      worker_threads/perf_hooks 等初版遗漏的全部内置模块）
 // ===========================================================================
-const NODE_BUILTIN = '(?:fs|path|os|crypto|buffer|util|events|stream|url|child_process|readline|tty|zlib)'
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const BARE_BUILTINS = builtinModules.filter((m) => !m.startsWith('node:')).map(escapeRe)
+const NODE_BUILTIN = `(?:${BARE_BUILTINS.join('|')})`
 const FORBIDDEN_IMPORTS = [
   // 静态 import / export ... from
   { re: /\bfrom\s*['"`]electron['"`]/, label: 'electron' },
@@ -113,8 +123,21 @@ if (coreImportViolations.length) {
 // ===========================================================================
 // ② 色值只允许出现在 core/theme/schemes.ts（M0a：core 范围严格）
 //    ★ 加固：补 hsl()/hsla()（原版只认 #hex 与 rgb()/rgba()）
+//    ★ P2-14：补 CSS 命名色词表（初版 COLOR_RE 不认 'red'/'blue' 等命名色，可绕过）
+//    ★ P2-14 误报修复：命名色分支加 negative lookbehind `(?<!['"`])`，排除被引号
+//      包裹的**字符串字面量** —— core 里的笔记颜色枚举（NoteColor = 'red' | ...、
+//      颜色标记数组）是领域语义值，不是 CSS 色值；CSS 颜色值本身不带引号，故
+//      「颜色词前紧贴引号 → 非 CSS 色值」的启发式安全。纯词匹配会误伤这些枚举。
 // ===========================================================================
-const COLOR_RE = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/
+// 引号字符类（单引号 / 双引号 / 反引号），用于排除字符串字面量
+const QUOTE_CLASS = "['\"`]"
+// 常用 CSS 命名色（\b 词边界避免误匹配 redColor 这类标识符；注释已被 stripComments 剥离）
+const NAMED_COLORS =
+  'black|white|red|green|blue|yellow|cyan|magenta|gray|grey|orange|purple|pink|brown|silver|gold|aqua|fuchsia|maroon|navy|olive|teal|lime|indigo|violet|coral|salmon|khaki|plum|orchid|turquoise|tan|beige|ivory|linen|crimson|transparent|currentcolor'
+const COLOR_RE = new RegExp(
+  `#[0-9a-fA-F]{3,8}\\b|\\brgba?\\(|\\bhsla?\\(|(?<!${QUOTE_CLASS})\\b(?:${NAMED_COLORS})\\b`,
+  'i',
+)
 const SCHEME_FILE = join('theme', 'schemes.ts').split(sep).join('/')
 const colorViolations = []
 for (const rel of coreFiles) {
@@ -150,14 +173,19 @@ if (existsSync(BASELINE_FILE)) {
   }
 }
 
-// 扫描范围：SRC 下全部源文件（core / platform / ui 一并纳入）
-const scannedFiles = walk(SRC, (full) => isSource(full))
+// 扫描范围：SRC 下全部源文件（core / platform / ui）+ electron/ 主进程目录
+// ★ P2-16：electron/ 纳入扫描 —— 主进程对话框/日志有硬编码中文，初版是门禁盲区。
+//   存量中文先计入基线债务（不算违规），把中文搬进 i18n 后基线下降。
+const scannedFiles = [
+  ...walk(SRC, isSource).map((relRaw) => ({ relRaw, base: SRC, prefix: '' })),
+  ...walk(ELECTRON, isSource).map((relRaw) => ({ relRaw, base: ELECTRON, prefix: 'electron/' })),
+]
 
 const debt = []
 const newViolations = []
-for (const relRaw of scannedFiles) {
-  const rel = relRaw.split(sep).join('/')
-  const text = readFileSync(join(SRC, relRaw), 'utf-8')
+for (const { relRaw, base, prefix } of scannedFiles) {
+  const rel = prefix + relRaw.split(sep).join('/')
+  const text = readFileSync(join(base, relRaw), 'utf-8')
   const codeLines = stripComments(text.split('\n'))
   const { hard, all } = countCjk(codeLines)
   const allowed = baselines[rel] ?? 0

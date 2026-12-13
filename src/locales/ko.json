@@ -308,7 +308,10 @@
       "reloaded": "已重载",
       "kept": "已保留我的修改",
       "reloadFailed": "重载失败：{{error}}"
-    }
+    },
+    "openFailed": "파일을 열 수 없습니다: 인코딩을 인식할 수 없거나, 파일이 너무 크거나, 경로가 유효하지 않습니다.",
+    "saveProbeFailed": "파일 인코딩을 인식할 수 없어 저장을 거부했습니다. UTF-8로 저장하거나 인코딩을 선택하세요.",
+    "saveFailed": "파일 저장에 실패했습니다: {{error}}"
   },
   "recentFiles": {
     "title": "最近打开的文件",
