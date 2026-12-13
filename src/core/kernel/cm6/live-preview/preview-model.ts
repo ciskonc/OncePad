@@ -161,7 +161,9 @@ export function collectMarkDecos(
           })
         }
 
-        // ② fence 的语言标签（```js 的 js）：随围栏一起隐藏（代码块边界靠行样式标识）
+        // ② fence 的语言标签（```js 的 js）：随围栏一起隐藏。
+        //    代码块内容目前与正文**无视觉区分**（未实现行级样式；M1 对抗审查订正：
+        //    原注释「代码块边界靠行样式标识」与实现不符，登记为遗留项）
         if (name === 'CodeInfo') {
           if (parent === 'FencedCode') {
             specs.push({ from: node.from, to: node.to, action: 'hide', cls: '', revealed: isRevealed(node.from, node.to) })

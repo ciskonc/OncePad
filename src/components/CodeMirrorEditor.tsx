@@ -19,6 +19,7 @@
 // 受控同步（CM6 非受控 ↔ React text prop）：
 //   - 用户编辑 → updateListener.docChanged → onChange（React setText）；
 //   - documentId 变化（打开/切换文件）→ kernel.open（整体重建，history 隔离）；
+//     例外：草稿身份升级（draft:N → 真实 id，内容与元数据未变）不重建，保留光标与撤销栈；
 //   - 同文档 text 外部变化 → dispatch 整体替换（保留 undo 栈）。
 //   lastEmittedRef 防止回环。
 // ============================================================================
@@ -53,6 +54,26 @@ import { visualLineNumbersGutter } from '../core/kernel/cm6/visual-line-numbers'
 import { parseListPrefix, nextListPrefix } from '../core/feature/sequence'
 import type { FileMeta } from '../core/kernel/ports/fs'
 import type { OutlineItem, FeatureSet, Prefix, SearchOptions, SearchSession } from '../core/kernel/contracts'
+
+// ---------------------------------------------------------------------------
+// 草稿文档标识（★ M1 对抗审查 P1 修复）
+//
+// documentId 的语义是「变化 = 用户切换了文档」。但「未持久化草稿」在首次自动保存
+// 后会从草稿会话 id 变成真实笔记 id —— 内容没变，变的只是存储身份。为让组件能区分
+// 这两种变化，约定草稿会话 id 统一带 draft: 前缀；每次「新建」都取一个新鲜值，保证
+// 连续两次新建之间 documentId 一定不同（否则不会重建，撤销栈会把上一篇草稿带进来）。
+// ---------------------------------------------------------------------------
+
+/** 草稿会话 id 前缀（App 侧一律用 createDraftDocumentId() 生成，不要手写字面量） */
+export const DRAFT_DOCUMENT_ID_PREFIX = 'draft:'
+
+let draftDocumentSeq = 0
+
+/** 生成一个新的草稿会话 id（应用会话内唯一即可） */
+export function createDraftDocumentId(): string {
+  draftDocumentSeq += 1
+  return `${DRAFT_DOCUMENT_ID_PREFIX}${draftDocumentSeq}`
+}
 
 // ---------------------------------------------------------------------------
 // EditorHandle：命令式接口（承接 App.tsx / useSearchReplace 对编辑器的操作）
@@ -309,6 +330,22 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       const metaKey = JSON.stringify(props.fileMeta ?? null)
       const docChanged = props.documentId !== docIdRef.current
       const metaChanged = metaKey !== metaRef.current
+      // ★ 审查修复（M1 对抗审查 P1）：草稿身份升级 ≠ 文档切换。
+      // 未持久化草稿（documentId 形如 draft:N）首次自动保存后，App 会把 documentId
+      // 换成真实笔记 id —— 文档内容与元数据都没变，变的只是存储身份。此时不能
+      // kernel.open：EditorState.create 会把光标归 0、清空撤销栈，用户停笔 2 秒后
+      // 继续输入，字符会插到文档开头（v1 是 textarea，无此问题）。
+      // 判定从严：旧 id 必须是草稿会话 id，且文本、元数据同时未变；任一不满足仍按
+      // 「真正切换文档」重建，保住 P1-10 的跨文件撤销隔离。
+      const isDraftIdentityUpgrade =
+        docChanged &&
+        !metaChanged &&
+        docIdRef.current.startsWith(DRAFT_DOCUMENT_ID_PREFIX) &&
+        props.text === view.state.doc.toString()
+      if (isDraftIdentityUpgrade) {
+        docIdRef.current = props.documentId
+        return
+      }
       if (docChanged || metaChanged) {
         docIdRef.current = props.documentId
         metaRef.current = metaKey
@@ -332,7 +369,14 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       if (!view) return
       const matches = props.searchMatches ?? []
       const current = props.searchCurrentIndex ?? -1
-      view.dispatch({ effects: setSearchMatches.of({ matches, current }) })
+      // ★ 审查修复（M1 对抗审查）：把当前匹配滚入视野（对齐 v1 scrollToCurrentMatch）。
+      //   CM6 的 dispatch({ selection }) 默认不滚动；此前匹配在屏幕外时点「下一个」
+      //   只有高亮变化、视口不动。只在编辑区可见时滚（预览模式的滚动由 App 侧负责）。
+      const effects: StateEffect<unknown>[] = [setSearchMatches.of({ matches, current })]
+      if (props.visible && current >= 0 && current < matches.length) {
+        effects.push(EditorView.scrollIntoView(matches[current].from, { y: 'center' }))
+      }
+      view.dispatch({ effects })
     }, [props.searchMatches, props.searchCurrentIndex])
 
     // --- 行号显隐 + 模式动态切换（Compartment reconfigure，经内核注册的 compartment） ---

@@ -28,6 +28,7 @@ const SCHEME_WCO_COLORS: Record<string, { color: string; symbolColor: string }> 
 }
 import { NotesPanel, type NoteFilter } from './components/NotesPanel'
 import { EditorArea, type OutlineItem } from './components/EditorArea'
+import { createDraftDocumentId } from './components/CodeMirrorEditor'
 import type { EditorHandle } from './components/CodeMirrorEditor'
 import { SearchReplacePanel } from './components/SearchReplacePanel'
 import { useSearchReplace } from './hooks/useSearchReplace'
@@ -66,6 +67,10 @@ function App() {
   const [notes, setNotes] = useState<NoteIndexEntry[]>([])
   const [currentNote, setCurrentNote] = useState<Note | null>(null)
   const [currentNoteId, setCurrentNoteId] = useState<string | null>(null)
+  // ★ M1 对抗审查 P1 修复：当前「未持久化草稿」的编辑会话 id（draft:N），作为编辑器
+  //   documentId 的兜底值。每次「新建」换新值（保证连续新建之间一定触发文档切换重建）；
+  //   草稿首次保存拿到真实笔记 id 时不换 —— 那是身份升级，不是切换文档。
+  const [draftDocumentId, setDraftDocumentId] = useState(() => createDraftDocumentId())
   const [noteFilter, setNoteFilter] = useState<NoteFilter>('draft')
   const [searchKeyword, setSearchKeyword] = useState('')
   const [sortBy, setSortBy] = useState<SortBy>('updated')
@@ -762,6 +767,10 @@ function App() {
     setEditorMode('code')
     setFileInfo(null) // 清除文件模式
     setFileMeta(null) // ★ M0b：清除保真元数据
+    // ★ M1 对抗审查 P1 修复：新建 = 新文档，换一个新鲜的草稿会话 id。
+    //   否则「当前也是未保存草稿」时 documentId 不变（draft:N → draft:N），组件不会
+    //   重建 state，上一篇草稿的撤销栈会残留（Ctrl+Z 能把它撤回来）。
+    setDraftDocumentId(createDraftDocumentId())
     editorRef.current?.focus()
   }, [saveCurrentNote, fileInfo])
 
@@ -2488,10 +2497,13 @@ function App() {
     }
   }, [editorMode, text])
 
-  // ★ P1-10：文档标识 —— 文件路径优先，其次笔记 id，最后兜底 'new-note'。
+  // ★ P1-10：文档标识 —— 文件路径优先，其次笔记 id，最后兜底草稿会话 id（draft:N）。
   //   传给 CodeMirrorEditor，变化时触发 kernel.open 重建 state（history 隔离，
   //   杜绝"打开 A→B 后 Ctrl+Z 把 A 回退进 B"）。
-  const documentId = fileInfo?.filePath ?? currentNoteId ?? 'new-note'
+  // ★ M1 对抗审查 P1 修复：兜底值由固定 'new-note' 改为草稿会话 id ——
+  //   「草稿首次保存拿到真实 id」属身份升级，组件据此不重建（保留光标与撤销栈）；
+  //   「新建」换新草稿 id，仍触发重建。
+  const documentId = fileInfo?.filePath ?? currentNoteId ?? draftDocumentId
 
   return (
     <div className={`app${wcoVisible ? ' wco' : ''}`} onKeyDown={handleKeyDown}>
