@@ -892,6 +892,132 @@ body {
 .cm-editor-host .cm-focused-line {
   background: rgba(137, 180, 250, 0.18);
 }
+
+/* ===== M1: live preview 装饰层样式（设计书 §4.3；§3.3 色值单一数据源） ===== */
+/* ★ 色值约束（§24.4 前置 7 / 任务①-6）：以下规则一律引用 CSS 变量
+   （:root / html.scheme-* 块定义，数据源 = core/theme/schemes.ts），零硬编码十六进制。
+   schemes.ts 暂无 link/code 专用色 → 借用现有变量（报告登记，后续可增设 codeBg/linkFg）。 */
+
+/* 行内标记格式化（preview-model 的 style 装饰；标记本体被 hide，样式作用在内容上） */
+.cm-editor-host .cm-live-strong {
+  font-weight: 700;
+}
+.cm-editor-host .cm-live-emphasis {
+  font-style: italic;
+}
+.cm-editor-host .cm-live-strike {
+  text-decoration: line-through;
+}
+/* 行内代码：等宽 + 背景块（借 --bg-hover 提升对比；schemes.ts 无 codeBg 变量） */
+.cm-editor-host .cm-live-code {
+  font-family: var(--editor-font-code, 'SF Mono', 'Cascadia Code', monospace);
+  font-size: 0.92em;
+  background: var(--bg-hover);
+  border-radius: 3px;
+  padding: 0.08em 0.28em;
+}
+/* 链接：下划线 + 次级色（schemes.ts 无 linkFg 变量；URL 本体被 hide，只露链接文字） */
+.cm-editor-host .cm-live-link {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ★ 审查修复（E2E 视觉核验）：live 模式标题层级视觉区分。
+   live 模式是 CM6 行内装饰，不吃 .md-preview h1..h6 的 CSS → preview-model 对
+   标题行产出 Decoration.line（cm-live-heading cm-live-h1..h6），此处数值与
+   .md-preview h1..h6（本文件「标题」节）逐条对齐。
+   ★ 色值约束：一律 CSS 变量（§3.3 单一数据源），零硬编码 hex。
+   ★ 风险登记（§4.4 坑表同源）：margin/border/padding 改变行盒高度，CM6 heightMap
+   对纯 CSS 变化的行不做重测 → 大文档滚动位置估算有偏差；便签典型尺寸无感，
+   M2+ 可引入行高重测或改用不改变盒模型的方案。 */
+.cm-editor-host .cm-live-heading {
+  margin-top: 1.2em;
+  margin-bottom: 0.6em;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.cm-editor-host .cm-live-h1 {
+  font-size: 1.6em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.3em;
+}
+.cm-editor-host .cm-live-h2 {
+  font-size: 1.4em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.3em;
+}
+.cm-editor-host .cm-live-h3 {
+  font-size: 1.2em;
+}
+.cm-editor-host .cm-live-h4 {
+  font-size: 1.1em;
+}
+.cm-editor-host .cm-live-h5 {
+  font-size: 1em;
+}
+.cm-editor-host .cm-live-h6 {
+  font-size: 0.9em;
+  color: var(--text-secondary);
+}
+
+/* 原子块占位 widget（数学 / Mermaid 源码占位；M4/M7 替换为真实渲染） */
+/* ★ §4.4 坑表「widget 用 margin 致高度图偏移」→ 用 padding/border，避免外 margin */
+.cm-editor-host .cm-live-placeholder {
+  border: 1px dashed var(--border);
+  background: var(--bg-secondary);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 4px 0;
+}
+.cm-editor-host .cm-live-placeholder-tag {
+  display: inline-block;
+  font-family: var(--editor-font-code, 'SF Mono', monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: lowercase;
+  margin-bottom: 4px;
+}
+.cm-editor-host .cm-live-placeholder-source {
+  margin: 0;
+  font-family: var(--editor-font-code, 'SF Mono', monospace);
+  font-size: var(--editor-font-size, 14px);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 表格 widget（只读 HTML 表格；解析自管道表，WYSIWYG 表格编辑延后 R1） */
+.cm-editor-host .cm-live-table {
+  border-collapse: collapse;
+  margin: 4px 0;
+  font-size: var(--editor-font-size, 14px);
+}
+.cm-editor-host .cm-live-table th,
+.cm-editor-host .cm-live-table td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+}
+.cm-editor-host .cm-live-table th {
+  background: var(--bg-secondary);
+  font-weight: 600;
+}
+
+/* ★ M1 ③：视觉行号（软换行展开计数；每逻辑行一个 gutter 元素，内部 N 个编号 div）
+   编号高度由 JS 按行高设置（VisualLineMarker.toDOM），此处只管对齐与配色 */
+.cm-editor-host .cm-visual-line-numbers .cm-visual-linenumbers {
+  overflow: hidden;
+}
+.cm-editor-host .cm-visual-line-numbers .cm-visual-linenum {
+  text-align: right;
+  padding-right: 8px;
+  color: var(--text-muted);
+  font-family: var(--editor-font, 'SF Mono', monospace);
+  font-size: var(--editor-font-size, 14px);
+  user-select: none;
+}
 /* ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js；
    Range 由 App.tsx 按搜索词在预览 DOM text node 中定位后注册） */
 ::highlight(oncepad-search-preview) {

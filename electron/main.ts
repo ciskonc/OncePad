@@ -180,6 +180,8 @@ interface Config {
   showLineNumbers?: boolean
   // 行号模式：logical=逻辑行号（按换行符分割，不回车算同行，适合代码），visual=视觉行号（软换行后每行都编号，适合阅读）
   lineNumberMode?: 'logical' | 'visual'
+  // ★ M1 ④：Typora 式空行（普通段落 Enter 插空行=真·新段落；默认 false，D11 / §5.2）
+  typoraBlankLine?: boolean
   // 编辑器行高：默认 1.7，范围 1.2-2.4
   editorLineHeight?: number
   // 编辑器内边距（px）：默认 24，范围 8-48
@@ -496,6 +498,8 @@ function loadConfig(): Config {
         showLineNumbers: saved.showLineNumbers === true,
         // 行号模式：默认 logical（逻辑行号），适合代码编辑
         lineNumberMode: saved.lineNumberMode === 'visual' ? 'visual' : 'logical',
+        // ★ M1 ④：Typora 式空行（默认关，D11）
+        typoraBlankLine: saved.typoraBlankLine === true,
         // 编辑器行高：默认 1.7，范围 1.2-2.4
         editorLineHeight: Number.isFinite(Number(saved.editorLineHeight)) && Number(saved.editorLineHeight) >= 1.2 && Number(saved.editorLineHeight) <= 2.4
           ? Number(saved.editorLineHeight)
@@ -560,6 +564,8 @@ function loadConfig(): Config {
     showLineNumbers: false,
     // 默认逻辑行号模式
     lineNumberMode: 'logical',
+    // ★ M1 ④：默认关闭 Typora 式空行（D11 / v1 习惯）
+    typoraBlankLine: false,
     // 默认行高 1.7
     editorLineHeight: 1.7,
     // 默认内边距 24px
@@ -2304,6 +2310,14 @@ app.whenReady().then(() => {
   ipcMain.handle('set-line-number-mode', (_event, mode: 'logical' | 'visual') => {
     const config = loadConfig()
     config.lineNumberMode = mode === 'visual' ? 'visual' : 'logical'
+    saveConfig(config)
+    return true
+  })
+
+  // ★ M1 ④：Typora 式空行设置（普通段落 Enter 插空行；默认关，D11 / §5.2）
+  ipcMain.handle('set-typora-blank-line', (_event, enabled: boolean) => {
+    const config = loadConfig()
+    config.typoraBlankLine = enabled === true
     saveConfig(config)
     return true
   })

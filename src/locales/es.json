@@ -185,6 +185,8 @@
     "lineNumberVisual": "Números de línea visuales",
     "lineNumberLogicalHint": "Numera por saltos de línea; las líneas sin Enter cuentan como la misma línea. Ideal para editar código.",
     "lineNumberVisualHint": "Numera por filas mostradas; cada fila con ajuste de línea recibe un número. Ideal para leer textos largos.",
+    "typoraBlankLine": "Línea en blanco estilo Typora",
+    "typoraBlankLineDesc": "Al activarlo, pulsar Enter en un párrafo normal inserta una línea en blanco (un párrafo nuevo real); al desactivarlo, solo se inserta un salto de línea (comportamiento predeterminado de OncePad)",
     "theme": "Tema",
     "themeDark": "Modo noche",
     "themeLight": "Modo día",

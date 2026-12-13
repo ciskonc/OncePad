@@ -185,6 +185,8 @@
     "lineNumberVisual": "Numéros de ligne visuels",
     "lineNumberLogicalHint": "Numérotation par sauts de ligne ; les lignes sans Entrée comptent comme une seule ligne. Adapté à l'édition de code.",
     "lineNumberVisualHint": "Numérotation par lignes affichées ; chaque ligne renvoyée à la ligne automatiquement reçoit un numéro. Adapté à la lecture de textes longs.",
+    "typoraBlankLine": "Ligne vierge style Typora",
+    "typoraBlankLineDesc": "Une fois activé, la touche Entrée dans un paragraphe normal insère une ligne vierge (vrai nouveau paragraphe) ; une fois désactivé, seul un saut de ligne unique est inséré (comportement par défaut d'OncePad)",
     "theme": "Thème",
     "themeDark": "Mode nuit",
     "themeLight": "Mode jour",

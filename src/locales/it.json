@@ -185,6 +185,8 @@
     "lineNumberVisual": "Numeri di riga visivi",
     "lineNumberLogicalHint": "Numerazione per interruzioni di riga; le righe senza Invio contano come una sola. Adatto alla modifica del codice.",
     "lineNumberVisualHint": "Numerazione per righe visualizzate; ogni riga con a capo morbido riceve un numero. Adatto alla lettura di testi lunghi.",
+    "typoraBlankLine": "Riga vuota in stile Typora",
+    "typoraBlankLineDesc": "Se abilitato, premendo Invio in un paragrafo normale viene inserita una riga vuota (un vero nuovo paragrafo); se disabilitato, viene inserito un solo a capo (comportamento predefinito di OncePad)",
     "theme": "Tema",
     "themeDark": "Modalità notte",
     "themeLight": "Modalità giorno",

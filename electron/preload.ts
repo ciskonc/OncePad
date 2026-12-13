@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setTitleBarOverlay: (colors: { color?: string; symbolColor?: string; height?: number }) => ipcRenderer.invoke('set-title-bar-overlay', colors),
   setShowLineNumbers: (enabled: boolean) => ipcRenderer.invoke('set-show-line-numbers', enabled),
   setLineNumberMode: (mode: 'logical' | 'visual') => ipcRenderer.invoke('set-line-number-mode', mode),
+  // ★ M1 ④：Typora 式空行设置（默认关，D11 / §5.2）
+  setTyporaBlankLine: (enabled: boolean) => ipcRenderer.invoke('set-typora-blank-line', enabled),
   setEditorLineHeight: (value: number) => ipcRenderer.invoke('set-editor-line-height', value),
   setEditorPadding: (value: number) => ipcRenderer.invoke('set-editor-padding', value),
   setShowMinimap: (enabled: boolean) => ipcRenderer.invoke('set-show-minimap', enabled),

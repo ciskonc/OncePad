@@ -73,6 +73,25 @@ export const sequenceOptionsField = StateField.define<SequenceOptions>({
 })
 
 // ---------------------------------------------------------------------------
+// ★ M1 ⑤：行首序号建议 resolver（契约 onLinePrefixSuggestion 的消费接缝）
+//
+// 设计书 §3.4：onLinePrefixSuggestion「承载 core/feature/sequence.ts 的 9 种模式」。
+// M0b 的幽灵计算直接内建 parseListPrefix/nextListPrefix，契约回调空转。M1 起：
+// UI 经 kernel.onLinePrefixSuggestion 注册回调 → kernel 把回调链注入本 facet →
+// SequencePreviewPlugin 优先用 resolver 算"下一序号"，无 resolver 时回退内建逻辑
+// （向后兼容，既有 computeSequenceGhost 两参调用与 P1-5 测试不受影响）。
+// ---------------------------------------------------------------------------
+
+/** 行首序号建议解析器：输入整行文本，输出下一序号前缀（null = 无建议） */
+export type LinePrefixResolver = (lineText: string) => string | null
+
+// ★ Input 含 null：kernel 在无回调时注入 null（回退内建 nextListPrefix），
+//   Facet.of() 的参数类型 = Input，故 Input 必须接受 null。
+export const linePrefixResolverFacet = Facet.define<LinePrefixResolver | null, LinePrefixResolver | null>({
+  combine: (values) => (values.length ? values[values.length - 1] : null),
+})
+
+// ---------------------------------------------------------------------------
 // 幽灵计算（纯函数，headless 可单测）
 // ---------------------------------------------------------------------------
 
@@ -88,7 +107,12 @@ export interface SequenceGhost {
  * 条件：enabled + 空选区 + 光标在行尾 + 行有序号前缀 + **非空列表项** + 可生成下一序号。
  * 空列表项（前缀后无内容）返回 null —— 此时 Enter 的语义是"退出列表"而非续行。
  */
-export function computeSequenceGhost(state: EditorState, opts: SequenceOptions): SequenceGhost | null {
+export function computeSequenceGhost(
+  state: EditorState,
+  opts: SequenceOptions,
+  /** ★ M1 ⑤：可选 resolver（契约 onLinePrefixSuggestion 注入）；缺省用内建 nextListPrefix */
+  resolveNext?: LinePrefixResolver,
+): SequenceGhost | null {
   if (!opts.enabled) return null
   const sel = state.selection.main
   if (!sel.empty) return null
@@ -99,7 +123,7 @@ export function computeSequenceGhost(state: EditorState, opts: SequenceOptions):
   if (!current) return null
   // 空列表项：前缀后无实际内容 → 不显示续行幽灵（Enter 应退出列表）
   if (line.text.slice(current.length).trim() === '') return null
-  const next = nextListPrefix(current)
+  const next = resolveNext ? resolveNext(line.text) : nextListPrefix(current)
   if (!next) return null
   return { lineTo: line.to, next }
 }
@@ -147,14 +171,19 @@ export class SequencePreviewPlugin {
     // 配置变化（Compartment reconfigure 产生新 facet 值对象）也触发重算
     const optsChanged =
       u.startState.facet(sequenceOptionsFacet) !== u.state.facet(sequenceOptionsFacet)
-    if (u.docChanged || u.selectionSet || optsChanged || u.viewportChanged) {
+    // ★ M1 ⑤：resolver（契约回调链）变化也触发重算
+    const resolverChanged =
+      u.startState.facet(linePrefixResolverFacet) !== u.state.facet(linePrefixResolverFacet)
+    if (u.docChanged || u.selectionSet || optsChanged || resolverChanged || u.viewportChanged) {
       this.deco = this.build(u.state)
     }
   }
 
   private build(state: EditorState): DecorationSet {
     const opts = state.facet(sequenceOptionsFacet)
-    this.pending = computeSequenceGhost(state, opts)
+    // ★ M1 ⑤：契约 onLinePrefixSuggestion 注入的 resolver 优先；无则回退内建逻辑
+    const resolver = state.facet(linePrefixResolverFacet)
+    this.pending = computeSequenceGhost(state, opts, resolver ?? undefined)
     if (!this.pending) return Decoration.none
     const widget = Decoration.widget({ widget: new SequenceGhostWidget(this.pending.next), side: 1 })
     return Decoration.set([widget.range(this.pending.lineTo)])

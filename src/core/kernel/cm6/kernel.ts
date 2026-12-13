@@ -1,21 +1,22 @@
 // ============================================================================
 // core/kernel/cm6/kernel.ts —— IEditorKernel 的 CodeMirror 6 实现（设计书 §3.2 / §4）
 //
-// M0b 范围：**源码模式**（live 装饰层是 M1，setMode('live') 显式抛错防误用）。
+// ★ M1：live preview 装饰层落地（§4.3 decoration, never transformation）。
+//   setMode('live'|'source') 经 Compartment 切换装饰层（§24.4 前置 1：解除 M0b 抛错）；
+//   标题 # 的 Backspace 去标记（§24.4 前置 2）；Typora 式空行设置（§24.4 前置 8 / D11）；
+//   契约接线（§24.4 前置 5）：setMode / detectFeatures / onLinePrefixSuggestion /
+//   registerCommand 由 UI 经契约驱动，消除契约空化。
 //
-// ★ 对抗审查 P0-2 修复（编辑内核"双皮"）：初版内核完整实现 IEditorKernel，
-//   但 UI 运行时从未实例化它（CodeMirrorEditor.tsx 自建 EditorState/EditorView
-//   并自配第二套扩展集）。现：**buildBaseExtensions() 是扩展集唯一出处**，
-//   UI 通过 kernel 暴露的注册点（registerUIExtension / setSequenceOptions /
-//   setIndent / setPlaceholder）接入 UI 特有项，不再另配 keymap。
+// ★ 对抗审查 P0-2（编辑内核"双皮"）延续：buildBaseExtensions() 是扩展集唯一出处，
+//   UI 通过 kernel 暴露的注册点接入 UI 特有项，不再另配 keymap。
 //
 // 双模式设计（兼顾单测与 UI）：
 //   - headless：仅持有 EditorState（node 环境单测用，state.update 驱动）；
 //   - view：attachView(EditorView) 后，state 真相 = view.state，编辑走 view.dispatch。
 //   统一入口 applyTr() 屏蔽两种模式差异。
 //
-// 依赖方向：本文件在 core/，只 import @codemirror/*（纯 JS）与 core 内部模块，
-// 不 import electron / node:* / platform / ui（check:arch 规则①）。
+// 依赖方向：本文件在 core/，只 import @codemirror/* / @lezer/*（纯 JS）与 core 内部模块，
+//   不 import electron / node:* / platform / ui（check:arch 规则①）。
 // ============================================================================
 
 import {
@@ -30,6 +31,7 @@ import {
 } from '@codemirror/state'
 import { EditorView, keymap, placeholder as cmPlaceholder, Decoration, type DecorationSet } from '@codemirror/view'
 import { markdown, markdownLanguage, markdownKeymap } from '@codemirror/lang-markdown'
+import { GFM } from '@lezer/markdown'
 import { history, historyKeymap, defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { indentUnit } from '@codemirror/language'
 import type {
@@ -45,7 +47,13 @@ import type {
 } from '../contracts'
 import type { FileMeta } from '../ports/fs'
 import { extractOutline } from './outline'
-import { oncepadEnter } from './commands'
+import {
+  oncepadEnter,
+  deleteHeadingMarkupBackward,
+  typoraBlankLineFacet,
+  DEFAULT_TYPORA_BLANK_LINE,
+  type TyporaBlankLineOptions,
+} from './commands'
 import { createSearchSession, type SearchableDoc } from './search'
 import { detectFeaturesFromText } from '../../feature/detect'
 import {
@@ -54,9 +62,17 @@ import {
   sequencePreviewExtension,
   sequenceEnterCommand,
   sequenceAcceptTabCommand,
+  linePrefixResolverFacet,
+  type LinePrefixResolver,
   DEFAULT_SEQUENCE_OPTIONS,
   type SequenceOptions,
 } from './sequence-cm6'
+import {
+  livePreviewExtension,
+  livePreviewOptionsFacet,
+  DEFAULT_LIVE_PREVIEW_OPTIONS,
+  type LivePreviewOptions,
+} from './live-preview'
 
 /** buildBaseExtensions 的可选项（kernel 注入 compartment 与初始配置） */
 export interface BaseExtensionOptions {
@@ -64,48 +80,72 @@ export interface BaseExtensionOptions {
   sequenceCompartment?: Compartment
   /** 缩进单位 compartment（kernel 持有，setIndent 时 reconfigure） */
   indentCompartment?: Compartment
+  /** ★ M1：live preview 模式 compartment（kernel 持有，setMode 时 reconfigure） */
+  livePreviewCompartment?: Compartment
+  /** ★ M1：Typora 式空行 compartment（kernel 持有，setTyporaBlankLine 时 reconfigure） */
+  typoraBlankLineCompartment?: Compartment
+  /** ★ M1：行首序号 resolver compartment（kernel 持有，onLinePrefixSuggestion 时 reconfigure） */
+  linePrefixResolverCompartment?: Compartment
+  /** ★ M1：UI 注册命令的动态 keymap compartment（registerCommand 时 reconfigure） */
+  commandKeymapCompartment?: Compartment
   /** 序号初始配置 */
   sequenceOptions?: SequenceOptions
   /** 初始缩进单位（空格数或 '\t'） */
   indent?: number | string
+  /** ★ M1：live preview 初始配置 */
+  livePreviewOptions?: LivePreviewOptions
+  /** ★ M1：Typora 式空行初始配置 */
+  typoraBlankLine?: TyporaBlankLineOptions
 }
 
 /**
  * 基础扩展集（★ 扩展集**单一来源**，P0-2）：
- *   markdown 语言 + 软换行 + 序号补全（幽灵预览 + Enter/Tab 命令）+
- *   oncepad Enter + markdownKeymap + 默认键位 + 撤销/重做 + indentWithTab。
+ *   markdown 语言（★ M1 加 GFM 扩展：表格/删除线识别）+ 软换行 + 序号补全 +
+ *   live preview 装饰层 + Typora 空行 + oncepad Enter/Backspace + 默认键位 + 撤销/重做。
  *
- * ★ P0-1：EditorView.lineWrapping 在此启用（CM6 默认不软换行，中文便签的
- *   无空格长段落会水平滚动，与 v1 textarea 默认软换行行为相悖）。
- * ★ P1-6：indentWithTab（Tab=indentMore / Shift-Tab=indentLess）+ indentUnit
- *   由 indentCompartment 驱动，设置切换立即生效。
- * ★ P1-5：序号补全 keymap 置于 markdownKeymap **之前**（标题行 Enter 优先被
- *   oncepadEnter 拦截 → 序号续行/空项退出 → 官方列表续行）。
+ * ★ P0-1：EditorView.lineWrapping 在此启用。
+ * ★ P1-6：indentWithTab + indentUnit 由 indentCompartment 驱动。
+ * ★ P1-5：序号补全 keymap 置于 markdownKeymap 之前。
+ * ★ M1 ②：deleteHeadingMarkupBackward 置于 markdownKeymap 之前（官方不覆盖 ATX 标题 #）。
+ * ★ M1 ⑤：commandKeymapCompartment 置于最前（UI 注册命令优先匹配）。
  */
 export function buildBaseExtensions(opts: BaseExtensionOptions = {}): Extension[] {
   const seqComp = opts.sequenceCompartment ?? new Compartment()
   const indentComp = opts.indentCompartment ?? new Compartment()
-  // ★ CM6 的 indentUnit facet 只接受**字符串**（同一空白字符重复，如 '  ' / '\t'），
-  //   number 会抛 "Invalid indent unit"。此处把 number（N 空格）归一为字符串。
+  const liveComp = opts.livePreviewCompartment ?? new Compartment()
+  const typoraComp = opts.typoraBlankLineCompartment ?? new Compartment()
+  const resolverComp = opts.linePrefixResolverCompartment ?? new Compartment()
+  const cmdKeyComp = opts.commandKeymapCompartment ?? new Compartment()
+  // ★ CM6 的 indentUnit facet 只接受**字符串**；number（N 空格）归一为重复空白字符串。
   const indentValue =
     typeof opts.indent === 'number' ? ' '.repeat(Math.max(1, opts.indent)) : (opts.indent ?? '    ')
   return [
-    markdown({ base: markdownLanguage }),
+    // ★ M1：GFM 扩展（表格 Table / 删除线 Strikethrough / TaskList / Autolink）
+    markdown({ base: markdownLanguage, extensions: [GFM] }),
     EditorView.lineWrapping,
-    sequenceOptionsField,
+    // ★ M1 ⑤：UI 注册命令的动态 keymap（最前，优先于内建键位匹配）
+    cmdKeyComp.of(keymap.of([])),
     seqComp.of(sequenceOptionsFacet.of(opts.sequenceOptions ?? DEFAULT_SEQUENCE_OPTIONS)),
+    // ★ M1 ④：Typora 式空行配置（默认关，D11）
+    typoraComp.of(typoraBlankLineFacet.of(opts.typoraBlankLine ?? DEFAULT_TYPORA_BLANK_LINE)),
+    // ★ M1 ⑤：行首序号 resolver（初始 null = 用内建 nextListPrefix）
+    resolverComp.of(linePrefixResolverFacet.of(null)),
+    sequenceOptionsField,
     sequencePreviewExtension,
     indentComp.of(indentUnit.of(indentValue)),
+    // ★ M1 ①：live preview 配置注入（compartment 必须在扩展集中，setMode 的 reconfigure 才生效）
+    liveComp.of(livePreviewOptionsFacet.of(opts.livePreviewOptions ?? DEFAULT_LIVE_PREVIEW_OPTIONS)),
+    // ★ M1 ①：live preview 装饰层（optionsField → atomicBlockField → ViewPlugin，顺序契约见 live-preview.ts）
+    ...livePreviewExtension,
     keymap.of([
       { key: 'Enter', run: oncepadEnter },
       { key: 'Enter', run: sequenceEnterCommand },
       { key: 'Tab', run: sequenceAcceptTabCommand },
+      // ★ M1 ②：标题 # 的 Backspace 去标记（官方 deleteMarkupBackward 不覆盖 ATX 标题）
+      { key: 'Backspace', run: deleteHeadingMarkupBackward },
       ...markdownKeymap,
       ...defaultKeymap,
       ...historyKeymap,
-      // ★ P1-6：indentWithTab 是 KeyBinding（非 Extension），必须包在 keymap 内；
-      //   置于数组末尾 → Tab 先被 sequenceAcceptTabCommand 匹配（有幽灵时接受），
-      //   无幽灵返回 false 后落到 indentWithTab（indentMore / Shift-Tab indentLess）。
       indentWithTab,
     ]),
     history(),
@@ -154,17 +194,24 @@ export class CM6EditorKernel implements IEditorKernel {
   private extensions: EditorExtension[] = []
   private disposed = false
 
-  // --- compartments（设置切换立即生效，P1-6 / P1-12） ---
+  // --- compartments（设置切换立即生效，P1-6 / P1-12 / ★ M1） ---
   private seqCompartment = new Compartment()
   private indentCompartment = new Compartment()
   private uiCompartment = new Compartment()
   private placeholderCompartment = new Compartment()
+  private livePreviewCompartment = new Compartment()
+  private typoraBlankLineCompartment = new Compartment()
+  private linePrefixResolverCompartment = new Compartment()
+  private commandKeymapCompartment = new Compartment()
   private seqOptions: SequenceOptions = { ...DEFAULT_SEQUENCE_OPTIONS }
   private indentType: 'space' | 'tab' = 'space'
   private indentSize = 4
   private placeholderText = ''
   private uiExtensions: Extension[] = []
   private highlightTimer: ReturnType<typeof setTimeout> | null = null
+  // ★ M1：live preview / Typora 空行配置镜像
+  private livePreviewOptions: LivePreviewOptions = { ...DEFAULT_LIVE_PREVIEW_OPTIONS }
+  private typoraBlankLine: TyporaBlankLineOptions = { ...DEFAULT_TYPORA_BLANK_LINE }
 
   constructor(initialText = '') {
     this.baseline = initialText
@@ -180,6 +227,12 @@ export class CM6EditorKernel implements IEditorKernel {
         indentCompartment: this.indentCompartment,
         sequenceOptions: this.seqOptions,
         indent: this.indentType === 'tab' ? '\t' : this.indentSize,
+        livePreviewCompartment: this.livePreviewCompartment,
+        typoraBlankLineCompartment: this.typoraBlankLineCompartment,
+        linePrefixResolverCompartment: this.linePrefixResolverCompartment,
+        commandKeymapCompartment: this.commandKeymapCompartment,
+        livePreviewOptions: this.livePreviewOptions,
+        typoraBlankLine: this.typoraBlankLine,
       }),
       this.uiCompartment.of(this.uiExtensions),
       this.placeholderCompartment.of(cmPlaceholder(this.placeholderText)),
@@ -230,11 +283,6 @@ export class CM6EditorKernel implements IEditorKernel {
   // UI 扩展注册点（P0-2：UI 特有项经此接入，不在 UI 另配 keymap）
   // -------------------------------------------------------------------------
 
-  /**
-   * 注册 UI 层扩展（lineNumbers / 搜索高亮 field / updateListener /
-   * domEventHandlers 等）。经 uiCompartment 注入，可重复注册/注销；
-   * 已 attachView 时立即 reconfigure 生效。
-   */
   registerUIExtension(ext: Extension): Disposable {
     this.uiExtensions.push(ext)
     this.applyTr({ effects: this.uiCompartment.reconfigure(this.uiExtensions) })
@@ -251,7 +299,6 @@ export class CM6EditorKernel implements IEditorKernel {
   // 设置项动态生效（P1-6 / P1-12：Compartment reconfigure，无需重开文件）
   // -------------------------------------------------------------------------
 
-  /** 序号补全开关 + 接受方式（设置切换立即生效） */
   setSequenceOptions(opts: SequenceOptions): void {
     this.seqOptions = { ...opts }
     this.applyTr({
@@ -263,8 +310,6 @@ export class CM6EditorKernel implements IEditorKernel {
     return { ...this.seqOptions }
   }
 
-  /** 缩进设置（indentType/indentSize）：Tab 用 N 空格或制表符，Shift+Tab 反缩进。
-   *  ★ indentUnit 只接受字符串（'  ' / '\t'），number 需归一为重复空白字符串。 */
   setIndent(type: 'space' | 'tab', size: number): void {
     this.indentType = type
     this.indentSize = size
@@ -279,7 +324,6 @@ export class CM6EditorKernel implements IEditorKernel {
     return { type: this.indentType, size: this.indentSize }
   }
 
-  /** 占位符文本（随语言切换更新，P1-12） */
   setPlaceholder(text: string): void {
     this.placeholderText = text
     this.applyTr({
@@ -288,14 +332,27 @@ export class CM6EditorKernel implements IEditorKernel {
   }
 
   // -------------------------------------------------------------------------
+  // ★ M1 ④：Typora 式空行（默认关，D11 / §5.2）
+  // -------------------------------------------------------------------------
+
+  /** 普通段落 Enter 是否插空行（\n\n = 真·新段落）；默认关（v1 习惯：插单个 \n） */
+  setTyporaBlankLine(enabled: boolean): void {
+    this.typoraBlankLine = { enabled }
+    this.applyTr({
+      effects: this.typoraBlankLineCompartment.reconfigure(
+        typoraBlankLineFacet.of(this.typoraBlankLine),
+      ),
+    })
+  }
+
+  getTyporaBlankLine(): boolean {
+    return this.typoraBlankLine.enabled
+  }
+
+  // -------------------------------------------------------------------------
   // IEditorKernel 实现
   // -------------------------------------------------------------------------
 
-  /**
-   * 打开文档：保真元数据随文本进契约（§9.3）；**重建 EditorState** ——
-   * history 随新 state 清空，杜绝跨文件撤销污染（P1-10：打开 A→B 后 Ctrl+Z
-   * 不会把 A 的内容回退进 B）。
-   */
   open(doc: { text: string; meta: FileMeta }): void {
     this.meta = { ...doc.meta }
     const extensions = this.buildExtensions()
@@ -314,7 +371,6 @@ export class CM6EditorKernel implements IEditorKernel {
 
   applyPatch(patches: Array<{ from: number; to: number; text: string }>): void {
     if (patches.length === 0) return
-    // 单事务批量应用（CM6 语义：一个 transaction 一个 undo step）
     const changes = patches
       .map((p) => ({ from: p.from, to: p.to, insert: p.text }))
       .sort((a, b) => a.from - b.from)
@@ -325,7 +381,6 @@ export class CM6EditorKernel implements IEditorKernel {
     return this.getText() !== this.baseline
   }
 
-  /** UI 层保存成功后调用：刷新基线，dirty() 归 false */
   markSaved(): void {
     this.baseline = this.getText()
   }
@@ -349,23 +404,78 @@ export class CM6EditorKernel implements IEditorKernel {
     return extractOutline(this.state)
   }
 
+  /**
+   * ★ M1 ⑤：注册命令。有 binding 的命令经 commandKeymapCompartment 自动装入动态 keymap
+   * （置于内建键位之前，优先匹配）—— UI 经契约注册命令并即时可按键，消除契约空化。
+   */
   registerCommand(id: string, run: () => void, binding?: KeyBinding): Disposable {
     this.commands.set(id, { run, binding })
-    return { dispose: () => { this.commands.delete(id) } }
+    this.syncCommandKeymap()
+    return {
+      dispose: () => {
+        this.commands.delete(id)
+        this.syncCommandKeymap()
+      },
+    }
   }
 
-  /** 取已注册命令（UI keymap 装配用） */
   getCommand(id: string): CommandEntry | undefined {
     return this.commands.get(id)
   }
 
+  /** 把已注册命令（有 binding 者）同步进动态 keymap compartment */
+  private syncCommandKeymap(): void {
+    const cmBindings = []
+    for (const entry of this.commands.values()) {
+      if (!entry.binding) continue
+      const b = entry.binding
+      const run = entry.run
+      cmBindings.push({
+        key: b.key,
+        preventDefault: b.preventDefault,
+        stopPropagation: b.stopPropagation,
+        precondition: b.precondition,
+        run: () => {
+          run()
+          return true
+        },
+      })
+    }
+    this.applyTr({ effects: this.commandKeymapCompartment.reconfigure(keymap.of(cmBindings)) })
+  }
+
+  /**
+   * ★ M1 ⑤：行首序号建议回调（契约 onLinePrefixSuggestion）。
+   * 回调链经 linePrefixResolverFacet 注入 SequencePreviewPlugin —— 幽灵计算优先用
+   * UI 注册的回调，无回调时回退内建 nextListPrefix（向后兼容）。
+   */
   onLinePrefixSuggestion(cb: (line: string) => Prefix | null): Disposable {
     this.prefixCallbacks.push(cb)
+    this.syncPrefixResolver()
     return {
       dispose: () => {
         const i = this.prefixCallbacks.indexOf(cb)
         if (i >= 0) this.prefixCallbacks.splice(i, 1)
+        this.syncPrefixResolver()
       },
+    }
+  }
+
+  private syncPrefixResolver(): void {
+    const resolver: LinePrefixResolver | null =
+      this.prefixCallbacks.length > 0 ? this.buildResolver() : null
+    this.applyTr({
+      effects: this.linePrefixResolverCompartment.reconfigure(linePrefixResolverFacet.of(resolver)),
+    })
+  }
+
+  private buildResolver(): LinePrefixResolver {
+    return (lineText: string): string | null => {
+      for (const cb of this.prefixCallbacks) {
+        const p = cb(lineText)
+        if (p) return p.prefix
+      }
+      return null
     }
   }
 
@@ -380,15 +490,12 @@ export class CM6EditorKernel implements IEditorKernel {
 
   /**
    * 聚焦某行（P1-9：实现契约签名里的 viewportFrac 与 highlightMs）。
-   *   - viewportFrac（0~1）：目标行落在视口的该比例处（v1：1/3）——
-   *     先 scrollIntoView 保证行渲染，再 rAF 精调 scrollTop；
-   *   - highlightMs：目标行加 .cm-focused-line 高亮，到时自动清除（v1：3000ms）。
    */
   focusLine(line: number, opts?: { viewportFrac?: number; highlightMs?: number }): void {
     if (!this._view) return
     const view = this._view
     const total = view.state.doc.lines
-    const lineNo = Math.max(1, Math.min(line + 1, total)) // 契约 line 为 0-based
+    const lineNo = Math.max(1, Math.min(line + 1, total))
     const pos = view.state.doc.line(lineNo).from
     const frac = opts?.viewportFrac
     view.dispatch({
@@ -396,12 +503,11 @@ export class CM6EditorKernel implements IEditorKernel {
       effects: EditorView.scrollIntoView(pos, { y: frac === undefined ? 'nearest' : 'center' }),
     })
     if (frac !== undefined) {
-      // 行入视野后精调：使目标行顶部落在视口 frac 比例处（替代粗粒度 y:'center'）
       requestAnimationFrame(() => {
         if (this._view !== view) return
         const scrollDOM = view.scrollDOM
         const coords = view.coordsAtPos(pos)
-        if (!coords) return // 行不在渲染范围（极端情况）→ 放弃精调
+        if (!coords) return
         const scrollerRect = scrollDOM.getBoundingClientRect()
         const lineTopInContent = coords.top - scrollerRect.top + scrollDOM.scrollTop
         scrollDOM.scrollTop = Math.max(0, lineTopInContent - frac * scrollDOM.clientHeight)
@@ -428,13 +534,19 @@ export class CM6EditorKernel implements IEditorKernel {
     }
   }
 
+  /**
+   * ★ M1 ①/⑤：编辑模式切换（§4.3 decoration, never transformation）。
+   * live=装饰渲染（所见即所得）；source=纯源码。经 livePreviewCompartment reconfigure，
+   * 无需增删扩展、不污染 undo 栈。M0b 的抛错已按设计书 §24.4 前置 1 解除。
+   */
   setMode(mode: 'source' | 'live'): void {
-    if (mode === 'live') {
-      // 设计书 §4.3：live preview = decoration, never transformation —— 装饰层是 M1。
-      // M0b 显式抛错，防止 UI 误入未实现的装饰态。
-      throw new Error('[oncepad] CM6 kernel: live mode (decoration layer) lands in M1; M0b is source-only')
-    }
-    this.mode = 'source'
+    this.mode = mode
+    this.livePreviewOptions = { ...this.livePreviewOptions, mode }
+    this.applyTr({
+      effects: this.livePreviewCompartment.reconfigure(
+        livePreviewOptionsFacet.of(this.livePreviewOptions),
+      ),
+    })
   }
 
   getMode(): 'source' | 'live' {
@@ -451,15 +563,11 @@ export class CM6EditorKernel implements IEditorKernel {
     }
   }
 
-  /** 已注册的声明式扩展（M5 语法包接缝） */
   getExtensions(): readonly EditorExtension[] {
     return this.extensions
   }
 
-  /**
-   * 特性探测（§7 懒加载接缝）。★ P0-2：实现已迁至 core/feature/detect.ts
-   * （设计书 §7.1 指定落点），此处委托调用。
-   */
+  /** 特性探测（§7 懒加载接缝）。实现委托 core/feature/detect.ts（§7.1 指定落点）。 */
   detectFeatures(): FeatureSet {
     return detectFeaturesFromText(this.getText())
   }

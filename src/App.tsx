@@ -31,6 +31,8 @@ import { EditorArea, type OutlineItem } from './components/EditorArea'
 import type { EditorHandle } from './components/CodeMirrorEditor'
 import { SearchReplacePanel } from './components/SearchReplacePanel'
 import { useSearchReplace } from './hooks/useSearchReplace'
+// ★ M1 ⑥：静默懒加载入口（探测 → 规划 → 动态 import，§7.1 / §24.4 前置 9）
+import { useFeatureLazyLoad } from './hooks/useFeatureLazyLoad'
 import { ExternalChangeDialog } from './components/ExternalChangeDialog'
 import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFilesPalette'
 
@@ -121,6 +123,10 @@ function App() {
   const [showLineNumbers, setShowLineNumbers] = useState(false)
   // 行号模式：logical=逻辑行号（按换行符分割），visual=视觉行号（软换行后每行都编号）
   const [lineNumberMode, setLineNumberMode] = useState<'logical' | 'visual'>('logical')
+  // ★ M1 ①：live preview 开关（默认开=装饰层所见即所得编辑，§4.3；Ctrl+/ 切换 live/source）
+  const [livePreview, setLivePreview] = useState(true)
+  // ★ M1 ④：Typora 式空行（普通段落 Enter 插空行=真·新段落；默认关，D11 / §5.2）
+  const [typoraBlankLine, setTyporaBlankLine] = useState(false)
   // 编辑器行高（默认 1.7，范围 1.2-2.4）
   const [editorLineHeight, setEditorLineHeight] = useState(1.7)
   // 编辑器内边距（默认 24，范围 8-48）
@@ -210,6 +216,8 @@ function App() {
     // v1.3.2 P1 修复：传入 editorMode 让 hook 在 preview 模式下用 navAnchor 计算 navigate
     editorMode,
   })
+  // ★ M1 ⑥：静默懒加载 hook（onFeaturesDetected 接 CodeMirrorEditor 的 detectFeatures 回调）
+  const { onFeaturesDetected } = useFeatureLazyLoad()
   // BUG5 修复：Ctrl+F/Ctrl+H 使用 window 捕获阶段监听，确保任何焦点状态下都能呼出。
   // 根因：React onKeyDown 仅在事件冒泡经过 React 根容器时触发；搜索面板关闭后焦点落到 <body>，
   //       keydown 不经过 React 根，Ctrl+F 无法再触发。捕获阶段监听与焦点位置无关。
@@ -454,6 +462,8 @@ function App() {
       setBlurToHide(config.blurToHide === true)
       setShowLineNumbers(config.showLineNumbers === true)
       setLineNumberMode(config.lineNumberMode === 'visual' ? 'visual' : 'logical')
+      // ★ M1 ④：Typora 式空行（默认关，D11）
+      setTyporaBlankLine(config.typoraBlankLine === true)
       setEditorLineHeight(config.editorLineHeight ?? 1.7)
       setEditorPadding(config.editorPadding ?? 24)
       setShowMinimap(config.showMinimap === true)
@@ -1491,6 +1501,17 @@ function App() {
     window.electronAPI.setLineNumberMode(mode)
   }, [])
 
+  // ★ M1 ④：Typora 式空行开关：同步到主进程持久化（默认关，D11 / §5.2）
+  const handleTyporaBlankLineChange = useCallback((enabled: boolean) => {
+    setTyporaBlankLine(enabled)
+    window.electronAPI.setTyporaBlankLine(enabled)
+  }, [])
+
+  // ★ M1 ①：live/source 切换（Ctrl+/ 命令回调；CodeMirrorEditor 经 livePreview prop → kernel.setMode）
+  const handleToggleLivePreview = useCallback(() => {
+    setLivePreview((prev) => !prev)
+  }, [])
+
   // 编辑器行高调整：同步到主进程持久化 + 实时更新 CSS 变量
   const handleEditorLineHeightChange = useCallback((value: number) => {
     setEditorLineHeight(value)
@@ -1667,6 +1688,8 @@ function App() {
     } else {
       // v1.1.0：更新 lastSavedText 以清除 dirty 状态
       setLastSavedText(text)
+      // ★ M1 ⑤：同步内核保存基线（契约 markSaved → kernel.dirty() 归 false）
+      editorRef.current?.markSaved()
       // v1.1.1 修复 Bug 2：保存成功后显示 toast 反馈，避免用户无感知
       setToastMessage(t('editor.saved'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
@@ -2123,8 +2146,10 @@ function App() {
   // === MD 渲染 HTML（仅在预览模式下计算） ===
   const renderedHtml = useMemo(() => {
     if (editorMode !== 'preview') return ''
-    return renderMarkdown(text)
-  }, [editorMode, text])
+    // ★ M1 ④：Typora 式空行 ↔ markdown-it breaks 一致（§5.2）：
+    //   空行模式（插 \n\n 分段）→ breaks=false（单换行不断行）；默认（插 \n）→ breaks=true。
+    return renderMarkdown(text, { breaks: !typoraBlankLine })
+  }, [editorMode, text, typoraBlankLine])
 
   // ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js）。
   //   v1.3.2 曾在预览态用 mark.js 做高亮 + scrollIntoView，M0b 移除 mark.js 后
@@ -2752,8 +2777,13 @@ function App() {
           onToggleEditorMode={toggleEditorMode}
           onJumpToLine={jumpToLine}
           onZoom={adjustFontSize}
+          onToggleLivePreview={handleToggleLivePreview}
+          onFeaturesDetected={onFeaturesDetected}
           toastMessage={toastMessage}
           showLineNumbers={showLineNumbers}
+          lineNumberMode={lineNumberMode}
+          livePreview={livePreview}
+          typoraBlankLine={typoraBlankLine}
           enableSequenceSuggestion={enableSequenceSuggestion}
           seqAcceptOnEnter={seqAcceptOnEnter}
           linkClickBehavior={linkClickBehavior}
@@ -2886,6 +2916,8 @@ function App() {
             onShowLineNumbersChange={handleShowLineNumbersChange}
             lineNumberMode={lineNumberMode}
             onLineNumberModeChange={handleLineNumberModeChange}
+            typoraBlankLine={typoraBlankLine}
+            onTyporaBlankLineChange={handleTyporaBlankLineChange}
             editorLineHeight={editorLineHeight}
             editorPadding={editorPadding}
             onEditorLineHeightChange={handleEditorLineHeightChange}

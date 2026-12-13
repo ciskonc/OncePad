@@ -185,6 +185,8 @@
     "lineNumberVisual": "表示行番号",
     "lineNumberLogicalHint": "改行で番号を振ります。Enterがない行は同じ行として扱います。コード編集に適しています。",
     "lineNumberVisualHint": "表示行で番号を振ります。折り返された各行に番号が付きます。長文の閲覧に適しています。",
+    "typoraBlankLine": "Typoraスタイルの空行",
+    "typoraBlankLineDesc": "有効にすると、通常の段落でEnterを押すと空行が挿入されます（真の新しい段落）。無効にすると単一の改行のみが挿入されます（OncePadのデフォルト動作）",
     "theme": "テーマ",
     "themeDark": "夜間モード",
     "themeLight": "昼モード",

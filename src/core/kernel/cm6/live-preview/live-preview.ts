@@ -1,0 +1,149 @@
+// ============================================================================
+// core/kernel/cm6/live-preview/live-preview.ts —— 标记装饰 ViewPlugin（设计书 §4.3）
+//
+// ★ 渲染方式 = decoration, never transformation（红线①）：本插件只读语法树产出
+//   Decoration，绝不改文档。源码真相始终 = EditorState.doc。
+//
+// 职责：
+//   - 块级标记隐藏（#/-/>/fence）+ 行内标记格式化（**/~~/`/[]()）→ preview-model 产规格；
+//   - cursor reveal：光标行标记显形（§4.3 / §6 ①）；
+//   - ★ 性能（§4.4）：只遍历 view.visibleRanges（视口），大文档不全量重算；
+//     Lezer 树增量解析 + 装饰按视口重建。
+//   - ★ IME 守卫（§4.4 坑表第 1 条）：view.composing 期间跳过装饰重建，延后到
+//     compositionend（避免中文输入法光标跳位，Obsidian 早期 bug 的同源对策）。
+//   - 原子块（表格/数学/Mermaid）范围内的标记装饰过滤掉（那些块已被 atomicBlockField
+//     整体替换为 widget，内部标记不可见，无需再装饰）。
+//
+// 依赖方向：core/，只 import @codemirror/*，不 import electron / node:* / platform / ui。
+// ============================================================================
+
+import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state'
+import { EditorView, Decoration, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import {
+  collectMarkDecos,
+  sortDecoSpecs,
+  cursorLineRange,
+  type MarkDecoSpec,
+} from './preview-model'
+import { livePreviewOptionsField } from './options'
+import { atomicBlockField, type AtomicBlock } from './atomic-blocks'
+
+// ---------------------------------------------------------------------------
+// 规格 → DecorationSet
+// ---------------------------------------------------------------------------
+
+/**
+ * 把装饰规格转成 CM6 DecorationSet。
+ * - style → Decoration.mark（class 走 CSS 变量，色值单一数据源在 schemes.ts）；
+ * - line → Decoration.line（整行 class；审查修复：标题层级 cm-live-h1..h6）。
+ *   ★ CM6 的 LineDecoration 是 point 装饰，**range 必须零长度**（to != from 抛
+ *   RangeError）：加在行首位置 line.from，该行 DOM 获得 class（官方语义
+ *   "add DOM attributes to the line starting at the given position"）。spec 的
+ *   [from, to] 保留整行语义供排序/过滤，此处只取 from。
+ * - hide 且未 revealed → Decoration.replace({})（本体隐藏）；
+ * - hide 且 revealed → 跳过（cursor reveal 显形，保持源码原样可见）。
+ * 规格先按 (from, to) 升序排序，满足 RangeSetBuilder 的 from/startSide 有序要求
+ * （line spec 零长度 to=from，同 from 时必排在 hide/style 之前 → addInner 合法）。
+ */
+export function buildDecoSet(specs: MarkDecoSpec[]): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>()
+  for (const s of sortDecoSpecs(specs)) {
+    if (s.action === 'style') {
+      builder.add(s.from, s.to, Decoration.mark({ class: s.cls }))
+    } else if (s.action === 'line') {
+      builder.add(s.from, s.from, Decoration.line({ class: s.cls }))
+    } else if (s.action === 'hide' && !s.revealed) {
+      builder.add(s.from, s.to, Decoration.replace({}))
+    }
+  }
+  return builder.finish()
+}
+
+/** 过滤掉完全落在原子块内的标记规格（原子块已整体替换为 widget） */
+function filterOutOfAtomic(specs: MarkDecoSpec[], blocks: readonly AtomicBlock[]): MarkDecoSpec[] {
+  if (blocks.length === 0) return specs
+  return specs.filter((s) => !blocks.some((b) => s.from >= b.from && s.to <= b.to))
+}
+
+// ---------------------------------------------------------------------------
+// ViewPlugin
+// ---------------------------------------------------------------------------
+
+export class LivePreviewPlugin {
+  // deco 为 public：ViewPlugin 的 decorations 回调（v) => v.deco）需访问
+  deco: DecorationSet = Decoration.none
+  /** composing 期间累积的重建请求（compositionend 后追上） */
+  private pendingRebuild = false
+
+  constructor(view: EditorView) {
+    this.deco = this.buildFromView(view)
+  }
+
+  update(u: ViewUpdate): void {
+    const opts = u.state.field(livePreviewOptionsField)
+    const startOpts = u.startState.field(livePreviewOptionsField)
+    const optsChanged = opts.mode !== startOpts.mode || opts.cursorReveal !== startOpts.cursorReveal
+
+    // source 模式：停用装饰（clear），并清除待重建标记
+    if (opts.mode === 'source') {
+      this.deco = Decoration.none
+      this.pendingRebuild = false
+      return
+    }
+
+    // ★ IME 守卫：composition 期间不重建装饰（防光标跳位），只记待重建
+    //   （ViewUpdate.view 是只读 EditorView，composing 反映输入法状态）
+    if (u.view.composing) {
+      if (u.docChanged) this.pendingRebuild = true
+      return
+    }
+
+    if (
+      u.docChanged ||
+      u.selectionSet ||
+      u.viewportChanged ||
+      u.focusChanged ||
+      optsChanged ||
+      this.pendingRebuild
+    ) {
+      this.deco = this.buildFromView(u.view)
+      this.pendingRebuild = false
+    }
+  }
+
+  private buildFromView(view: EditorView): DecorationSet {
+    const state = view.state
+    const opts = state.field(livePreviewOptionsField)
+    if (opts.mode === 'source') return Decoration.none
+
+    const cursor = cursorLineRange(state)
+    // ★ 只遍历视口（visibleRanges）—— §4.4 大文档性能对策
+    const specs = collectMarkDecos(
+      state,
+      {
+        cursorReveal: opts.cursorReveal,
+        cursorLineFrom: cursor.from,
+        cursorLineTo: cursor.to,
+        // 失焦时光标不可见 → 全部按隐藏处理（"光标离开即收起"）
+        hasCursor: view.hasFocus,
+      },
+      view.visibleRanges,
+    )
+    const atomic = state.field(atomicBlockField)
+    return buildDecoSet(filterOutOfAtomic(specs, atomic.blocks))
+  }
+}
+
+/**
+ * live preview 装饰层扩展（标记装饰 ViewPlugin + 原子块 StateField + 配置 field）。
+ * ★ 顺序契约：livePreviewOptionsField 必须在最前（atomicBlockField / ViewPlugin 经
+ *   state.field 读取它）。kernel 另用 Compartment 包裹 livePreviewOptionsFacet 注入初值，
+ *   setMode 时 reconfigure（无需增删本扩展，undo 栈不污染）。
+ */
+export const livePreviewExtension: Extension[] = [
+  livePreviewOptionsField,
+  atomicBlockField,
+  ViewPlugin.fromClass(LivePreviewPlugin, {
+    decorations: (v) => v.deco,
+  }),
+]

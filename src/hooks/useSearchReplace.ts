@@ -289,6 +289,11 @@ export function useSearchReplace(params: {
           currentIndex: newIndex,
           regexError: error,
           navTick: becameNonEmpty ? s.navTick + 1 : s.navTick,
+          // ★ 审查修复（缺陷一）：首次搜索定位后 navAnchor 必须与 currentIndex 对齐到
+          //   同一匹配起点。否则 navAnchor 停留在 initialState 的 -1，第一次 next 会走
+          //   caret 回退路径（caret 停在输入末尾 → findNextByAnchor 找不到 → 回卷到 0 →
+          //   计数空转）。v1 靠「搜索定位时把 caret 移到当前匹配」规避，CM6 迁移丢失。
+          navAnchor: becameNonEmpty && matches[newIndex] ? matches[newIndex].start : s.navAnchor,
         }
       })
     }, 200)

@@ -118,6 +118,8 @@ export interface AppConfig {
   defaultWorkspaceId?: string
   showLineNumbers?: boolean
   lineNumberMode?: 'logical' | 'visual'
+  // ★ M1 ④：Typora 式空行（普通段落 Enter 插空行=真·新段落；默认 false，D11 / §5.2）
+  typoraBlankLine?: boolean
   editorLineHeight?: number
   editorPadding?: number
   showMinimap?: boolean

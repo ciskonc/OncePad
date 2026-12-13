@@ -63,6 +63,9 @@ interface SettingsPanelProps {
   // 行号模式
   lineNumberMode: 'logical' | 'visual'
   onLineNumberModeChange: (mode: 'logical' | 'visual') => void
+  // ★ M1 ④：Typora 式空行（普通段落 Enter 插空行=真·新段落；默认关，D11 / §5.2）
+  typoraBlankLine: boolean
+  onTyporaBlankLineChange: (enabled: boolean) => void
   // 编辑器行高/内边距
   editorLineHeight: number
   editorPadding: number
@@ -732,6 +735,25 @@ export function SettingsPanel(props: SettingsPanelProps) {
                     : t('settings.lineNumberVisualHint', '按显示行数编号，软换行后每行都有行号。适合阅读长文本。')}
                 </div>
               )}
+            </div>
+            {/* ★ M1 ④：Typora 式空行（默认关，D11 / §5.2；同时影响 Enter 插入与预览 breaks） */}
+            <div className="settings-item">
+              <div className="settings-row">
+                <div>
+                  <div className="settings-label">{t('settings.typoraBlankLine', 'Typora 式空行')}</div>
+                  <div className="setting-description">
+                    {t('settings.typoraBlankLineDesc', '开启后，在普通段落按回车将插入一个空行（真正的新段落）；关闭时只插入单个换行符（OncePad 默认习惯）')}
+                  </div>
+                </div>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={props.typoraBlankLine}
+                    onChange={(e) => props.onTyporaBlankLineChange(e.target.checked)}
+                  />
+                  <span className="switch-slider" />
+                </label>
+              </div>
             </div>
             <div className="settings-item">
               <div className="settings-row">

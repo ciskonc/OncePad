@@ -137,6 +137,8 @@ export interface ElectronAPI {
   setTitleBarOverlay: (colors: { color?: string; symbolColor?: string; height?: number }) => Promise<boolean>
   setShowLineNumbers: (enabled: boolean) => Promise<boolean>
   setLineNumberMode: (mode: 'logical' | 'visual') => Promise<boolean>
+  // ★ M1 ④：Typora 式空行设置（默认关，D11 / §5.2）
+  setTyporaBlankLine: (enabled: boolean) => Promise<boolean>
   setEditorLineHeight: (value: number) => Promise<boolean>
   setEditorPadding: (value: number) => Promise<boolean>
   setShowMinimap: (enabled: boolean) => Promise<boolean>

@@ -23,6 +23,7 @@ import type { NoteFormat } from '../types'
 import type { FileMeta } from '../core/kernel/ports/fs'
 import type { Match } from '../hooks/useSearchReplace'
 import { CodeMirrorEditor, type EditorHandle } from './CodeMirrorEditor'
+import type { FeatureSet } from '../core/kernel/contracts'
 
 // 大纲项：标题级别 + 文本 + 所在行号（App.tsx 引用此类型）
 export type OutlineItem = { level: number; text: string; line: number }
@@ -43,8 +44,13 @@ interface EditorAreaProps {
   editorHighlightY: number
   outlineItems: OutlineItem[]
   showOutline: boolean
-  // 行号显示开关（逻辑行号；视觉行号 M0b 降级）
+  // 行号显示开关 + 模式（★ M1 ③：visual=视觉行号已恢复，软换行展开计数）
   showLineNumbers: boolean
+  lineNumberMode: 'logical' | 'visual'
+  // ★ M1 ①：live preview 开关（true=装饰渲染所见即所得 / false=纯源码，§4.3）
+  livePreview: boolean
+  // ★ M1 ④：Typora 式空行（普通段落 Enter 插空行；默认关，D11 / §5.2）
+  typoraBlankLine: boolean
   // 序号补全
   enableSequenceSuggestion: boolean
   seqAcceptOnEnter: boolean
@@ -65,6 +71,10 @@ interface EditorAreaProps {
   onJumpToLine: (line: number) => void
   // ★ P1-7：Ctrl/Cmd+滚轮缩放（delta > 0 放大，< 0 缩小）
   onZoom: (delta: number) => void
+  // ★ M1 ⑤：切换 live/source（Ctrl+/ 命令；状态由 App 持有）
+  onToggleLivePreview: () => void
+  // ★ M1 ⑥：特性探测回调（静默懒加载入口，§7.1）
+  onFeaturesDetected: (features: FeatureSet) => void
   // Toast 反馈
   toastMessage: string | null
   // 链接点击行为（direct=系统浏览器，ask=弹窗询问）
@@ -92,6 +102,9 @@ export function EditorArea(props: EditorAreaProps) {
     outlineItems,
     showOutline,
     showLineNumbers,
+    lineNumberMode,
+    livePreview,
+    typoraBlankLine,
     enableSequenceSuggestion,
     seqAcceptOnEnter,
     seqAcceptOnTab,
@@ -107,6 +120,8 @@ export function EditorArea(props: EditorAreaProps) {
     onToggleEditorMode,
     onJumpToLine,
     onZoom,
+    onToggleLivePreview,
+    onFeaturesDetected,
     toastMessage,
     linkClickBehavior,
     searchMatches,
@@ -171,6 +186,9 @@ export function EditorArea(props: EditorAreaProps) {
           indentType={indentType}
           indentSize={indentSize}
           showLineNumbers={showLineNumbers}
+          lineNumberMode={lineNumberMode}
+          livePreview={livePreview}
+          typoraBlankLine={typoraBlankLine}
           placeholder={t('editor.placeholder')}
           onCursorLine={() => onUpdateCursorLine()}
           onScroll={onEditorScroll}
@@ -179,6 +197,8 @@ export function EditorArea(props: EditorAreaProps) {
           seqAcceptOnTab={seqAcceptOnTab}
           searchMatches={cmSearchMatches}
           searchCurrentIndex={searchCurrentIndex}
+          onToggleLivePreview={onToggleLivePreview}
+          onFeaturesDetected={onFeaturesDetected}
         />
 
         {/* MD 预览区：阅读模式下显示渲染后的 HTML。

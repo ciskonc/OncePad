@@ -185,6 +185,8 @@
     "lineNumberVisual": "Visuelle Zeilennummern",
     "lineNumberLogicalHint": "Nummerierung nach Zeilenumbrüchen; Zeilen ohne Eingabetaste gelten als dieselbe Zeile. Geeignet für Codebearbeitung.",
     "lineNumberVisualHint": "Nummerierung nach angezeigten Zeilen; jede soft-umgebrochene Zeile erhält eine Nummer. Geeignet für das Lesen langer Texte.",
+    "typoraBlankLine": "Typora-Leerzeile",
+    "typoraBlankLineDesc": "Wenn aktiviert, fügt die Eingabetaste in einem normalen Absatz eine leere Zeile ein (echter neuer Absatz); wenn deaktiviert, wird nur ein einzelner Zeilenumbruch eingefügt (Standard von OncePad)",
     "theme": "Design",
     "themeDark": "Nachtmodus",
     "themeLight": "Tagmodus",

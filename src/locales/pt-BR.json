@@ -185,6 +185,8 @@
     "lineNumberVisual": "Números de linha visuais",
     "lineNumberLogicalHint": "Numeração por quebras de linha; linhas sem Enter contam como a mesma linha. Adequado para edição de código.",
     "lineNumberVisualHint": "Numeração por linhas exibidas; cada linha com quebra suave recebe um número. Adequado para leitura de textos longos.",
+    "typoraBlankLine": "Linha em branco estilo Typora",
+    "typoraBlankLineDesc": "Quando ativado, pressionar Enter em um parágrafo normal insere uma linha em branco (um novo parágrafo real); quando desativado, insere apenas uma quebra de linha (comportamento padrão do OncePad)",
     "theme": "Tema",
     "themeDark": "Modo noturno",
     "themeLight": "Modo diurno",

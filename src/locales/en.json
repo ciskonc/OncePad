@@ -185,6 +185,8 @@
     "lineNumberVisual": "Visual Line Numbers",
     "lineNumberLogicalHint": "Number by line breaks; lines without Enter count as same line. Suited for code editing.",
     "lineNumberVisualHint": "Number by displayed rows; each soft-wrapped row gets a number. Suited for reading long text.",
+    "typoraBlankLine": "Typora-style blank line",
+    "typoraBlankLineDesc": "When enabled, pressing Enter in a normal paragraph inserts a blank line (a true new paragraph); when off, only a single line break is inserted (OncePad default behavior)",
     "theme": "Theme",
     "themeDark": "Night mode",
     "themeLight": "Day mode",

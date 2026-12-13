@@ -185,6 +185,8 @@
     "lineNumberVisual": "视觉行号",
     "lineNumberLogicalHint": "按换行符分割行号，不回车算同一行。适合代码编辑。",
     "lineNumberVisualHint": "按显示行数编号，软换行后每行都有行号。适合阅读长文本。",
+    "typoraBlankLine": "Typora 式空行",
+    "typoraBlankLineDesc": "开启后，在普通段落按回车将插入一个空行（真正的新段落）；关闭时只插入单个换行符（OncePad 默认习惯）",
     "theme": "主题模式",
     "themeDark": "夜间模式",
     "themeLight": "日间模式",

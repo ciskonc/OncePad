@@ -1,0 +1,189 @@
+# OncePad v2 · M1 实施记录 —— live preview 装饰层（2026-12-13）
+
+> 里程碑 M1（设计书 §16）：把 CodeMirror 6 从「纯源码模式」升级为「Typora 式所见即所得」。
+> 红线①贯穿全程：**decoration, never transformation** —— 源码唯一真相 = `EditorState.doc`，
+> 装饰层只读语法树产出 Decoration，绝不改文档。
+
+## 一、M1 做了什么
+
+| # | 项 | 落点 | 要点 |
+|---|---|---|---|
+| ① | live preview 装饰层 | `core/kernel/cm6/live-preview/` | 块级标记隐藏（`#`/`-`/`>`/fence）+ 行内格式化（`**`/`~~`/`` ` ``/`[]()`）+ cursor reveal + 原子块 widget（表格/数学/Mermaid）+ atomicRanges；live/source 双模式经 Compartment 切换 |
+| ② | 标题 `#` 的 Backspace 去标记 | `core/kernel/cm6/commands.ts` `deleteHeadingMarkupBackward` | 官方 `deleteMarkupBackward` 不覆盖 ATX 标题（§5.1 实测）；自定义命令去掉 `#` 与其后空格 |
+| ③ | 视觉行号 | `core/kernel/cm6/visual-line-numbers.ts` | 自定义 gutter：软换行展开后每个显示行一个递增编号；logical 模式保持 CM6 原生 |
+| ④ | Typora 式空行设置项 | `commands.ts` facet + `App.tsx`/`SettingsPanel.tsx` + IPC + 11 语言包 | 默认关（D11）；同时影响 Enter 插入（`\n` vs `\n\n`）与 markdown-it `breaks`（§5.2 一致性） |
+| ⑤ | 契约接线 | `kernel.ts` / `CodeMirrorEditor.tsx` | `setMode`/`detectFeatures`/`onLinePrefixSuggestion`/`registerCommand`/`dirty`/`markSaved`/`search`/`applyPatch` 由 UI 经契约驱动，消除契约空化 |
+| ⑥ | detectFeatures 接线 | `hooks/useFeatureLazyLoad.ts` | 探测→规划→动态 import 链路（§7.1）；真实渲染模块留 M3/M4/M7 |
+
+## 二、规格取舍（主 agent 裁决与实施方说明）
+
+### 2.1 `setMode('live')` 测试的裁决（kernel.test.ts:83）
+
+既有测试 `kernel.test.ts:83-88` 原断言 `setMode("live")` 抛错（M0b 过渡性护栏：装饰层未实现
+→ 故意抛错防误用）。M1 的全部意义就是落地 live preview（设计书 §4.3、§24.4 前置 1、
+M0B-IMPLEMENTATION.md 第八节 #1 三方一致要求解除抛错），该断言**按设计到期失效**，不是规格冲突。
+
+按反自证纪律①「实施会话不得改既有测试」，此唯一一处修改**由主 agent 执行**（用例名改为
+「setMode("live") 在 M1 生效」，断言改 `not.toThrow()` + `getMode()==='live'`），审计链可见。
+实施方遵守了纪律，未触碰该文件。
+
+### 2.2 标记装饰 ViewPlugin vs 原子块 StateField（任务书与设计书措辞差异）
+
+任务书①-5 写「装饰用 StateField 增量更新」，而设计书 §4.3 写「渲染层 = ViewPlugin 遍历
+visibleRanges」、§4.4 坑表写「表格整体替换需 StateField」。**以设计书为准**（主 agent 已确认）：
+
+- **标记类装饰**（块级隐藏/行内格式化/cursor reveal）→ **ViewPlugin**，只遍历 `view.visibleRanges`
+  （即 §4.4 的大文档对策）；
+- **原子块**（表格/数学/Mermaid 的 widget 替换 + atomicRanges）→ **StateField**（`atomicBlockField`，
+  即 §4.4「表格用 StateField」），同时 provide `EditorView.decorations` 与 `EditorView.atomicRanges`。
+
+理由：大文档下「全量 StateField 重算」与「视口内增量」相比，后者才是 §4.4 明确给出的性能对策；
+StateField 承载原子块是因为 atomicRanges 需要全文档块边界约束光标（无法视口化）。
+
+### 2.3 性能红线：visibleRanges 遍历与原子块全量扫描（实测）
+
+- **标记装饰**：只遍历视口（`view.visibleRanges`），**禁止全量重算**。实测 1 MB 文档 5 KB 视口
+  树遍历 **0.23 ms**（µs~ms 级）。
+- **原子块**：`findAtomicBlocks` 无法避免全量（atomicRanges 需全文档块边界）。实测 1 MB（31315 行）
+  极端文档：全文档树遍历 **~0.5 ms** + `$$` 行扫描 **6.5 ms** ≈ 每次按键 **~7 ms**。
+  便签典型尺寸（几十 KB）下两者均亚毫秒。`$$` 行扫描可优化为单次正则 `/^\s*\$\$\s*$/gm`
+  （登记为优化项，M1 保持逐行实现以保正确性）。
+- IME 守卫（§4.4）：`view.composing` 期间跳过装饰重建，延后到 compositionend（`pendingRebuild`）。
+
+### 2.4 运行时崩溃修复（探针发现，单测未覆盖的路径）
+
+Docker Electron 探针发现：`atomicBlockField` 的 atomicRanges RangeSet 用
+`RangeSetBuilder.add(from, to, undefined)` 构建，**value=undefined** 使 CM6 内部
+`addInner` 访问 `undefined.point` 抛错 → 整个 React 应用挂载失败（rootChildCount=0）。
+修复：子类化抽象类 `RangeValue` 为最小占位标记 `AtomicMarker`（`eq` 恒 true，复用单实例）。
+**教训**：纯函数单测（findAtomicBlocks）覆盖不到 StateField 的 builder 路径；已补 3 个
+live-mode 集成回归用例（变异注入 undefined 即红）。
+
+## 三、验证结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run build` | ✓（tsc + vite；主进程 182.77 KB / preload 5.83 KB） |
+| `npm test` | ✓ **14 文件 / 244 用例**（M0b 161 无回归 + M1 新增 83） |
+| `check:locales` | ✓ 11 份 × 295 key（+2：typoraBlankLine/Desc） |
+| `check:arch` | ✓（core 无违禁 import / 色值 / 新增中文） |
+| `size:gate` | ✓ 首屏 gzip **348.20 KB ≤ 450 KB**（余量 101.80 KB；M0b 344.01 → +4.19 KB = GFM + 装饰层） |
+| 变异自检 | ✓ **7/7 捕获**（空格扩展/reveal 反转/$$ 识别/Typora 开关/编号起点/compartment 注入/atomicRanges undefined） |
+| Docker Electron 45 探针 | ✓ 真实渲染 + 两张截图 + 视觉核验（见下） |
+
+### Docker 探针（fe-electron-probe:latest，Electron 45.7.0，自管理 Xvfb + seccomp=unconfined）
+
+加载含标题/粗体/删除线/行内代码/链接/列表/引用/表格/代码块/数学/Mermaid 的文档（.txt → code 模式），
+`webContents.capturePage()` 存 PNG 落回宿主：
+
+- `out/m1-probe-1-default.png`（blur，默认）：第一行 `Heading One`（**`#` 隐藏**）；bodyText 证明
+  `**`/`~~`/`` ` ``/`[]()`/`-`/`>` 标记全部隐藏只留内容；粗体/删除线/行内代码/链接样式生效；
+  表格渲染为真 HTML 表格；数学/Mermaid 为源码占位 widget。
+- `out/m1-probe-2-cursor.png`（focus 标题行）：第一行 `# Heading One`（**`#` 显形**，cursor reveal），
+  其余行标记保持隐藏 —— 证明 reveal 是逐行的。
+- DOM 诊断：`strongCount/strikeCount/codeCount/linkCount=1`、`tableCount=1`、`placeholderCount=2`；
+  **console=[] / cdpExceptions=[]（零错误）**。
+
+**容器运维约束（沿用 E2E 脚手架 run.sh 实测结论）**：必须自管理 Xvfb（`xvfb-run` 对 Electron
+多进程子进程管理有缺陷 → 挂起）+ `docker --security-opt seccomp=unconfined` +
+`--no-sandbox --disable-gpu --disable-dev-shm-usage`。
+
+## 四、改动文件清单
+
+**新增**：
+- `src/core/kernel/cm6/live-preview/{index,options,preview-model,widgets,atomic-blocks,live-preview}.ts`
+- `src/core/kernel/cm6/live-preview/{preview-model,atomic-blocks}.test.ts`
+- `src/core/kernel/cm6/{commands,kernel-m1,visual-line-numbers}.test.ts`、`visual-line-numbers.ts`
+- `src/core/markdown/render-breaks.test.ts`
+- `src/hooks/useFeatureLazyLoad.ts`
+
+**修改**：
+- `src/core/kernel/cm6/{kernel,commands,index,sequence-cm6}.ts`
+- `src/core/markdown/index.ts`（renderMarkdown 加 breaks 选项）、`src/core/model/index.ts`（AppConfig +typoraBlankLine）
+- `src/components/{CodeMirrorEditor,EditorArea,SettingsPanel}.tsx`、`src/App.tsx`、`src/App.css`、`src/types.d.ts`
+- `electron/{main,preload}.ts`（typoraBlankLine config + IPC）、`src/locales/*.json` ×11
+- `src/core/kernel/cm6/kernel.test.ts`（**主 agent 裁决修改**，非实施方改动，见 §2.1）
+
+## 五、未完成项与风险（诚实清单）
+
+1. **视觉行号的视口外估算**：CM6 对视口外未渲染行的 `lineBlockAt().height` 是估算值，滚动到该区域
+   后实测真实行高会触发重绘修正编号（短暂跳动后准确）。大文档 markers 全量测量成本留 M2+ 优化。
+2. **表格 WYSIWYG 编辑未做**（R1）：表格 widget 为只读 HTML 表格，编辑需切 source 模式或光标 reveal。
+3. **数学/Mermaid 为源码占位 widget**：真实渲染留 M4（mermaid）/M7（katex）；M1 接通懒加载链路但
+   loader 为占位（load() reject → 记 planned）。
+4. **`@lezer/markdown` 为传递依赖**：kernel.ts 直接 import `GFM`（@codemirror/lang-markdown 的依赖，
+   npm 扁平 node_modules 可解析），未在 package.json 显式声明；建议后续补声明。
+5. **行内代码/链接色借用现有 CSS 变量**：schemes.ts 无 codeBg/linkFg 专用变量，App.css 借用
+   `--bg-hover`/`--text-secondary`（零硬编码 hex）；后续可在 schemes.ts 增设专用变量。
+6. **IME 中文输入未真机复验**：composing 守卫已实现（§4.4），但真实中文输入法的光标行为需真机/人工复验。
+7. **`$$` 行扫描可优化**：1MB 极端文档 6.5ms/按键，可改单次正则（见 §2.3）。
+8. **minimap 仍降级**（M0b 授权窗口，§24.4 前置 4 可继续不做）。
+
+## 六、审查与 E2E 差分发现的问题及修复（2026-12-13 · fix-m1-regressions）
+
+> 来源：M1 代码审查 + v1↔v2 E2E 差分实测 + 主 agent 容器内视觉核验。两处缺陷均经
+> 「容器内真实 Electron 45 渲染」复现与修复验证；缺陷一另以接线层回归测试 + 变异自检验证。
+
+### 6.1 缺陷一：搜索「下一个」首次点击必然空转（真回归）
+
+**现象**：v2 搜索后第一次点 ▼ → 匹配计数 `1/3` 不变（空转）；第二次才 `2/3`。v1 第一次即 `2/3`。
+
+**根因（接线层状态初始化缺失）**：`useSearchReplace` 的 `becameNonEmpty` 副作用只写
+`currentIndex`/`navTick`，**没写 `navAnchor`** → `navAnchor` 停留在 `initialState` 的 -1。
+第一次 `navigateMatch('next')` 时 `storedAnchor=-1` <0 且非 preview → 走 caret 回退路径
+（caret 停在输入末尾）→ `findNextByAnchor` 找不到 `from>caret` → 回卷 return 0 → 计数不变。
+v1 靠「搜索定位时把 caret 移到当前匹配」使第一次 next 的 caret 已落在匹配 0；CM6 迁移丢失了它。
+
+**修法**：`becameNonEmpty` 副作用 setState return 里 `navTick` 之后加
+`navAnchor: becameNonEmpty && matches[newIndex] ? matches[newIndex].start : s.navAnchor`，
+使首次搜索定位后 `navAnchor` 与 `currentIndex` 对齐到同一匹配起点。
+
+**单测为什么没抓到**：纯函数 `nextIndexByAnchor`/`prevIndexByAnchor` 的单测全绿——函数本身正确，
+错的是 **hook 的状态接线**（`navAnchor` 未初始化）。纯函数测试测不到「字段间接线」。
+
+**回归测试**：新增 `src/hooks/useSearchReplace.wiring.test.ts`（**接线层**：jsdom + 最小 stub
+EditorHandle + React act 驱动真实 `useSearchReplace`），4 用例：navAnchor 对齐 / 第一次 next 即前进 /
+连续 next 回卷 / resetNavAnchor 语义。**变异自检**：删 navAnchor 行 → 4 红；恢复 → 4 绿。
+
+**容器实测中发现的第三层干扰（登记为风险，非本修复范围）**：输入文档触发自动保存建笔记
+（防抖 2s）→ `documentId` 从占位 `'new-note'` 变为真实 UUID → `CodeMirrorEditor` 文档同步 effect
+触发 `kernel.open` 重建 EditorState（caret 重置 0 + `onCursorLine(0)`→`resetNavAnchor` 清 navAnchor）。
+该 `kernel.open` 若恰落在「搜索定位之后、点 ▼ 之前」的窄窗口，会同时破坏 navAnchor 与 caret，
+使第一次 next 仍空转。真实用户输入片刻后搜索时 documentId 早已稳定，不会踩中；E2E 验证脚本以
+「输入后等待 kernel.open 落地」模拟该稳定态后，第一次 ▼ 即 `2/3`。**后续建议**：区分「草稿占位
+id → 真实 id」与「真正切换文件」，避免前者触发不必要的 kernel.open（caret/history 重置）；或让
+搜索导航对 kernel.open 免疫。
+
+### 6.2 缺陷二：live 模式标题没有层级视觉区分
+
+**现象**：容器内真实 Electron 渲染截图确认 —— live 模式 `# Heading One` 与 `## Heading Two`
+字号字重完全相同。
+
+**根因**：live 模式是 CM6 行内装饰，不吃 `.md-preview h1..h6` 的 CSS；现有 live class 只有
+`cm-live-strong/emphasis/strike/code/link/placeholder/table`，**没有任何标题 class**。
+
+**修法**：
+1. `preview-model.ts` 对 `ATXHeading1..6`/`SetextHeading1..2` 产出**零长度** line 装饰规格
+   （`action:'line'`，`from==to==行首`，class `cm-live-heading cm-live-h{level}`；级别解析复用
+   `nodes.ts` 的 `headingLevelFromName`）。零长度是 CM6 `LineDecoration` 的强制契约（`to!=from`
+   抛 RangeError），同时保证 `sortDecoSpecs` 排序时 line 排在同行 hide/style 之前（满足
+   RangeSetBuilder 的 startSide 有序要求）。
+2. `live-preview.ts` 的 `buildDecoSet` 对 `line` 动作产出 `Decoration.line({class})`（零长度）。
+3. `App.css` 新增 `.cm-editor-host .cm-live-heading` 与 `.cm-live-h1..h6`，数值与 `.md-preview
+   h1..h6` 逐条对齐，色值一律 CSS 变量（§3.3 单一数据源）。
+4. 标记隐藏行为不变（`#` 仍隐藏，cursor reveal 仍显形）。
+
+**单测为什么没抓到**：这是**视觉/样式层**缺陷——纯函数测试只能断言装饰规格的存在与 class 名，
+测不到「CSS 是否让字号区分」。需容器内真实渲染截图 + computed fontSize 核验。
+
+**回归测试**：新增 `src/core/kernel/cm6/live-preview/heading-line-deco.test.ts`（9 用例）：级别
+1-6 的 class、Setext、多行、标记隐藏不变、reveal 不影响 line、buildDecoSet 排序契约 + 零长度契约
++ 端到端。**容器实测**：h1=22.4px / h2=19.6px / h3=16.8px（1.6/1.4/1.2em × 14px 基准），字重 600，
+层级分明（对比 M1 旧图 h1/h2 同字号）。
+
+### 6.3 教训
+
+**纯函数测试覆盖不到接线层缺陷 → 必须有 hook/组件级用例 + v1 基线差分。**
+- 缺陷一的算法纯函数全绿，缺陷在 hook 状态接线；只有调用真实 hook（stub editor + act）的用例才能捕获。
+- 缺陷二是视觉层，单测只能断言规格存在，最终视觉正确性靠容器渲染截图 + computed style 核验。
+- v1↔v2 E2E 差分是发现「CM6 迁移丢失 v1 行为」的关键手段；M1 单测全绿 ≠ 行为对齐 v1。

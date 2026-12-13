@@ -80,9 +80,15 @@ describe('CM6 kernel · 文档与保真元数据', () => {
     expect(k.getText()).toBe('HELLO WORLD')
   })
 
-  it('setMode("live") 在 M0b 抛错（装饰层留 M1）', () => {
+  it('setMode("live") 在 M1 生效（装饰层落地，§4.3）', () => {
+    // ★ M1 变更（主 agent 授权更新的**唯一一处既有测试**）：
+    //   M0b 时期 live 装饰层未实现，setMode('live') 故意抛错防误用（过渡性护栏）。
+    //   M1 的目标就是把 live preview 落地（设计书 §4.3 decoration, never transformation），
+    //   该断言按设计到期失效 —— 不是规格冲突，是过渡状态结束。
+    //   按纪律①「实施会话不得改既有测试」，此修改由主 agent 执行并单独记录在案。
     const k = createCM6Kernel('')
-    expect(() => k.setMode('live')).toThrow(/M1/)
+    expect(() => k.setMode('live')).not.toThrow()
+    expect(k.getMode()).toBe('live')
     k.setMode('source')
     expect(k.getMode()).toBe('source')
   })

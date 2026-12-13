@@ -36,6 +36,7 @@ import {
   RangeSetBuilder,
   Compartment,
   type TransactionSpec,
+  type Extension,
 } from '@codemirror/state'
 import {
   EditorView,
@@ -46,8 +47,12 @@ import {
   type DecorationSet,
 } from '@codemirror/view'
 import { createCM6Kernel, type CM6EditorKernel } from '../core/kernel/cm6/kernel'
+// ★ M1：视觉行号 gutter（§24.4 前置 3）
+import { visualLineNumbersGutter } from '../core/kernel/cm6/visual-line-numbers'
+// ★ M1 ⑤：行首序号建议（契约 onLinePrefixSuggestion 承载 core/feature/sequence 9 模式）
+import { parseListPrefix, nextListPrefix } from '../core/feature/sequence'
 import type { FileMeta } from '../core/kernel/ports/fs'
-import type { OutlineItem } from '../core/kernel/contracts'
+import type { OutlineItem, FeatureSet, Prefix, SearchOptions, SearchSession } from '../core/kernel/contracts'
 
 // ---------------------------------------------------------------------------
 // EditorHandle：命令式接口（承接 App.tsx / useSearchReplace 对编辑器的操作）
@@ -86,6 +91,19 @@ export interface EditorHandle {
   /** 底层 CM6 state（高级操作 / 搜索） */
   getState(): EditorState
   dispatch(spec: TransactionSpec): void
+  // ★ M1 ⑤：契约方法暴露（UI 经契约驱动，消除契约空化）
+  /** 内核 dirty 状态（与保存基线比较） */
+  dirty(): boolean
+  /** 保存成功后刷新基线（dirty 归 false） */
+  markSaved(): void
+  /** 经内核契约创建搜索会话 */
+  search(q: string, o: SearchOptions): SearchSession
+  /** 经内核契约批量应用补丁（单事务） */
+  applyPatch(patches: Array<{ from: number; to: number; text: string }>): void
+  /** 切换编辑模式（live=装饰渲染 / source=纯源码，§4.3） */
+  setMode(mode: 'source' | 'live'): void
+  /** 特性探测（§7 静默懒加载接缝） */
+  detectFeatures(): FeatureSet
 }
 
 // ---------------------------------------------------------------------------
@@ -119,6 +137,16 @@ const searchDecorationField = StateField.define<DecorationSet>({
 /** 默认 FileMeta（笔记模式无文件元数据时的兜底） */
 const DEFAULT_FILE_META: FileMeta = { encoding: 'utf-8', eol: 'lf', bom: false }
 
+/**
+ * ★ M1 ③：行号扩展构建（§24.4 前置 3）。
+ * show=false → 无行号；mode=visual → 视觉行号 gutter（软换行展开计数）；
+ * mode=logical（默认）→ CM6 原生 lineNumbers()（逻辑行号）。二者互斥（避免双 gutter）。
+ */
+function buildLineNumbersExt(show: boolean, mode: 'logical' | 'visual' | undefined): Extension[] {
+  if (!show) return []
+  return mode === 'visual' ? [visualLineNumbersGutter()] : [lineNumbers()]
+}
+
 // ---------------------------------------------------------------------------
 // 组件 props
 // ---------------------------------------------------------------------------
@@ -150,6 +178,16 @@ export interface CodeMirrorEditorProps {
   searchCurrentIndex?: number
   /** 编辑区字体/行高等 CSS 变量由 App.css 的 .cm-editor 承接 */
   onFocusChange?: (focused: boolean) => void
+  /** ★ M1 ③：行号模式（logical=逻辑行号 / visual=视觉行号，软换行展开计数，§24.4 前置 3） */
+  lineNumberMode?: 'logical' | 'visual'
+  /** ★ M1 ①：live preview 开关（true=装饰渲染所见即所得 / false=纯源码，§4.3） */
+  livePreview?: boolean
+  /** ★ M1 ④：Typora 式空行（普通段落 Enter 插空行；默认关，D11 / §5.2） */
+  typoraBlankLine?: boolean
+  /** ★ M1 ⑤：切换 live/source（Ctrl+/ 命令回调；状态由 App 持有） */
+  onToggleLivePreview?: () => void
+  /** ★ M1 ⑥：特性探测回调（静默懒加载入口，§7.1；防抖后触发） */
+  onFeaturesDetected?: (features: FeatureSet) => void
 }
 
 // ---------------------------------------------------------------------------
@@ -185,8 +223,11 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       // UI 特有扩展经 kernel 注册点接入（keymap 一律由内核的 buildBaseExtensions 提供）
       const lineNumbersCompartment = new Compartment()
       lineNumbersCompartmentRef.current = lineNumbersCompartment
+      // ★ M1 ③：初始行号按 lineNumberMode 构建（logical=原生 / visual=自定义 gutter）
       kernel.registerUIExtension(
-        lineNumbersCompartment.of(propsRef.current.showLineNumbers ? lineNumbers() : []),
+        lineNumbersCompartment.of(
+          buildLineNumbersExt(propsRef.current.showLineNumbers, propsRef.current.lineNumberMode),
+        ),
       )
       kernel.registerUIExtension(drawSelection())
       kernel.registerUIExtension(highlightActiveLine())
@@ -221,6 +262,28 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
         acceptOnTab: propsRef.current.seqAcceptOnTab === true,
       })
       kernel.setIndent(propsRef.current.indentType, propsRef.current.indentSize)
+      // ★ M1 ①：live preview 初始模式（默认 live；显式 false 才 source）
+      kernel.setMode(propsRef.current.livePreview === false ? 'source' : 'live')
+      // ★ M1 ④：Typora 式空行初始值（默认关，D11）
+      kernel.setTyporaBlankLine(propsRef.current.typoraBlankLine === true)
+      // ★ M1 ⑤：契约 onLinePrefixSuggestion —— 承载 core/feature/sequence 的 9 种模式，
+      //   内核幽灵计算优先用此回调（无回调时回退内建 nextListPrefix）
+      kernel.onLinePrefixSuggestion((lineText: string): Prefix | null => {
+        const current = parseListPrefix(lineText)
+        if (!current) return null
+        const next = nextListPrefix(current)
+        if (!next) return null
+        return { prefix: next, kind: /^\d/.test(current) ? 'number' : 'bullet' }
+      })
+      // ★ M1 ⑤：契约 registerCommand 统一命令注册 —— Ctrl+/ 切换 live/source
+      //   （命令经内核动态 keymap 即时生效；状态翻转由 App 持有并回传 livePreview prop）
+      kernel.registerCommand(
+        'oncepad.toggleLiveSource',
+        () => {
+          propsRef.current.onToggleLivePreview?.()
+        },
+        { key: 'Mod-/', preventDefault: true },
+      )
 
       // EditorView 用内核的 state（扩展单一来源），创建后 attachView
       const view = new EditorView({ state: kernel.state, parent: host })
@@ -272,15 +335,37 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       view.dispatch({ effects: setSearchMatches.of({ matches, current }) })
     }, [props.searchMatches, props.searchCurrentIndex])
 
-    // --- 行号显隐动态切换（Compartment reconfigure，经内核注册的 compartment） ---
+    // --- 行号显隐 + 模式动态切换（Compartment reconfigure，经内核注册的 compartment） ---
+    // ★ M1 ③：lineNumberMode 变化时 logical ↔ visual gutter 互斥切换
     useEffect(() => {
       const view = viewRef.current
       const comp = lineNumbersCompartmentRef.current
       if (!view || !comp) return
       view.dispatch({
-        effects: comp.reconfigure(props.showLineNumbers ? lineNumbers() : []),
+        effects: comp.reconfigure(buildLineNumbersExt(props.showLineNumbers, props.lineNumberMode)),
       })
-    }, [props.showLineNumbers])
+    }, [props.showLineNumbers, props.lineNumberMode])
+
+    // --- ★ M1 ①：live/source 切换（kernel.setMode → compartment reconfigure，§4.3） ---
+    useEffect(() => {
+      kernelRef.current?.setMode(props.livePreview === false ? 'source' : 'live')
+    }, [props.livePreview])
+
+    // --- ★ M1 ④：Typora 式空行设置动态生效（kernel.setTyporaBlankLine） ---
+    useEffect(() => {
+      kernelRef.current?.setTyporaBlankLine(props.typoraBlankLine === true)
+    }, [props.typoraBlankLine])
+
+    // --- ★ M1 ⑥：文本/文档变化防抖 → kernel.detectFeatures → 静默懒加载入口（§7.1） ---
+    //   命中重内容时由 App 的懒加载逻辑决定动态 import 哪个模块（不弹窗、不打断）。
+    useEffect(() => {
+      const kernel = kernelRef.current
+      if (!kernel) return
+      const timer = setTimeout(() => {
+        propsRef.current.onFeaturesDetected?.(kernel.detectFeatures())
+      }, 300)
+      return () => clearTimeout(timer)
+    }, [props.text, props.documentId])
 
     // --- 占位符随语言/设置切换更新（P1-12） ---
     useEffect(() => {
@@ -355,6 +440,41 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       getDom: () => viewRef.current?.dom ?? null,
       getState: () => viewRef.current?.state ?? EditorState.create({ doc: '' }),
       dispatch: (spec) => viewRef.current?.dispatch(spec),
+      // ★ M1 ⑤：契约方法暴露（UI 经 IEditorKernel 驱动，消除契约空化）
+      dirty: () => kernelRef.current?.dirty() ?? false,
+      markSaved: () => {
+        kernelRef.current?.markSaved()
+      },
+      search: (q, o): SearchSession => {
+        const k = kernelRef.current
+        if (!k) {
+          // 兜底空会话（handle 仅在挂载后暴露，kernel 必已创建；此分支防御性保留）
+          return {
+            matches: [],
+            next: () => null,
+            prev: () => null,
+            replaceCurrent: () => false,
+            replaceAll: () => 0,
+            dispose: () => {},
+          }
+        }
+        return k.search(q, o)
+      },
+      applyPatch: (patches) => {
+        kernelRef.current?.applyPatch(patches)
+      },
+      setMode: (mode) => {
+        kernelRef.current?.setMode(mode)
+      },
+      detectFeatures: (): FeatureSet =>
+        kernelRef.current?.detectFeatures() ?? {
+          hasImage: false,
+          hasDiagram: false,
+          hasMath: false,
+          hasTable: false,
+          hasPluginSyntax: false,
+          hasLocalAsset: false,
+        },
     })
 
     useImperativeHandle(ref, () => handle.current, [])

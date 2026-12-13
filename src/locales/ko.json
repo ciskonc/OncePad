@@ -185,6 +185,8 @@
     "lineNumberVisual": "시각 줄 번호",
     "lineNumberLogicalHint": "줄바꿈 기준으로 번호를 매깁니다. Enter 없는 줄은 같은 줄로 간주합니다. 코드 편집에 적합합니다.",
     "lineNumberVisualHint": "표시되는 행 기준으로 번호를 매깁니다. 자동 줄바꿈된 각 행에 번호가 부여됩니다. 긴 텍스트 읽기에 적합합니다.",
+    "typoraBlankLine": "Typora 스타일 빈 줄",
+    "typoraBlankLineDesc": "활성화하면 일반 단락에서 Enter를 누르면 빈 줄(실제 새 단락)이 삽입됩니다. 비활성화하면 줄바꿈 문자 하나만 삽입됩니다(OncePad 기본 동작)",
     "theme": "테마",
     "themeDark": "밤 모드",
     "themeLight": "낮 모드",
