@@ -6,7 +6,9 @@
 // 超限 exit 1。
 //
 // 首屏关键 chunk 判定：
-//   - 入口资源 = dist-renderer/index.html 直接引用的 module <script> 与 <link rel=stylesheet>；
+//   - 入口资源 = dist-renderer/index.html 直接引用的 module <script>、<link rel=stylesheet>
+//     与 <link rel=modulepreload>（★ §24.5 观察项 4 修复：modulepreload 是 vite 为入口
+//     静态依赖 chunk 注入的预加载提示，浏览器启动即拉取，属首屏关键路径，必须计入）；
 //   - 静态依赖 = 沿入口 JS 的**静态** import 链（`from"./x.js"` / `import"./x.js"`）BFS 收集；
 //   - **不含**懒加载 chunk（动态 `import("./x.js")` 带括号，正则排除）—— 它们不进启动关键路径。
 // gzip 用 level 9（与 §4.2 实测口径一致）。当前构建为单 chunk（无 manualChunks 拆分），
@@ -30,10 +32,19 @@ if (!existsSync(join(DIST, 'index.html'))) {
 
 const html = readFileSync(join(DIST, 'index.html'), 'utf-8')
 
-// ---- 入口资源（index.html 引用的 JS / CSS） ----
+// ---- 入口资源（index.html 引用的 JS / CSS / modulepreload） ----
 const entry = new Set()
 for (const m of html.matchAll(/<script[^>]*\bsrc="\.\/([^"]+\.js)"[^>]*>/g)) entry.add(m[1])
 for (const m of html.matchAll(/<link[^>]*\bhref="\.\/([^"]+\.css)"[^>]*>/g)) entry.add(m[1])
+// ★ §24.5 观察项 4：modulepreload 引用资源计入首屏关键 chunk。rel/href 属性顺序不定，
+//   故逐 <link> 标签解析，标签内判定 rel 与 href（vite 实际输出形如
+//   <link rel="modulepreload" crossorigin href="./assets/dep-xxx.js">）。
+for (const m of html.matchAll(/<link\b[^>]*>/g)) {
+  const tag = m[0]
+  if (!/\brel="modulepreload"/.test(tag)) continue
+  const href = /\bhref="\.\/([^"]+)"/.exec(tag)
+  if (href) entry.add(href[1])
+}
 if (entry.size === 0) {
   console.error('✗ index.html 中未解析到任何入口资源')
   process.exit(1)

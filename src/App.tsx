@@ -15,17 +15,10 @@ import { normalizeFontName } from './lib/format'
 import { useAutoSave } from './hooks/useAutoSave'
 import { SettingsPanel, type SettingsTab, type ShortcutTarget } from './components/SettingsPanel'
 
-// v1.4.2：配色方案 → WCO 原生窗口按钮配色（默认方案走日/夜主题色）
-const SCHEME_WCO_COLORS: Record<string, { color: string; symbolColor: string }> = {
-  purewhite: { color: '#ffffff', symbolColor: '#1a1a1a' },
-  monokai: { color: '#1e1f1c', symbolColor: '#f8f8f2' },
-  dracula: { color: '#21222c', symbolColor: '#f8f8f2' },
-  obsidian: { color: '#222628', symbolColor: '#e0e2e4' },
-  zenburn: { color: '#383834', symbolColor: '#dcdccc' },
-  solarizedDark: { color: '#01323d', symbolColor: '#93a1a1' },
-  solarizedLight: { color: '#eee8d5', symbolColor: '#586e75' },
-  vsdark: { color: '#181818', symbolColor: '#d4d4d4' },
-}
+// v1.4.2 → M1 前置 7（§3.3 色值单一数据源）：配色方案 → WCO 原生窗口按钮配色的
+// 唯一数据源 = core/theme/schemes.ts（原 SCHEME_WCO_COLORS 手写表已收敛为
+// wcoColorsFor()，8 套方案值逐项一致；default 返回 null → 走日/夜主题 fallback）
+import { COLOR_SCHEMES, wcoColorsFor, type ColorSchemeId } from './core/theme/schemes'
 import { NotesPanel, type NoteFilter } from './components/NotesPanel'
 import { EditorArea, type OutlineItem } from './components/EditorArea'
 import { createDraftDocumentId } from './components/CodeMirrorEditor'
@@ -1444,7 +1437,9 @@ function App() {
   // v1.4.1：WCO 原生窗口按钮配色跟随配色方案（其次日夜主题）——配色方案影响原生标题栏
   useEffect(() => {
     if (!wcoVisible) return
-    const schemeWco = SCHEME_WCO_COLORS[effectiveScheme]
+    const schemeWco = COLOR_SCHEMES[effectiveScheme as ColorSchemeId]
+      ? wcoColorsFor(effectiveScheme as ColorSchemeId)
+      : null
     const colors = schemeWco
       ? { color: schemeWco.color, symbolColor: schemeWco.symbolColor, height: 44 }
       : {

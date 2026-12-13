@@ -55,6 +55,8 @@ export interface SchemePalette {
   wco: { color: string; symbolColor: string } | null
   /** 该方案在 App.css 中是否有独立 html.scheme-X 块（default 无，走 :root） */
   hasCssBlock: boolean
+  /** 该方案是否有独立 html.scheme-X .titlebar 块（purewhite/default 无：标题栏跟随容器变量） */
+  hasTitlebarBlock: boolean
 }
 
 // 色值唯一来源 —— 以下字面量是全项目色值的合法落点（§3.3 门禁白名单）。
@@ -69,6 +71,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#181825', titlebarBorder: '#313244', titlebarText: '#cdd6f4', titlebarBtn: '#a6adc8',
     wco: null,
     hasCssBlock: false,
+    hasTitlebarBlock: false,
   },
   purewhite: {
     bgPrimary: '#ffffff', bgSecondary: '#f5f5f5', bgHover: '#ebebeb', bgActive: '#d9d9d9',
@@ -79,6 +82,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#f5f5f5', titlebarBorder: '#e0e0e0', titlebarText: '#1a1a1a', titlebarBtn: '#444444',
     wco: { color: '#ffffff', symbolColor: '#1a1a1a' },
     hasCssBlock: true,
+    hasTitlebarBlock: false,
   },
   monokai: {
     bgPrimary: '#272822', bgSecondary: '#1e1f1c', bgHover: '#3e3d32', bgActive: '#49483e',
@@ -88,6 +92,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#1e1f1c', titlebarBorder: '#31322d', titlebarText: '#b8b8ad', titlebarBtn: '#c9c9bf',
     wco: { color: '#1e1f1c', symbolColor: '#f8f8f2' },
     hasCssBlock: true,
+    hasTitlebarBlock: true,
   },
   dracula: {
     bgPrimary: '#282a36', bgSecondary: '#21222c', bgHover: '#44475a', bgActive: '#4b4e63',
@@ -97,6 +102,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#21222c', titlebarBorder: '#343546', titlebarText: '#b8b8c8', titlebarBtn: '#c9c9dd',
     wco: { color: '#21222c', symbolColor: '#f8f8f2' },
     hasCssBlock: true,
+    hasTitlebarBlock: true,
   },
   obsidian: {
     bgPrimary: '#282b2e', bgSecondary: '#222628', bgHover: '#3a3f43', bgActive: '#474d51',
@@ -106,6 +112,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#222628', titlebarBorder: '#35393c', titlebarText: '#a8acb0', titlebarBtn: '#b9bdc1',
     wco: { color: '#222628', symbolColor: '#e0e2e4' },
     hasCssBlock: true,
+    hasTitlebarBlock: true,
   },
   zenburn: {
     bgPrimary: '#3f3f3f', bgSecondary: '#383834', bgHover: '#4f4f4a', bgActive: '#5a5a54',
@@ -115,6 +122,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#383834', titlebarBorder: '#4a4a44', titlebarText: '#b0b09a', titlebarBtn: '#c2c2ac',
     wco: { color: '#383834', symbolColor: '#dcdccc' },
     hasCssBlock: true,
+    hasTitlebarBlock: true,
   },
   solarizedDark: {
     bgPrimary: '#002b36', bgSecondary: '#01323d', bgHover: '#073642', bgActive: '#0a4653',
@@ -124,6 +132,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#01323d', titlebarBorder: '#0a4552', titlebarText: '#7d9298', titlebarBtn: '#93a1a1',
     wco: { color: '#01323d', symbolColor: '#93a1a1' },
     hasCssBlock: true,
+    hasTitlebarBlock: true,
   },
   solarizedLight: {
     bgPrimary: '#fdf6e3', bgSecondary: '#eee8d5', bgHover: '#e4dcc3', bgActive: '#d9cfb8',
@@ -133,6 +142,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#eee8d5', titlebarBorder: '#d9cfb8', titlebarText: '#657b83', titlebarBtn: '#586e75',
     wco: { color: '#eee8d5', symbolColor: '#586e75' },
     hasCssBlock: true,
+    hasTitlebarBlock: true,
   },
   vsdark: {
     bgPrimary: '#1e1e1e', bgSecondary: '#181818', bgHover: '#2d2d2d', bgActive: '#373737',
@@ -142,6 +152,7 @@ export const COLOR_SCHEMES: Record<ColorSchemeId, SchemePalette> = {
     titlebarBg: '#181818', titlebarBorder: '#2d2d2d', titlebarText: '#a8a8a8', titlebarBtn: '#c5c5c5',
     wco: { color: '#181818', symbolColor: '#d4d4d4' },
     hasCssBlock: true,
+    hasTitlebarBlock: true,
   },
 }
 
