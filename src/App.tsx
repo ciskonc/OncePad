@@ -142,7 +142,7 @@ function App() {
   const [enableSequenceSuggestion, setEnableSequenceSuggestion] = useState(false)
   // v1.1.0：序号补全接受方式（方案 B：仅 Tab/Enter，移除"继续输入即接受"）
   const [seqAcceptOnTab, setSeqAcceptOnTab] = useState(true)
-  const [seqAcceptOnEnter, setSeqAcceptOnEnter] = useState(false)
+  const [seqAcceptOnEnter, setSeqAcceptOnEnter] = useState(true)
   // v1.2.0 P0-A：链接点击行为（direct=直接系统浏览器打开，ask=弹窗询问）
   const [linkClickBehavior, setLinkClickBehavior] = useState<'direct' | 'ask'>('direct')
   // v1.2.0 P0-B：可选文件关联分组列表（用户在设置面板中手动开启/关闭）
@@ -461,7 +461,7 @@ function App() {
       setEnableSequenceSuggestion(config.enableSequenceSuggestion === true)
       // v1.1.0：序号补全接受方式（方案 B：仅 Tab/Enter）
       setSeqAcceptOnTab(config.seqAcceptOnTab !== false)
-      setSeqAcceptOnEnter(config.seqAcceptOnEnter === true)
+      setSeqAcceptOnEnter(config.seqAcceptOnEnter !== false)
       // v1.2.0 P0-A：链接点击行为（默认 direct 直接打开）
       setLinkClickBehavior(config.linkClickBehavior === 'ask' ? 'ask' : 'direct')
       // v1.2.0 P0-B：加载可选文件关联分组（从主进程读取注册表当前状态）
@@ -2140,12 +2140,19 @@ function App() {
     if (!highlights || typeof win.Highlight !== 'function') return
     const sr = searchReplaceRef.current
     const preview = previewRef.current
-    const clear = () => { highlights.delete('oncepad-search-preview') }
+    const clear = () => {
+      highlights.delete('oncepad-search-preview')
+      highlights.delete('oncepad-search-preview-current')
+    }
     if (editorMode !== 'preview' || !sr.state.isActive || !sr.state.query || !preview) {
       clear()
       return
     }
     let ranges: Range[]
+    let currentRanges: Range[]
+    // 当前匹配所在行（预览区 data-source-line 为 1-based）
+    const curMatch = sr.state.matches[sr.state.currentIndex]
+    const curLine = curMatch ? String(curMatch.line + 1) : null
     try {
       const re = buildSearchRegExp(sr.state.query, {
         caseSensitive: sr.state.options.caseSensitive,
@@ -2153,6 +2160,7 @@ function App() {
         regex: sr.state.options.regex,
       })
       ranges = []
+      currentRanges = []
       const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT)
       let node: Node | null
       let guard = 0
@@ -2169,7 +2177,18 @@ function App() {
           const r = document.createRange()
           r.setStart(node, m.index)
           r.setEnd(node, m.index + m[0].length)
-          ranges.push(r)
+          // ★ v1.3.2 P3：当前匹配单独用橙色（否则预览态所有命中统一黄，看不出跳到哪）
+          let owner: Node | null = null
+          if (curLine) {
+            let el: Node | null = node
+            while (el && el !== preview) {
+              const attr = (el as HTMLElement).getAttribute?.('data-source-line')
+              if (attr) { owner = el; break }
+              el = el.parentNode
+            }
+          }
+          if (owner && (owner as HTMLElement).getAttribute?.('data-source-line') === curLine) currentRanges.push(r)
+          else ranges.push(r)
         }
       }
     } catch {
@@ -2179,7 +2198,12 @@ function App() {
     if (ranges.length > 0) {
       highlights.set('oncepad-search-preview', new win.Highlight(...ranges))
     } else {
-      clear()
+      highlights.delete('oncepad-search-preview')
+    }
+    if (currentRanges.length > 0) {
+      highlights.set('oncepad-search-preview-current', new win.Highlight(...currentRanges))
+    } else {
+      highlights.delete('oncepad-search-preview-current')
     }
     // scrollIntoView：把当前匹配对应的源行（data-source-line）滚到视口中部
     const cur = sr.state.matches[sr.state.currentIndex]
@@ -2704,6 +2728,7 @@ function App() {
         <EditorArea
           editorRef={editorRef}
           previewRef={previewRef}
+          seqAcceptOnTab={seqAcceptOnTab}
           text={text}
           editorMode={editorMode}
           editorFormat={editorFormat}

@@ -143,6 +143,8 @@ export interface CodeMirrorEditorProps {
   /** 序号补全开关 + 接受方式（P1-5：经 kernel.setSequenceOptions 动态生效） */
   enableSequenceSuggestion?: boolean
   seqAcceptOnEnter?: boolean
+  /** Tab 接受序号建议（设置面板开关）；缺省视为 false */
+  seqAcceptOnTab?: boolean
   /** 搜索高亮匹配（CM6 Decoration） */
   searchMatches?: EditorSelectionRange[]
   searchCurrentIndex?: number
@@ -216,7 +218,7 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       kernel.setSequenceOptions({
         enabled: propsRef.current.enableSequenceSuggestion === true,
         acceptOnEnter: propsRef.current.seqAcceptOnEnter === true,
-        acceptOnTab: true,
+        acceptOnTab: propsRef.current.seqAcceptOnTab === true,
       })
       kernel.setIndent(propsRef.current.indentType, propsRef.current.indentSize)
 
@@ -290,9 +292,9 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       kernelRef.current?.setSequenceOptions({
         enabled: props.enableSequenceSuggestion === true,
         acceptOnEnter: props.seqAcceptOnEnter === true,
-        acceptOnTab: true,
+        acceptOnTab: props.seqAcceptOnTab === true,
       })
-    }, [props.enableSequenceSuggestion, props.seqAcceptOnEnter])
+    }, [props.enableSequenceSuggestion, props.seqAcceptOnEnter, props.seqAcceptOnTab])
 
     // --- 缩进设置动态生效（P1-6 / P1-12） ---
     useEffect(() => {

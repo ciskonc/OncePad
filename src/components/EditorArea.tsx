@@ -48,6 +48,8 @@ interface EditorAreaProps {
   // 序号补全
   enableSequenceSuggestion: boolean
   seqAcceptOnEnter: boolean
+  /** Tab 是否接受序号补全建议（设置面板开关，v1 既有设置项；M0b 曾硬编码 true 导致开关失效） */
+  seqAcceptOnTab: boolean
   // ★ P1-10：文档标识 + 保真元数据（透传给 CodeMirrorEditor → kernel.open）
   documentId: string
   fileMeta: FileMeta | null
@@ -92,6 +94,7 @@ export function EditorArea(props: EditorAreaProps) {
     showLineNumbers,
     enableSequenceSuggestion,
     seqAcceptOnEnter,
+    seqAcceptOnTab,
     documentId,
     fileMeta,
     onTextChange,
@@ -116,7 +119,8 @@ export function EditorArea(props: EditorAreaProps) {
     const chars = text.length
     const lines = text === '' ? 0 : text.split('\n').length
     const trimmed = text.trim()
-    const words = trimmed === '' ? 0 : trimmed.split(/\s+/).length
+    // v1 口径：去空白后的字符数（中文每字计 1）；M0b 曾改为词数，中文整句只计 1 → 数字剧变
+    const words = text.replace(/\s/g, '').length
     return { words, chars, lines }
   }, [text])
 
@@ -172,6 +176,7 @@ export function EditorArea(props: EditorAreaProps) {
           onScroll={onEditorScroll}
           enableSequenceSuggestion={enableSequenceSuggestion}
           seqAcceptOnEnter={seqAcceptOnEnter}
+          seqAcceptOnTab={seqAcceptOnTab}
           searchMatches={cmSearchMatches}
           searchCurrentIndex={searchCurrentIndex}
         />

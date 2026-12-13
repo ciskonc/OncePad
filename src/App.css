@@ -895,7 +895,12 @@ body {
 /* ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js；
    Range 由 App.tsx 按搜索词在预览 DOM text node 中定位后注册） */
 ::highlight(oncepad-search-preview) {
-  background: rgba(255, 214, 0, 0.30);
+  background: rgba(255, 235, 59, 0.4);
+}
+
+/* 当前匹配（v1.3.2 P3 语义：当前项用橙色区分，否则预览态所有命中统一黄，看不出跳到哪） */
+::highlight(oncepad-search-preview-current) {
+  background: rgba(255, 152, 0, 0.6);
 }
 
 /* 行号显示模式：使用 Grid 布局，行号栏在左、编辑器在右、状态栏跨底部 */
