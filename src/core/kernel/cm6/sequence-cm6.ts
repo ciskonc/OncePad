@@ -51,7 +51,7 @@ export interface SequenceOptions {
 
 export const DEFAULT_SEQUENCE_OPTIONS: SequenceOptions = {
   enabled: false,
-  acceptOnEnter: false,
+  acceptOnEnter: true,
   acceptOnTab: true,
 }
 
