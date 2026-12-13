@@ -15,7 +15,8 @@ import { installCsp } from '../src/platform/electron/csp'
 //   配置模型/规范化、StorePort 文件实现、设置类 IPC 注册均落在 settings/ 下。
 import { createConfigStore, type ConfigStore } from '../src/platform/electron/settings/config-store'
 import { registerSettingsIpc } from '../src/platform/electron/settings/ipc-settings'
-import { normalizeFontName, DEFAULT_SHORTCUT, type SettingsConfig } from '../src/platform/electron/settings/config-normalize'
+import { normalizeFontName, DEFAULT_SHORTCUT } from '../src/platform/electron/settings/config-normalize'
+import type { AppConfig } from '../src/core/model/index'
 import { validateNote } from '../src/core/config/schema'
 import type { FileMeta } from '../src/core/kernel/ports/fs'
 // ★ 对抗审查 P1-1/P1-3：meta 缺失时的编码探测 + iconv 往返校验（替代盲写）
@@ -161,9 +162,9 @@ function recalcAllDraftExpiry(days: number): void {
 }
 
 // ★ M1 收敛：持久化 Config 模型已迁至设置域，单一真相源为
-//   settings/config-normalize.ts 的 SettingsConfig（字段集与旧接口一致）。
+//   core/model 的 AppConfig（M1 收尾：原 SettingsConfig 已并入统一配置模型）。
 //   此处仅保留类型别名，供 createWindow / registerShortcut 等窗口域函数使用。
-type Config = SettingsConfig
+type Config = AppConfig
 
 interface HistoryEntry {
   id: string
