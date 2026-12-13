@@ -26,6 +26,7 @@ import {
   StateEffect,
   StateField,
   RangeSetBuilder,
+  Prec,
   type TransactionSpec,
   type Extension,
 } from '@codemirror/state'
@@ -106,9 +107,12 @@ export interface BaseExtensionOptions {
  *
  * ★ P0-1：EditorView.lineWrapping 在此启用。
  * ★ P1-6：indentWithTab + indentUnit 由 indentCompartment 驱动。
- * ★ P1-5：序号补全 keymap 置于 markdownKeymap 之前。
- * ★ M1 ②：deleteHeadingMarkupBackward 置于 markdownKeymap 之前（官方不覆盖 ATX 标题 #）。
+ * ★ P1-5：序号补全 keymap 置于官方 markdownKeymap 之前（★ M1-close 起由 Prec.highest 保证）。
+ * ★ M1 ②：deleteHeadingMarkupBackward 置于官方 deleteMarkupBackward 之前（官方 getContext
+ *   不覆盖 ATX 标题 #；★ M1-close 起同样由 Prec.highest 保证早于官方键位）。
  * ★ M1 ⑤：commandKeymapCompartment 置于最前（UI 注册命令优先匹配）。
+ * ★ M1-close（U4 根因）：oncepad Enter/Backspace/Tab 语义链以 Prec.highest 注册，严格早于
+ *   markdown() 内建的 Prec.high(keymap.of(markdownKeymap))；机制详见下方 keymap 处注释。
  */
 export function buildBaseExtensions(opts: BaseExtensionOptions = {}): Extension[] {
   const seqComp = opts.sequenceCompartment ?? new Compartment()
@@ -138,15 +142,34 @@ export function buildBaseExtensions(opts: BaseExtensionOptions = {}): Extension[
     liveComp.of(livePreviewOptionsFacet.of(opts.livePreviewOptions ?? DEFAULT_LIVE_PREVIEW_OPTIONS)),
     // ★ M1 ①：live preview 装饰层（optionsField → atomicBlockField → ViewPlugin，顺序契约见 live-preview.ts）
     ...livePreviewExtension,
+    // ★ M1-close（U4 根因修复）：oncepad 自定义 Enter/Backspace/Tab 语义链以
+    //   Prec.highest 注册，严格早于 markdown() 内建的 Prec.high(keymap.of(markdownKeymap))。
+    //
+    //   为什么这样能排在官方键位之前（CM6 按键分发机制）：
+    //   ① keymap facet 的值按扩展 Prec 排序后拼接成一个绑定数组（Prec 数值 highest=0 <
+    //      high=1 < default=2，越小越靠前；@codemirror/state Prec 定义）；
+    //   ② view 的 buildKeymap 按该数组顺序把同键命令依次 push 进同一个 run 队列；
+    //   ③ runHandlers 顺序执行队列，首个返回 true 的命令截停（@codemirror/view）。
+    //   markdown() 把官方 markdownKeymap 包在 Prec.high（lang-markdown dist 第 424 行），
+    //   而内核自定义 keymap 原为 Prec.default → 官方 insertNewlineContinueMarkup 恒先匹配：
+    //   空列表项上它走「把第二项下移、列表变非紧凑」分支并返回 true，截停在后，
+    //   exitEmptyListItemOnEnter 永远轮不到（真实 Electron 复现：`- a\n- ` → `- a\n\n- `）。
+    //   本链提到 Prec.highest（0 < 1）后必然先于官方键位运行。
+    //
+    //   链内顺序保持不变：oncepadEnter → sequenceEnterCommand → exitEmptyListItemOnEnter
+    //   （序号接受仍先于空项退出判定；sequenceEnterCommand 对空项返回 false 放行）；
+    //   Backspace：deleteHeadingMarkupBackward 先于官方 deleteMarkupBackward（防御性，
+    //   官方 getContext 本就不覆盖 ATX 标题）。Tab：sequenceAcceptTabCommand 先于 indentWithTab。
+    Prec.highest(
+      keymap.of([
+        { key: 'Enter', run: oncepadEnter },
+        { key: 'Enter', run: sequenceEnterCommand },
+        { key: 'Enter', run: exitEmptyListItemOnEnter },
+        { key: 'Tab', run: sequenceAcceptTabCommand },
+        { key: 'Backspace', run: deleteHeadingMarkupBackward },
+      ]),
+    ),
     keymap.of([
-      { key: 'Enter', run: oncepadEnter },
-      { key: 'Enter', run: sequenceEnterCommand },
-      // ★ U4：空列表项 Enter 一次退出列表（§5.1；官方 insertNewlineContinueMarkup
-      //   对多项列表的空项要按两次，故在其之前拦截；非空项放行交官方续行）
-      { key: 'Enter', run: exitEmptyListItemOnEnter },
-      { key: 'Tab', run: sequenceAcceptTabCommand },
-      // ★ M1 ②：标题 # 的 Backspace 去标记（官方 deleteMarkupBackward 不覆盖 ATX 标题）
-      { key: 'Backspace', run: deleteHeadingMarkupBackward },
       ...markdownKeymap,
       ...defaultKeymap,
       ...historyKeymap,
