@@ -5,8 +5,9 @@
 // 真实 spawn `node scripts/check-architecture.mjs`，断言 exit code 与输出：
 //   - 违规注入 → 必须 FAIL（exit 1）；
 //   - 不违规样本 → 必须放行（exit 0）。
-// 覆盖：② 命名色词表误伤修复（英文句/类名放行、真色值拦截）、②b 生成区一致性、
-// ②c 渲染层色值债务（新增拦截 / 基线放行 / 计数增量拦截）、真实仓库回归。
+// 覆盖：② 命名色词表误伤修复（英文句/类名放行、真色值拦截）与 core/theme 豁免、
+// ②b 生成区一致性、②c 渲染层色值零容忍（src 拦截 / transparent 放行 / electron 已知债务）、
+// 真实仓库回归。（M1 收尾：债务基线已清零删除，colorDebt fixture 参数移除。）
 //
 // 门禁脚本本身只读（不 import 其内部）—— CLI 子进程是最真实的双向验证面。
 // ============================================================================
@@ -30,7 +31,8 @@ interface FixtureOpts {
   regionMutate?: (s: string) => string
   coreFiles?: Record<string, string>
   libFiles?: Record<string, string>
-  colorDebt?: Record<string, Record<string, number>>
+  /** electron/ 主进程文件（测 ②c 已知债务豁免与新增拦截） */
+  electronFiles?: Record<string, string>
 }
 
 async function makeFixture(opts: FixtureOpts = {}): Promise<string> {
@@ -44,12 +46,13 @@ async function makeFixture(opts: FixtureOpts = {}): Promise<string> {
   cpSync(join(REPO, 'scripts', 'check-architecture.mjs'), join(root, 'scripts', 'check-architecture.mjs'))
   cpSync(join(REPO, 'scripts', 'lib', 'cjk-scan.mjs'), join(root, 'scripts', 'lib', 'cjk-scan.mjs'))
   cpSync(join(REPO, 'scripts', 'lib', 'scheme-css.mjs'), join(root, 'scripts', 'lib', 'scheme-css.mjs'))
+  // ★ M1 收尾：check-architecture 新依赖 color-scan.mjs；scheme-css.mjs 新依赖 semantic.ts
+  cpSync(join(REPO, 'scripts', 'lib', 'color-scan.mjs'), join(root, 'scripts', 'lib', 'color-scan.mjs'))
   cpSync(join(REPO, 'src', 'core', 'theme', 'schemes.ts'), join(root, 'src', 'core', 'theme', 'schemes.ts'))
+  cpSync(join(REPO, 'src', 'core', 'theme', 'semantic.ts'), join(root, 'src', 'core', 'theme', 'semantic.ts'))
   cpSync(join(REPO, 'scripts', 'baselines', 'zh-cjk.json'), join(root, 'scripts', 'baselines', 'zh-cjk.json'))
-  writeFileSync(
-    join(root, 'scripts', 'baselines', 'color-debt.json'),
-    JSON.stringify(opts.colorDebt ?? {}, null, 2),
-  )
+  // ★ M1 收尾：债务基线已清零删除（color-debt.json 与 --update-color-baseline 开关一并移除），
+  //   门禁不再读基线，fixture 亦不写。
 
   // 生成区：用 fixture 内 schemes.ts 的生成结果（与 ②b 期望同源）
   const lib = await import(new URL('../scripts/lib/scheme-css.mjs', import.meta.url).href)
@@ -73,6 +76,11 @@ async function makeFixture(opts: FixtureOpts = {}): Promise<string> {
   }
   for (const [rel, content] of Object.entries(opts.libFiles ?? {})) {
     const p = join(root, 'src', 'lib', rel)
+    mkdirSync(dirname(p), { recursive: true })
+    writeFileSync(p, content)
+  }
+  for (const [rel, content] of Object.entries(opts.electronFiles ?? {})) {
+    const p = join(root, 'electron', rel)
     mkdirSync(dirname(p), { recursive: true })
     writeFileSync(p, content)
   }
@@ -166,36 +174,68 @@ describe('②b App.css 生成区一致性', () => {
   })
 })
 
-describe('②c 渲染层色值债务门禁', () => {
-  it('渲染层新增色值（基线无）→ FAIL', async () => {
+describe('②/②c 色值落点门禁（M1 收尾：core/theme 豁免 + src 零容忍 + electron 已知债务）', () => {
+  it('src 渲染层任何色值字面量 → FAIL（零容忍，无基线可吞）', async () => {
     const root = await makeFixture({
       libFiles: { 'newcolor.ts': "export const x = '#123456'\n" },
     })
     const r = runGate(root)
     expect(r.status).toBe(1)
-    expect(r.out).toContain('新增色值')
+    expect(r.out).toContain('渲染层硬编码色值')
     expect(r.out).toContain('#123456')
   })
 
-  it('色值在债务基线内 → 放行', async () => {
+  it('完整 rgba() 字面量按参数收集 → 零容忍下 FAIL', async () => {
     const root = await makeFixture({
-      libFiles: { 'oldcolor.ts': "export const x = '#123456'\n" },
-      colorDebt: { 'src/lib/oldcolor.ts': { '#123456': 1 } },
+      libFiles: {
+        'rgba.ts': 'export const a = \'rgba(0, 0, 0, 0.5)\'\n',
+      },
+    })
+    const r = runGate(root)
+    expect(r.status).toBe(1)
+    expect(r.out).toContain('rgba(0, 0, 0, 0.5)')
+  })
+
+  it('transparent / currentcolor（非色值关键字）→ 放行', async () => {
+    const root = await makeFixture({
+      libFiles: { 'nonecolor.ts': "export const z = 'transparent'\n" },
     })
     const r = runGate(root)
     expect(r.status, r.out).toBe(0)
   })
 
-  it('同一字面量计数超过基线（增量）→ FAIL；完整 rgba() 字面量区分不同参数', async () => {
+  it('core/theme/ 目录色值 → ② 豁免放行（合法落点放宽为整目录）', async () => {
     const root = await makeFixture({
-      libFiles: {
-        'rgba.ts': 'export const a = \'rgba(0, 0, 0, 0.5)\'\nexport const b = \'rgba(0, 0, 0, 0.5)\'\n',
-      },
-      colorDebt: { 'src/lib/rgba.ts': { 'rgba(0, 0, 0, 0.5)': 1 } },
+      coreFiles: { 'theme/extra-colors.ts': "export const brand = '#ff0000'\n" },
+    })
+    const r = runGate(root)
+    expect(r.status, r.out).toBe(0)
+    expect(r.out).not.toContain('色值越界')
+  })
+
+  it('core 非 theme 目录色值 → ② 拦截', async () => {
+    const root = await makeFixture({
+      coreFiles: { 'util/color.ts': "export const bad = '#ff0000'\n" },
     })
     const r = runGate(root)
     expect(r.status).toBe(1)
-    expect(r.out).toContain('rgba(0, 0, 0, 0.5)')
+    expect(r.out).toContain('色值越界')
+  })
+
+  it('electron 已知债务（main.ts 3 项）→ 放行；electron 新增色值 → FAIL', async () => {
+    const ok = await makeFixture({
+      electronFiles: { 'main.ts': "const a = '#181825'\nconst b = '#cdd6f4'\nconst c = '#888888'\n" },
+    })
+    const rOk = runGate(ok)
+    expect(rOk.status, rOk.out).toBe(0)
+    expect(rOk.out).toContain('electron 已知债务')
+
+    const bad = await makeFixture({
+      electronFiles: { 'main.ts': "const a = '#181825'\nconst d = '#00ff00'\n" },
+    })
+    const rBad = runGate(bad)
+    expect(rBad.status).toBe(1)
+    expect(rBad.out).toContain('#00ff00')
   })
 })
 

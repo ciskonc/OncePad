@@ -1,11 +1,14 @@
 // ============================================================================
 // scripts/lib/scheme-css.mjs —— App.css 配色区生成库（设计书 §3.3 / §24.4 前置 7）
 //
-// 色值单一数据源 = src/core/theme/schemes.ts。本库从它生成 App.css 的配色区：
-//   - default 方案的 :root 容器变量（暗色；.light 亮色覆盖不在 schemes.ts 数据
-//     模型内，仍由 App.css 手写，见 M1 实施记录登记）；
+// 色值单一数据源 = src/core/theme/schemes.ts（9 套方案调色板）+ semantic.ts（UI 语义色 /
+// 固定效果色 / 亮色容器基础色）。本库从它们生成 App.css 的配色区：
+//   - default 方案 :root 块 = 夜间容器变量（schemes.ts default 调色板）+ UI 语义色与
+//     固定效果色（semantic.ts 的 night 值；固定效果色日/夜同值，仅此处定义一次）；
+//   - default 亮色 .light 块 = 日间容器变量（semantic.ts 亮色基础色）+ 日/夜不同的语义色
+//     （semantic.ts 的 day 值）；
 //   - 8 套 hasCssBlock 方案的容器变量块 / 编辑区块 / 标题栏块（purewhite 无
-//     标题栏块，跟随容器变量；default 无任何独立块）。
+//     标题栏块，跟随容器变量；default 无任何独立 scheme 块）。
 //
 // 生成区以 REGION_BEGIN / REGION_END 标记包裹，写回 src/App.css。
 // gen-scheme-css.mjs 负责写入；check-architecture.mjs 负责校验「App.css 生成区
@@ -30,6 +33,12 @@ const {
   generateEditorCss,
   generateTitlebarCss,
 } = await import('../../src/core/theme/schemes.ts')
+// M1 收尾：语义色层（UI 语义色 + 固定效果色 + 亮色容器基础色）与 schemes.ts 同源加载。
+// semantic.ts 无外部依赖；schemes.ts 亦 import 本文件（wcoFallbackFor 派生日间 WCO fallback）。
+const {
+  LIGHT_CONTAINER_VARS,
+  semanticVarsFor,
+} = await import('../../src/core/theme/semantic.ts')
 
 export const REGION_BEGIN =
   '/* >>> scheme-css:generated-begin —— 本区域由 scripts/gen-scheme-css.mjs 从 core/theme/schemes.ts 生成，请勿手改（npm run check:arch 校验一致性；重新生成：node scripts/gen-scheme-css.mjs） */'
@@ -41,26 +50,39 @@ const CONTAINER_SELECTOR = (id) =>
 
 /**
  * 生成完整配色区文本（标记之间，不含标记本身）。
- * 顺序：default :root → 8 套方案（容器变量 → 编辑区 → 标题栏）。
+ * 顺序：default :root（夜间容器变量 + UI 语义色 + 固定效果色）→ default .light
+ * （日间容器变量 + 日/夜不同的语义色）→ 8 套方案（容器变量 → 编辑区 → 标题栏）。
  * 各块选择器互不重叠，顺序不影响层叠结果。
  */
 export function generateSchemeCssRegion() {
   const lines = []
+  // ---- default：:root 夜间容器变量 + UI 语义色 + 固定效果色 ----
+  lines.push(`/* --- default：:root 夜间容器变量 + UI 语义色 + 固定效果色（亮色覆盖见下方 .light 块） --- */`)
+  lines.push(`:root {`)
+  for (const [cssVar, value] of Object.entries(generateSchemeVars('default'))) {
+    lines.push(`  ${cssVar}: ${value};`)
+  }
+  for (const [cssVar, value] of Object.entries(semanticVarsFor('night'))) {
+    lines.push(`  ${cssVar}: ${value};`)
+  }
+  lines.push(`}`)
+  lines.push('')
+  // ---- default 亮色主题：.light 日间容器变量 + 日/夜不同的语义色 ----
+  // 固定效果色日/夜同值，已在 :root 定义，.light 继承之，无需重复输出。
+  lines.push(`/* --- default 亮色主题：.light 日间容器变量 + UI 语义色（固定效果色日/夜同值，:root 已定义） --- */`)
+  lines.push(`.light {`)
+  for (const [cssVar, value] of Object.entries(LIGHT_CONTAINER_VARS)) {
+    lines.push(`  ${cssVar}: ${value};`)
+  }
+  for (const [cssVar, value] of Object.entries(semanticVarsFor('day'))) {
+    lines.push(`  ${cssVar}: ${value};`)
+  }
+  lines.push(`}`)
+  lines.push('')
+  // ---- 8 套方案块（容器变量 → 编辑区 → 标题栏）----
   for (const id of COLOR_SCHEME_IDS) {
     const p = COLOR_SCHEMES[id]
-    if (id === 'default') {
-      // default：仅 :root 容器变量（暗色）。手写 :root 的 accent/success 等不在
-      // schemes.ts 数据模型内，保持手写；.light 亮色覆盖保持手写（数据源扩展登记）。
-      lines.push(`/* --- default：:root 容器变量（暗色；亮色覆盖见手写 .light 块） --- */`)
-      lines.push(`:root {`)
-      for (const [cssVar, value] of Object.entries(generateSchemeVars(id))) {
-        lines.push(`  ${cssVar}: ${value};`)
-      }
-      lines.push(`}`)
-      lines.push('')
-      continue
-    }
-    if (!p.hasCssBlock) continue
+    if (id === 'default' || !p.hasCssBlock) continue
     lines.push(`/* --- ${id} --- */`)
     // 容器变量块
     lines.push(`${CONTAINER_SELECTOR(id)} {`)

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Workspace, Tag } from '../types'
 import { normalizeFontName } from '../lib/format'
+import { TAG_COLOR_PRESETS } from '../core/theme/note-colors'
 
 // ===== 设置面板相关的本地类型 =====
 // 这两个类型原本定义在 App.tsx 中，拆分 SettingsPanel 组件时迁移至此处并导出，
@@ -1287,11 +1288,8 @@ interface TagManagerProps {
   onDeleteTag: (id: string, name: string) => void
 }
 
-// 预设颜色选项（与 NOTE_COLORS 保持一致风格）
-const TAG_COLOR_PRESETS = [
-  '#888888', '#ef4444', '#f97316', '#eab308',
-  '#22c55e', '#3b82f6', '#a855f7', '#ec4899',
-]
+// 预设颜色选项 TAG_COLOR_PRESETS 已迁至 core/theme/note-colors.ts（§3.3 色值单一
+// 数据源：颜色字面量只允许在 core/theme/），顶部 import 引入，值逐项一致。
 
 function WorkspaceManager(props: WorkspaceManagerProps) {
   const { t } = useTranslation()

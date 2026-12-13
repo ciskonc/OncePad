@@ -116,3 +116,54 @@ describe('modulepreload 计入首屏关键 chunk（§24.5 观察项 4）', () =>
     expect(r.out).not.toContain('lazy.js')
   })
 })
+
+// ★ M1 收尾修复（审查发现 fail-open）：引号/前缀兼容 + 空解析 fail-closed 的双向验证
+describe('M1 收尾：引号/前缀兼容与 fail-closed', () => {
+  it('单引号 script src → 计入（放行且资源被列出）', () => {
+    const root = makeDist(
+      `<!DOCTYPE html><html><head>
+<script type="module" crossorigin src='./assets/entry.js'></script>
+</head><body><div id="root"></div></body></html>`,
+      { 'entry.js': 'console.log(1)\n' },
+    )
+    const r = runGate(root)
+    expect(r.status, r.out).toBe(0)
+    expect(r.out).toContain('assets/entry.js')
+  })
+
+  it('绝对路径 /assets/x.js script src → 计入（放行且资源被列出）', () => {
+    const root = makeDist(
+      `<!DOCTYPE html><html><head>
+<script type="module" crossorigin src="/assets/entry.js"></script>
+</head><body><div id="root"></div></body></html>`,
+      { 'entry.js': 'console.log(1)\n' },
+    )
+    const r = runGate(root)
+    expect(r.status, r.out).toBe(0)
+    expect(r.out).toContain('assets/entry.js')
+  })
+
+  it('单引号 modulepreload + BIG 依赖 → 计入并超阈值 FAIL（旧版漏计会假 PASS）', () => {
+    const root = makeDist(
+      `<!DOCTYPE html><html><head>
+<script type="module" crossorigin src="./assets/entry.js"></script>
+<link rel='modulepreload' crossorigin href='./assets/preload-dep.js'>
+</head><body></body></html>`,
+      { 'entry.js': 'console.log(1)\n', 'preload-dep.js': BIG },
+    )
+    const r = runGate(root)
+    expect(r.status, r.out).toBe(1)
+    expect(r.out).toContain('preload-dep.js')
+    expect(r.out).toContain('体积门禁失败')
+  })
+
+  it('index.html 无任何资源引用 → fail-closed FAIL（空解析不得放行）', () => {
+    const root = makeDist(
+      `<!DOCTYPE html><html><head></head><body><div id="root"></div></body></html>`,
+      {},
+    )
+    const r = runGate(root)
+    expect(r.status).toBe(1)
+    expect(r.out).toContain('未解析到任何入口资源')
+  })
+})

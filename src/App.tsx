@@ -18,7 +18,8 @@ import { SettingsPanel, type SettingsTab, type ShortcutTarget } from './componen
 // v1.4.2 → M1 前置 7（§3.3 色值单一数据源）：配色方案 → WCO 原生窗口按钮配色的
 // 唯一数据源 = core/theme/schemes.ts（原 SCHEME_WCO_COLORS 手写表已收敛为
 // wcoColorsFor()，8 套方案值逐项一致；default 返回 null → 走日/夜主题 fallback）
-import { COLOR_SCHEMES, wcoColorsFor, type ColorSchemeId } from './core/theme/schemes'
+import { COLOR_SCHEMES, wcoColorsFor, wcoFallbackFor, type ColorSchemeId } from './core/theme/schemes'
+import { DEFAULT_TAG_COLOR } from './core/theme/note-colors'
 import { NotesPanel, type NoteFilter } from './components/NotesPanel'
 import { EditorArea, type OutlineItem } from './components/EditorArea'
 import { createDraftDocumentId } from './components/CodeMirrorEditor'
@@ -935,7 +936,7 @@ function App() {
     let tag = tags.find(tg => tg.name.toLowerCase() === trimmed.toLowerCase())
     if (!tag) {
       // 创建新标签（全局生效）
-      const updatedTags = await window.electronAPI.createTag(trimmed, '#89b4fa')
+      const updatedTags = await window.electronAPI.createTag(trimmed, DEFAULT_TAG_COLOR)
       setTags(updatedTags)
       tag = updatedTags.find(tg => tg.name.toLowerCase() === trimmed.toLowerCase())
     }
@@ -1440,13 +1441,12 @@ function App() {
     const schemeWco = COLOR_SCHEMES[effectiveScheme as ColorSchemeId]
       ? wcoColorsFor(effectiveScheme as ColorSchemeId)
       : null
+    // M1 收尾：default 方案（schemeWco=null）的日/夜 fallback 取自 schemes.ts wcoFallbackFor()，
+    // 消除渲染层颜色字面量（§3.3）；取值与迁移前内联字面量逐一一致。
+    const wcoFallback = wcoFallbackFor(effectiveMode === 'light' ? 'day' : 'night')
     const colors = schemeWco
       ? { color: schemeWco.color, symbolColor: schemeWco.symbolColor, height: 44 }
-      : {
-          color: effectiveMode === 'light' ? '#e6e9ef' : '#181825',
-          symbolColor: effectiveMode === 'light' ? '#4c4f69' : '#cdd6f4',
-          height: 44,
-        }
+      : { color: wcoFallback.color, symbolColor: wcoFallback.symbolColor, height: 44 }
     window.electronAPI.setTitleBarOverlay(colors).catch(() => {})
   }, [wcoVisible, effectiveMode, effectiveScheme])
 

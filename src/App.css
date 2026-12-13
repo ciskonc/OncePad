@@ -10,26 +10,18 @@ html, body, #root {
   overflow: hidden;
 }
 
-/* Dark theme (default)：容器变量（--bg-* / --border / --text-* / --scrollbar*）已迁入下方
-   scheme-css 生成区（数据源 = core/theme/schemes.ts 的 default 调色板）；
-   此处仅保留非方案变量（accent / success / danger / warning / pin-color / 字体）。
-   亮色覆盖见下方 .light 块（schemes.ts 数据模型扩展前保持手写，见 M1 实施记录）。 */
+/* Dark theme (default)：容器变量 / UI 语义色 / 固定效果色 / 亮色覆盖（.light）已全部迁入
+   下方 scheme-css 生成区（数据源 = core/theme/schemes.ts 方案调色板 + core/theme/semantic.ts
+   语义色层）；此处仅保留字体变量（非颜色，不属色值门禁范围）。 */
 :root {
-  --accent: #89b4fa;
-  --accent-hover: #74c7ec;
-  --success: #a6e3a1;
-  --danger: #f38ba8;
-  --warning: #f9e2af;
   /* 字体变量：英文优先，中文回退，浏览器自动按字形选择 */
   --font-en: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
   --font-cn: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
   --editor-font-size: 14px;
-  /* 收藏图标颜色：柔和金色，降低饱和度/亮度，深色主题下不刺眼 */
-  --pin-color: #c9a96e;
 }
 
 /* >>> scheme-css:generated-begin —— 本区域由 scripts/gen-scheme-css.mjs 从 core/theme/schemes.ts 生成，请勿手改（npm run check:arch 校验一致性；重新生成：node scripts/gen-scheme-css.mjs） */
-/* --- default：:root 容器变量（暗色；亮色覆盖见手写 .light 块） --- */
+/* --- default：:root 夜间容器变量 + UI 语义色 + 固定效果色（亮色覆盖见下方 .light 块） --- */
 :root {
   --bg-primary: #1e1e2e;
   --bg-secondary: #181825;
@@ -41,6 +33,74 @@ html, body, #root {
   --text-muted: #585b70;
   --scrollbar: #313244;
   --scrollbar-hover: #45475a;
+  --accent: #89b4fa;
+  --accent-hover: #74c7ec;
+  --success: #a6e3a1;
+  --danger: #f38ba8;
+  --warning: #f9e2af;
+  --pin-color: #c9a96e;
+  --text-tertiary: #888;
+  --danger-tint-1: rgba(243, 139, 168, 0.08);
+  --danger-tint-2: rgba(243, 139, 168, 0.1);
+  --danger-tint-3: rgba(243, 139, 168, 0.15);
+  --danger-tint-4: rgba(243, 139, 168, 0.18);
+  --danger-tint-5: rgba(243, 139, 168, 0.2);
+  --danger-line-1: rgba(243, 139, 168, 0.25);
+  --danger-line-2: rgba(243, 139, 168, 0.3);
+  --success-tint-1: rgba(166, 227, 161, 0.15);
+  --expiring-tint: rgba(250, 179, 135, 0.15);
+  --expiring-text: #fab387;
+  --experimental-tint: rgba(255, 193, 7, 0.2);
+  --experimental-text: #ffb300;
+  --experimental-line: rgba(255, 193, 7, 0.4);
+  --cm-search-match: rgba(255, 214, 0, 0.30);
+  --cm-search-current: rgba(255, 160, 0, 0.55);
+  --search-preview: rgba(255, 235, 59, 0.4);
+  --search-preview-current: rgba(255, 152, 0, 0.6);
+  --search-preview-current-ring: rgba(255, 152, 0, 0.8);
+  --accent-tint-1: rgba(137, 180, 250, 0.12);
+  --accent-tint-2: rgba(137, 180, 250, 0.15);
+  --accent-tint-3: rgba(137, 180, 250, 0.18);
+  --accent-tint-4: rgba(137, 180, 250, 0.2);
+  --cm-selection: rgba(80, 120, 200, 0.35);
+  --surface-1: rgba(255, 255, 255, 0.02);
+  --surface-2: rgba(255, 255, 255, 0.03);
+  --surface-3: rgba(255, 255, 255, 0.04);
+  --surface-4: rgba(255, 255, 255, 0.05);
+  --surface-5: rgba(255, 255, 255, 0.06);
+  --surface-6: rgba(255, 255, 255, 0.08);
+  --surface-7: rgba(255, 255, 255, 0.15);
+  --surface-8: rgba(255, 255, 255, 0.3);
+  --shadow-1: rgba(0, 0, 0, 0.15);
+  --shadow-2: rgba(0, 0, 0, 0.2);
+  --shadow-3: rgba(0, 0, 0, 0.3);
+  --shadow-4: rgba(0, 0, 0, 0.4);
+  --shadow-5: rgba(0, 0, 0, 0.45);
+  --switch-knob: #ffffff;
+  --text-on-emphasis: white;
+  --debug-panel-bg: #1e1e2e;
+  --debug-panel-text: #cdd6f4;
+  --external-change-title: #f9e2af;
+}
+
+/* --- default 亮色主题：.light 日间容器变量 + UI 语义色（固定效果色日/夜同值，:root 已定义） --- */
+.light {
+  --bg-primary: #eff1f5;
+  --bg-secondary: #e6e9ef;
+  --bg-hover: #ccd0da;
+  --bg-active: #bcc0cc;
+  --border: #ccd0da;
+  --text-primary: #4c4f69;
+  --text-secondary: #5c5f77;
+  --text-muted: #9ca0b0;
+  --scrollbar: #ccd0da;
+  --scrollbar-hover: #bcc0cc;
+  --accent: #6478b4;
+  --accent-hover: #7b8ec4;
+  --success: #40a02b;
+  --danger: #d20f39;
+  --warning: #df8e1d;
+  --pin-color: #daa520;
 }
 
 /* --- purewhite --- */
@@ -225,26 +285,8 @@ html.scheme-vsdark .titlebar-text { color: #a8a8a8; }
 html.scheme-vsdark .titlebar .btn { color: #c5c5c5; }
 /* <<< scheme-css:generated-end <<< */
 
-/* Light theme */
-.light {
-  --bg-primary: #eff1f5;
-  --bg-secondary: #e6e9ef;
-  --bg-hover: #ccd0da;
-  --bg-active: #bcc0cc;
-  --border: #ccd0da;
-  --text-primary: #4c4f69;
-  --text-secondary: #5c5f77;
-  --text-muted: #9ca0b0;
-  --accent: #6478b4;
-  --accent-hover: #7b8ec4;
-  --success: #40a02b;
-  --danger: #d20f39;
-  --warning: #df8e1d;
-  --scrollbar: #ccd0da;
-  --scrollbar-hover: #bcc0cc;
-  /* 收藏图标颜色：浅色主题下用 goldenrod 金，保证可见性且不暗淡（2026-06-26 微调亮度） */
-  --pin-color: #daa520;
-}
+/* 亮色主题（.light）容器变量与语义色已迁入上方 scheme-css 生成区
+   （数据源 = core/theme/semantic.ts 的 LIGHT_CONTAINER_VARS + SEMANTIC_VARS day 值）。 */
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, var(--font-cn), 'Helvetica Neue', Arial, sans-serif;
@@ -397,7 +439,7 @@ body {
 
 /* 关闭窗口按钮：hover 时变红（通用 UI 惯例） */
 .btn-close-window:hover {
-  background: rgba(243, 139, 168, 0.15);
+  background: var(--danger-tint-3);
   color: var(--danger);
 }
 
@@ -560,11 +602,11 @@ body {
 }
 .settings-tabs-scroll-fade-left {
   left: 0;
-  background: linear-gradient(to right, var(--bg-secondary, #1e1e1e), transparent);
+  background: linear-gradient(to right, var(--bg-secondary), transparent);
 }
 .settings-tabs-scroll-fade-right {
   right: 0;
-  background: linear-gradient(to left, var(--bg-secondary, #1e1e1e), transparent);
+  background: linear-gradient(to left, var(--bg-secondary), transparent);
 }
 
 .settings-tab {
@@ -599,7 +641,7 @@ body {
   gap: 4px;
   margin-bottom: 20px;
   padding: 3px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-3);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -620,13 +662,13 @@ body {
 
 .management-subtab:hover {
   color: var(--text-secondary);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-3);
 }
 
 .management-subtab.active {
   color: var(--accent);
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  background: var(--surface-6);
+  box-shadow: 0 1px 3px var(--shadow-2);
 }
 
 /* 导航栏按钮显示/隐藏配置网格 */
@@ -636,7 +678,7 @@ body {
   gap: 8px 16px;
   margin-top: 12px;
   padding: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -648,12 +690,12 @@ body {
   gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
   transition: background 0.15s ease;
 }
 
 .navbar-button-toggle:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-5);
 }
 
 .navbar-button-toggle > span {
@@ -723,7 +765,7 @@ body {
 
 .history-delete-btn:hover {
   color: var(--danger);
-  background: rgba(243, 139, 168, 0.1);
+  background: var(--danger-tint-2);
 }
 
 .empty-message {
@@ -753,9 +795,9 @@ body {
   padding: 1px 6px;
   margin-left: 6px;
   border-radius: 3px;
-  background: rgba(255, 193, 7, 0.2);
-  color: #ffb300;
-  border: 1px solid rgba(255, 193, 7, 0.4);
+  background: var(--experimental-tint);
+  color: var(--experimental-text);
+  border: 1px solid var(--experimental-line);
   vertical-align: middle;
 }
 
@@ -763,7 +805,7 @@ body {
   display: block;
   margin-top: 4px;
   font-size: 11px;
-  color: var(--text-tertiary, #888);
+  color: var(--text-tertiary);
   font-style: italic;
 }
 
@@ -823,7 +865,7 @@ body {
 
 .switch input:checked + .switch-slider::before {
   transform: translateX(20px);
-  background: #ffffff;
+  background: var(--switch-knob);
 }
 
 .switch input:focus-visible + .switch-slider {
@@ -1057,17 +1099,17 @@ body {
 /* 活动行不额外加背景（对齐 v1 textarea 观感） */
 .cm-editor-host .cm-activeLine { background: transparent; }
 /* 选区与光标 */
-.cm-editor-host .cm-selectionBackground { background: rgba(80, 120, 200, 0.35) !important; }
+.cm-editor-host .cm-selectionBackground { background: var(--cm-selection) !important; }
 .cm-editor-host .cm-cursor { border-left-color: var(--text-primary); }
 /* 占位符 */
 .cm-editor-host .cm-placeholder { color: var(--text-muted); }
 /* 搜索高亮（CM6 Decoration，替代 v1 手写 overlay + mark.js） */
 .cm-search-match {
-  background: rgba(255, 214, 0, 0.30);
+  background: var(--cm-search-match);
   border-radius: 2px;
 }
 .cm-search-current {
-  background: rgba(255, 160, 0, 0.55);
+  background: var(--cm-search-current);
   border-radius: 2px;
 }
 /* ★ P1-5：序号补全幽灵预览（半透明下一序号提示，Decoration.widget 渲染；
@@ -1080,7 +1122,7 @@ body {
 }
 /* ★ P1-9：focusLine 高亮行（highlightMs 时长后由内核自动清除） */
 .cm-editor-host .cm-focused-line {
-  background: rgba(137, 180, 250, 0.18);
+  background: var(--accent-tint-3);
 }
 
 /* ===== M1: live preview 装饰层样式（设计书 §4.3；§3.3 色值单一数据源） ===== */
@@ -1211,12 +1253,12 @@ body {
 /* ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js；
    Range 由 App.tsx 按搜索词在预览 DOM text node 中定位后注册） */
 ::highlight(oncepad-search-preview) {
-  background: rgba(255, 235, 59, 0.4);
+  background: var(--search-preview);
 }
 
 /* 当前匹配（v1.3.2 P3 语义：当前项用橙色区分，否则预览态所有命中统一黄，看不出跳到哪） */
 ::highlight(oncepad-search-preview-current) {
-  background: rgba(255, 152, 0, 0.6);
+  background: var(--search-preview-current);
 }
 
 /* 行号显示模式：使用 Grid 布局，行号栏在左、编辑器在右、状态栏跨底部 */
@@ -1289,21 +1331,21 @@ body {
   position: absolute;
   left: 0;
   right: 0;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: var(--surface-6);
+  border: 1px solid var(--surface-7);
   border-radius: 2px;
   pointer-events: none;
 }
 .editor-minimap:hover .editor-minimap-viewport {
-  background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(255, 255, 255, 0.3);
+  background: var(--surface-7);
+  border-color: var(--surface-8);
 }
 
 /* 行号栏：与 textarea 同步滚动，字体/行高/padding-top 必须与 .editor 严格一致 */
 .editor-gutter {
   overflow: hidden;
-  background: var(--bg-secondary, #1e1e1e);
-  border-right: 1px solid var(--border, #333);
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
   /* padding-top 必须与 .editor 的 padding 一致（使用同一 CSS 变量），确保首行行号与首行文本对齐 */
   padding: var(--editor-padding-y, 24px) 8px var(--editor-padding-y, 24px) 12px;
   font-family: var(--editor-font, 'SF Mono', monospace);
@@ -1311,7 +1353,7 @@ body {
   /* line-height 必须与 .editor 一致（使用同一 CSS 变量） */
   line-height: var(--editor-line-height, 1.7);
   letter-spacing: 0.3px;
-  color: var(--text-secondary, #888);
+  color: var(--text-secondary);
   text-align: right;
   user-select: none;
   white-space: pre;
@@ -1355,7 +1397,7 @@ body {
   border-radius: 6px;
   font-size: 13px;
   font-weight: 500;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 12px var(--shadow-3);
   z-index: 300;
   animation: toast-fade-in 0.2s ease;
   pointer-events: none;
@@ -1391,7 +1433,7 @@ body {
 .seq-accept-modes {
   margin-top: 12px;
   padding: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -1417,7 +1459,7 @@ body {
 }
 
 .seq-accept-option:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-3);
 }
 
 .seq-accept-option-text {
@@ -1469,7 +1511,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 12px var(--shadow-3);
 }
 
 .color-swatch {
@@ -1559,7 +1601,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 12px var(--shadow-2);
   max-height: 160px;
   overflow-y: auto;
   z-index: 15;
@@ -1669,7 +1711,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 12px var(--shadow-3);
 }
 
 .workspace-icon-input {
@@ -1724,7 +1766,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 12px var(--shadow-3);
 }
 
 .context-menu-item {
@@ -1750,7 +1792,7 @@ body {
 }
 
 .context-menu-danger:hover {
-  background: rgba(243, 139, 168, 0.15);
+  background: var(--danger-tint-3);
 }
 
 /* v1.1.0：文件菜单分隔线 */
@@ -1778,7 +1820,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 8px 24px var(--shadow-3);
 }
 
 .file-menu .context-menu-item:disabled {
@@ -1802,7 +1844,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 16px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 16px 48px var(--shadow-4);
   text-align: center;
   -webkit-app-region: no-drag;
 }
@@ -1864,7 +1906,7 @@ body {
   width: 100%;
   padding: 8px 16px;
   background: var(--accent);
-  color: white;
+  color: var(--text-on-emphasis);
   border: none;
   border-radius: 8px;
   font-size: 13px;
@@ -1888,7 +1930,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 16px 48px var(--shadow-4);
   -webkit-app-region: no-drag;
 }
 
@@ -1916,7 +1958,7 @@ body {
 
 .unsaved-btn-save {
   background: var(--accent);
-  color: white;
+  color: var(--text-on-emphasis);
 }
 
 .unsaved-btn-save:hover {
@@ -1930,7 +1972,7 @@ body {
 }
 
 .unsaved-btn-discard:hover {
-  background: rgba(243, 139, 168, 0.1);
+  background: var(--danger-tint-2);
   color: var(--danger);
 }
 
@@ -2149,7 +2191,7 @@ body {
 
 /* 置顶笔记样式：左侧添加强调边 */
 .note-item.pinned {
-  border-left: 2px solid var(--warning, #f9e2af);
+  border-left: 2px solid var(--warning);
 }
 
 /* 置顶图标 */
@@ -2212,8 +2254,8 @@ body {
 
 .note-expiring {
   padding: 1px 6px;
-  background: rgba(250, 179, 135, 0.15);
-  color: #fab387;
+  background: var(--expiring-tint);
+  color: var(--expiring-text);
   border-radius: 8px;
   font-size: 10px;
   font-weight: 500;
@@ -2236,7 +2278,7 @@ body {
 
 .note-delete-btn:hover {
   color: var(--danger);
-  background: rgba(243, 139, 168, 0.1);
+  background: var(--danger-tint-2);
 }
 
 /* ===== 回收站相关样式（回收站机制新增） ===== */
@@ -2249,8 +2291,8 @@ body {
 }
 
 .btn-empty-trash {
-  background: rgba(243, 139, 168, 0.1);
-  border: 1px solid rgba(243, 139, 168, 0.3);
+  background: var(--danger-tint-2);
+  border: 1px solid var(--danger-line-2);
   color: var(--danger);
   padding: 6px 18px;
   min-width: 96px;
@@ -2263,7 +2305,7 @@ body {
 }
 
 .btn-empty-trash:hover {
-  background: rgba(243, 139, 168, 0.2);
+  background: var(--danger-tint-5);
   border-color: var(--danger);
 }
 
@@ -2303,7 +2345,7 @@ body {
 }
 
 .btn-restore:hover {
-  background: rgba(166, 227, 161, 0.15);
+  background: var(--success-tint-1);
   border-color: var(--success);
 }
 
@@ -2312,7 +2354,7 @@ body {
 }
 
 .btn-permanent-delete:hover {
-  background: rgba(243, 139, 168, 0.15);
+  background: var(--danger-tint-3);
   border-color: var(--danger);
 }
 
@@ -2325,8 +2367,8 @@ body {
 }
 
 .btn-clear-drafts {
-  background: rgba(243, 139, 168, 0.08);
-  border: 1px solid rgba(243, 139, 168, 0.25);
+  background: var(--danger-tint-1);
+  border: 1px solid var(--danger-line-1);
   color: var(--danger);
   padding: 6px 20px;
   min-width: 96px;
@@ -2339,7 +2381,7 @@ body {
 }
 
 .btn-clear-drafts:hover {
-  background: rgba(243, 139, 168, 0.18);
+  background: var(--danger-tint-4);
   border-color: var(--danger);
 }
 
@@ -2387,7 +2429,7 @@ body {
   color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.15s ease;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 8px var(--shadow-3);
   -webkit-app-region: no-drag;
 }
 
@@ -2409,7 +2451,7 @@ body {
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition: all 0.15s ease;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 8px var(--shadow-3);
 }
 
 .outline-toggle-btn:hover {
@@ -2430,7 +2472,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 16px var(--shadow-3);
   overflow: hidden;
 }
 
@@ -2690,7 +2732,7 @@ body {
 /* ===== 模式切换高亮标识 ===== */
 /* MD 预览区：切换模式时高亮目标元素（通过 data-source-line 精确定位） */
 .md-highlight-target {
-  background: rgba(137, 180, 250, 0.2) !important;
+  background: var(--accent-tint-4) !important;
   border-left: 3px solid var(--accent) !important;
   border-radius: 4px;
   padding-left: 8px;
@@ -2700,7 +2742,7 @@ body {
 
 /* MD 预览区：高亮匹配到的文本块 */
 .md-preview .md-highlight-line {
-  background: rgba(137, 180, 250, 0.15);
+  background: var(--accent-tint-2);
   border-left: 3px solid var(--accent);
   border-radius: 4px;
   padding-left: 8px;
@@ -2766,16 +2808,16 @@ body {
 
 /* 搜索匹配高亮（半透明黄色背景 + 文字继承父级颜色保持可见） */
 .search-match {
-  background: rgba(255, 235, 59, 0.4);
+  background: var(--search-preview);
   border-radius: 2px;
   color: inherit;
 }
 
 /* 当前匹配高亮（半透明橙色 + 边框 + 文字继承父级颜色保持可见） */
 .search-match-current {
-  background: rgba(255, 152, 0, 0.6);
+  background: var(--search-preview-current);
   border-radius: 2px;
-  box-shadow: 0 0 0 1px rgba(255, 152, 0, 0.8);
+  box-shadow: 0 0 0 1px var(--search-preview-current-ring);
   color: inherit;
 }
 
@@ -2789,7 +2831,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 4px 12px var(--shadow-1);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2944,7 +2986,7 @@ body {
 
 /* 正则错误提示 */
 .search-error {
-  color: var(--danger, #e06c75);
+  color: var(--danger);
   font-size: 11px;
   padding: 2px 4px;
   word-break: break-all;
@@ -2956,7 +2998,7 @@ body {
   left: 0;
   right: 0;
   height: 2em;
-  background: rgba(137, 180, 250, 0.12);
+  background: var(--accent-tint-1);
   border-left: 3px solid var(--accent);
   pointer-events: none;
   z-index: 5;
@@ -2969,7 +3011,7 @@ body {
   left: 0;
   right: 0;
   height: 1.7em;
-  background: rgba(137, 180, 250, 0.18);
+  background: var(--accent-tint-3);
   border-left: 3px solid var(--accent);
   pointer-events: none;
   z-index: 5;
@@ -2984,7 +3026,7 @@ body {
 
 /* ===== 调试日志面板 ===== */
 .debug-log-panel {
-  background: #1e1e2e;
+  background: var(--debug-panel-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px;
@@ -2996,9 +3038,9 @@ body {
 }
 
 .debug-log-entry {
-  color: #cdd6f4;
+  color: var(--debug-panel-text);
   padding: 2px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--surface-4);
   word-break: break-all;
 }
 
@@ -3180,7 +3222,7 @@ body {
 }
 
 .wtm-btn-delete:hover {
-  background: rgba(243, 139, 168, 0.15);
+  background: var(--danger-tint-3);
   color: var(--danger);
 }
 
@@ -3270,7 +3312,7 @@ body {
 .external-change-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--shadow-5);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3284,7 +3326,7 @@ body {
   padding: 20px 24px 18px;
   width: 420px;
   max-width: 92vw;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 12px 40px var(--shadow-4);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -3294,7 +3336,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #f9e2af;
+  color: var(--external-change-title);
 }
 
 .external-change-header h2 {
@@ -3368,7 +3410,7 @@ body {
 .recent-files-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--shadow-4);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -3380,7 +3422,7 @@ body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 16px 48px var(--shadow-5);
   width: 560px;
   max-width: 92vw;
   max-height: 60vh;

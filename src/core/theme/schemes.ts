@@ -9,7 +9,17 @@
 // M0a 范围：只落数据源与生成函数 + 单测验证与 App.css 一致；
 // **不立刻改 App.css 的使用方式**（CSS 接入放 M1）。
 // 单测（schemes.test.ts）验证 generateSchemeVars 与 App.css 的 html.scheme-* 块一致。
+//
+// M1 收尾：新增 wcoFallbackFor() —— default 方案（wco=null）时 WCO 原生窗口按钮的
+// 日/夜 fallback 配色。取值派生自本文件 default 调色板（night）与 semantic.ts 亮色
+// 基础色（day），不引入新字面量；App.tsx 与（后续接线的）electron/main.ts 均改用本
+// 函数，消除渲染层/主进程的颜色字面量。wcoColorsFor('default') 仍返回 null（跟随日/夜）。
 // ============================================================================
+
+// 注：带 .ts 扩展名 —— scripts/lib/scheme-css.mjs 经 Node 原生类型剥离加载本文件时，
+// ESM 解析要求完整扩展名；tsconfig 已启用 allowImportingTsExtensions + noEmit，
+// tsc / Vite / vitest 同样接受此写法。
+import { LIGHT_CONTAINER_VARS } from './semantic.ts'
 
 /** 9 套配色方案 ID（与 SettingsPanel.tsx COLOR_SCHEMES 一致；default 走 :root 日/夜主题） */
 export const COLOR_SCHEME_IDS = [
@@ -216,4 +226,23 @@ export function mermaidThemeFor(id: ColorSchemeId): 'dark' | 'default' {
   // 亮色方案 → mermaid 'default'，其余（深色，含 default 暗色主题）→ mermaid 'dark'
   const lightSchemes: ReadonlySet<ColorSchemeId> = new Set(['purewhite', 'solarizedLight'])
   return lightSchemes.has(id) ? 'default' : 'dark'
+}
+
+/**
+ * default 方案（wcoColorsFor 返回 null）时，WCO 原生窗口按钮的日/夜 fallback 配色。
+ * §3.3 四向生成的 WCO 向之「主题 fallback」分支：
+ *   - night：取 default 调色板的 bgSecondary（底）/ textPrimary（符号）；
+ *   - day  ：取 semantic.ts 亮色基础色的 --bg-secondary / --text-primary。
+ * 取值与迁移前 App.tsx / electron/main.ts 的内联字面量逐一一致（零变化）。
+ * 后续接线点：electron/main.ts 的 titleBarOverlay 与 create-tag 默认色改读本函数/领域色。
+ */
+export function wcoFallbackFor(mode: 'day' | 'night'): { color: string; symbolColor: string } {
+  if (mode === 'night') {
+    const p = COLOR_SCHEMES.default
+    return { color: p.bgSecondary, symbolColor: p.textPrimary }
+  }
+  return {
+    color: LIGHT_CONTAINER_VARS['--bg-secondary'],
+    symbolColor: LIGHT_CONTAINER_VARS['--text-primary'],
+  }
 }

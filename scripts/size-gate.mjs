@@ -33,20 +33,26 @@ if (!existsSync(join(DIST, 'index.html'))) {
 const html = readFileSync(join(DIST, 'index.html'), 'utf-8')
 
 // ---- 入口资源（index.html 引用的 JS / CSS / modulepreload） ----
+// ★ M1 收尾修复（审查发现 fail-open）：原解析只认双引号 + `./` 前缀，绝对路径
+//   `/assets/x.js` 与单引号写法会漏计。现兼容单/双引号（反向引用 \1 保证开闭一致）
+//   与 `./`、`/`、无前缀三种路径写法；捕获组为相对 dist 的资源路径（已去前缀）。
 const entry = new Set()
-for (const m of html.matchAll(/<script[^>]*\bsrc="\.\/([^"]+\.js)"[^>]*>/g)) entry.add(m[1])
-for (const m of html.matchAll(/<link[^>]*\bhref="\.\/([^"]+\.css)"[^>]*>/g)) entry.add(m[1])
+for (const m of html.matchAll(/<script[^>]*\bsrc=(["'])(?:\.\/|\/)?([^"']+\.js)\1[^>]*>/g)) entry.add(m[2])
+for (const m of html.matchAll(/<link[^>]*\bhref=(["'])(?:\.\/|\/)?([^"']+\.css)\1[^>]*>/g)) entry.add(m[2])
 // ★ §24.5 观察项 4：modulepreload 引用资源计入首屏关键 chunk。rel/href 属性顺序不定，
 //   故逐 <link> 标签解析，标签内判定 rel 与 href（vite 实际输出形如
 //   <link rel="modulepreload" crossorigin href="./assets/dep-xxx.js">）。
 for (const m of html.matchAll(/<link\b[^>]*>/g)) {
   const tag = m[0]
-  if (!/\brel="modulepreload"/.test(tag)) continue
-  const href = /\bhref="\.\/([^"]+)"/.exec(tag)
-  if (href) entry.add(href[1])
+  if (!/\brel=(["'])modulepreload\1/.test(tag)) continue
+  const href = /\bhref=(["'])(?:\.\/|\/)?([^"']+)\1/.exec(tag)
+  if (href) entry.add(href[2])
 }
+// ★ M1 收尾修复（审查发现 fail-open）：解析结果为空（正则零命中）时必须失败，不得放行。
+//   构建产物的 index.html 必然引用入口 JS/CSS；零命中意味着构建异常或引用格式超出预期
+//   （应人工介入），而非「无资源可计 → gzip=0 → 假通过」。
 if (entry.size === 0) {
-  console.error('✗ index.html 中未解析到任何入口资源')
+  console.error('✗ index.html 中未解析到任何入口资源（首屏关键 chunk 为空不可信）—— 请检查构建产物与资源引用格式（单/双引号、./ 或 / 前缀）')
   process.exit(1)
 }
 
