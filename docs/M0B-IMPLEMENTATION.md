@@ -165,14 +165,14 @@ M0b 落地 v2 重构的**编辑内核切换与保真保存**：textarea → Code
 | 3 | latin1 字节被误判为 gbk（GBK 解码"成功"但语义错误） | P1-3 | latin1 语义统一为真 iso-8859-1 手工编解码 + iconv 往返校验钩子（解码→再编码字节比对否决）+ 启发式分流 | 已修 | `encoding.ts:8,110,143,206,266`；`file-codec.ts:94`；单测 `encoding.test.ts:228` |
 | 4 | 设置切换需重开文件才生效 | P1-6 / P1-12 | Compartment reconfigure：序号选项 / 缩进 / 占位符 / UI 扩展四个 compartment，设置即时生效 | 已修 | `kernel.ts:157-166,254-288`；`CodeMirrorEditor.tsx:283-300` |
 | 5 | unknown 编码 / 文件过大 / 路径无效静默失败 | P1-4 | 打开/保存失败 toast 提示用户（不再静默） | 已修 | `App.tsx:1701,1922`；i18n `file.openFailed` 等 |
-| 6 | 序号补全被降级为「Enter 直接续行」，丢 inline 预览 | P1-5 | 新增 `sequence-cm6.ts`：幽灵预览（半透明 inline suggestion）+ Enter/Tab 接受 + 空项退出 + 继续输入接受；幽灵计算纯函数化可单测 | 已修 | `sequence-cm6.ts`；`kernel.test.ts:311`；设置项 `settings.enableSequenceSuggestion` |
+| 6 | 序号补全被降级为「Enter 直接续行」，丢 inline 预览 | P1-5 | 新增 `sequence-cm6.ts`：幽灵预览（半透明 inline suggestion）+ Enter/Tab 接受 + 空项退出；幽灵计算纯函数化可单测。**注**：v1.1.0 起即只提供 Tab/Enter 两种接受方式（"继续输入即接受" 已在 v1.1.0 移除，见 v1 `SettingsPanel.tsx:157`），故 M0b 未实现该项**不是回归**；v1 locale 里残留的 `seqAcceptOnType` 文案为历史孤儿键 | 已修 | `sequence-cm6.ts`；`kernel.test.ts:311`；设置项 `settings.enableSequenceSuggestion` |
 | 7 | indentType/indentSize 未精确集成 CM6 | P1-6 | `indentUnit` Compartment（number 归一为重复空白字符串，CM6 只接受字符串）+ `indentWithTab`（Tab=indentMore / Shift+Tab=indentLess） | 已修 | `kernel.ts:85-113,268-276`；`EditorArea.tsx` 透传 indentType |
 | 8 | Ctrl/Cmd+滚轮缩放字号丢失 | P1-7 | `editor-container` 上 non-passive wheel 监听（React onWheel 在 root 上 passive，需原生命中） | 已修 | `EditorArea.tsx:64,129-138` |
 | 9 | 门禁可绕过：裸内置模块黑名单手写 12 个 + electron/ 主进程目录是扫描盲区 | P2-13 / P2-16 | 黑名单改用 Node `builtinModules` 全量列表；中文扫描范围扩到 `electron/`（基线同步生成） | 已修 | `check-architecture.mjs:29,38,75-76`；`gen-cjk-baseline.mjs:23,47` |
-| 10 | **编辑内核"双皮"**：内核完整实现但 UI 从未实例化；UI 自建第二套 state/view/keymap；搜索匹配算法两份副本；大纲走 UI 正则；`@codemirror/search` 死依赖 | P0-2 | UI 持有 `CM6EditorKernel`、扩展集单一来源 `buildBaseExtensions`、UI 特有项经 `registerUIExtension`；`useSearchReplace` 委托 core `findMatches`；`App.tsx` 大纲接 `getOutline()`；`detectFeatures` 落点 `core/feature/detect.ts`；**移除 `@codemirror/search` 依赖**（手写 Decoration + CSS Highlight API 已覆盖需求） | 已修 | `CodeMirrorEditor.tsx:157-237`；`kernel.ts:85-113,238-248`；`useSearchReplace.ts:19-24,111-133`；`App.tsx:2202-2222`；`package.json` 无 search 依赖 |
+| 10 | **编辑内核"双皮"**：内核完整实现但 UI 从未实例化；UI 自建第二套 state/view/keymap；搜索匹配算法两份副本；大纲走 UI 正则；`@codemirror/search` 死依赖 | P0-2 | UI 持有 `CM6EditorKernel`、扩展集单一来源 `buildBaseExtensions`、UI 特有项经 `registerUIExtension`；`useSearchReplace` 委托 core `findMatches`；`App.tsx` 大纲接 `getOutline()`；`detectFeatures` 落点 `core/feature/detect.ts`；**移除 `@codemirror/search` 依赖**（手写 Decoration + CSS Highlight API 已覆盖需求）。**残留（M1 接线）**：`IEditorKernel` 的 `search` / `dirty` / `markSaved` / `applyPatch` / `setMode` / `registerCommand` / `onLinePrefixSuggestion` / `detectFeatures` / `registerExtension` 目前**UI 运行时零消费**（仅单测覆盖）——搜索走 core 纯函数 + `EditorHandle.replaceRange`，dirty 走 App 侧文本比较 | 已修（残留登记） | `CodeMirrorEditor.tsx:157-237`；`kernel.ts:85-113,238-248`；`useSearchReplace.ts:19-24,111-133`；`App.tsx:2202-2222`；`package.json` 无 search 依赖 |
 | 11 | **save-file 无 meta 盲写**：非原子 + 强制 utf-8 + 绕过 unknown 守卫 + 缺 validateFilePath | P1-1 | 移除盲写降级；meta 缺失先 `probeFileMeta` 探测（iconv 往返校验），探测不出拒绝写（`META_PROBE_FAILED`）；补 `validateFilePath`；UI 专门文案 | 已修 | `main.ts:1365-1378,2685-2711,2809-2850`；`App.tsx:1662,1806`；i18n `file.saveProbeFailed` |
 | 12 | **跨文件撤销污染**：打开 A→打开 B→Ctrl+Z 把 A 回退进 B，再 Ctrl+S 写错路径 | P1-10 | `kernel.open` 重建 EditorState（history 清空）；UI 以 `documentId` 驱动文档切换；单测固化（切换后 undoDepth=0，undo 不回到旧文档；同文档 undo 不受影响） | 已修 | `kernel.ts:299-309`；`CodeMirrorEditor.tsx:239-262`；`kernel.test.ts:366-389` |
-| 13 | **预览模式搜索高亮丢失**（v1.3.2 曾有 mark.js 高亮 + 定位，M0b 只剩计数） | P1-11 | CSS Custom Highlight API 恢复预览态高亮（视觉与编辑态一致）+ 当前匹配 scrollIntoView；正则构造复用 core `buildSearchRegExp`；**不重新引入 mark.js** | 已修 | `App.tsx:2129-2200`；`App.css:897`；`search.ts:54-63` |
+| 13 | **预览模式搜索高亮丢失**（v1.3.2 曾有 mark.js 高亮 + 定位，M0b 只剩计数） | P1-11 | CSS Custom Highlight API 恢复预览态高亮（视觉与编辑态一致）+ 当前匹配 scrollIntoView；正则构造复用 core `buildSearchRegExp`；**不重新引入 mark.js**。**当前匹配项单独用橙色**（v1.3.2 P3 语义：所有命中统一黄则看不出跳到哪）——按 `data-source-line` 拆成 `oncepad-search-preview` / `oncepad-search-preview-current` 两个 highlight | 已修 | `App.tsx:2129-2200`；`App.css:897,902`；`search.ts:54-63` |
 | 14 | **门禁可绕 CSS 命名色**：COLOR_RE 只认 #hex/rgb()/hsl()，`'red'` 等命名色可绕 | P2-14 | 补 40+ 常用命名色词表（含 gray/grey 等变体）+ negative lookbehind 排除引号包裹的字符串字面量（防误伤 NoteColor='red' 等领域枚举）；注入裸 `red` 验证拦截、注入 `'red'` 验证不误伤 | 已修 | `check-architecture.mjs:133-140`；注入验证见第五节 |
 
 **补充修复项**（代码注释中另有细分编号，一并登记）：
@@ -279,4 +279,45 @@ M0b 落地 v2 重构的**编辑内核切换与保真保存**：textarea → Code
 
 **删除**：`mark.js` / `@types/mark.js` / `@codemirror/search` 依赖；EditorArea 的 minimap/视觉行号/overlay/mark.js/mirror 相关代码；App.tsx 的 `normalizeText`/`handleTabKey`/`handleWheel`/`overlayRef`；useSearchReplace 的逐行匹配副本。
 
-**未触碰**（既有未提交改动，保持原样）：`.github/workflows/deploy-pages.yml`、`README.md`、`README_CN.md`、`docs/RELEASE.md`、`docs/manifest.json`、`tsconfig.json`、`tsconfig.node.json`，及 `package.json` 的 `allowScripts` 原有补丁内容。
+**未触碰**（既有未提交改动，保持原样）：`.github/workflows/deploy-pages.yml`、`README.md`、`README_CN.md`、`docs/RELEASE.md`、`docs/manifest.json`、`tsconfig.json`、`tsconfig.node.json`，及 `package.json` 的 `allowScripts` 原有补丁内容。---
+
+## 十、修复验证轮（3 路）发现的追加修复
+
+M0b 提交（`02ecc70`）后另开 3 路验证审查（架构一致性 / 数据安全与门禁 / 回归与体验）。结论：**M0b 可判通过**（核心修复经独立实测真实有效、无回归），但"回归与体验"路实测出 **4 处用户可感知差异**（原审查表未列），已全部修复（提交 `5588d0e` + `d48877d`）：
+
+| # | 问题 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | **序号「Enter 接受」语义回退** —— `① foo` 按 Enter 不再续成 `② `（中文数字/圆圈数字等 9 种前缀全受影响） | v1.1.0 起 Enter **始终**接受序号建议（修"双回车退出列表"的 bug，v1 `EditorArea.tsx:300-306`）；M0b 的 `acceptOnEnter` 默认 false 改掉了它 | 设置**真正生效** + 默认改为**开**（老用户无该配置项时即为 true，行为与 v1 一致）；内核兜底默认同步为 true |
+| 2 | **`seqAcceptOnTab` 开关失效** | 设置面板有该开关，但 props 未串接、组件里硬编码 `acceptOnTab: true` | 全链路串接：App → EditorArea → CodeMirrorEditor → `kernel.setSequenceOptions` |
+| 3 | **状态栏「字数」口径变更** | v1 = 去空白字符数（中文每字计 1）；M0b 改成了词数（中文整句计 1）→ 数字剧变 | 恢复 v1 口径 |
+| 4 | **预览态搜索高亮无当前项区分** | v1.3.2 P3 用橙色标当前项；M0b 只有单一黄色 | 按 `data-source-line` 拆成两个 highlight，配色对齐 v1（普通 `rgba(255,235,59,.4)` / 当前 `rgba(255,152,0,.6)`） |
+
+### 两处"过度声称"的订正
+
+| 文档原文 | 事实 | 订正 |
+|---|---|---|
+| 序号补全"已恢复…+ 继续输入接受" | v1.1.0 起即只提供 Tab/Enter（"继续输入即接受"在 v1.1.0 被移除，v1 `SettingsPanel.tsx:157` 注释可证）；v1 locale 里的 `seqAcceptOnType` 是历史孤儿键 | 改为"v1.1.0 起不再提供该项"，非回归 |
+| "搜索/dirty 全部经契约方法" | UI 搜索走 core 纯函数 + `EditorHandle.replaceRange`（非 `kernel.search`），dirty 走 App 侧文本比较（`text !== lastSavedText`） | 登记为 M1 接线项：`IEditorKernel` 尚有 9 个方法 UI 运行时零消费（仅单测覆盖） |
+
+### 验证审查给出的非阻塞观察项（移交后续里程碑）
+
+| # | 观察项 | 归属 |
+|---|---|---|
+| 1 | `save-file` 不限目录：可写任意**已存在**的受支持文本文件（v1.1.0 既有设计；M0b 补了 `validateFilePath` 但未加目录白名单），CSP 是唯一纵深防线 | 安全加固（后续） |
+| 2 | `set-draft-ttl-days`：`entry.id` 来自 index.json 未二次过 UUID 校验（需 index.json 先被篡改） | 低危，可延后 |
+| 3 | `writeAtomic` 的权限保留在 Windows 上失效（`chmodSync` 对非只读位无效，0o600→0o666） | 平台差异，已知 |
+| 4 | `size-gate.mjs` 漏计 `modulepreload` 链接（当前单 chunk 不触发；未来代码分割会漏计首屏） | 门禁加固（M1） |
+| 5 | CSP `onHeadersReceived` 无 urls 过滤（默认 `<all_urls>`，第三方请求也过 JS 回调） | 性能，非安全 |
+| 6 | 门禁命名色词表会误伤英文句子中独立出现的颜色词（`brown`/`red`/`grey`） | 低危，范围窄 |
+| 7 | 编码探测仍有两类边界：GBK 字节恰构成合法 UTF-8 时真误判（概率极低）；latin1 的 cp1252 特有字节（0x80/0x93）保守拒识（安全失败，用户需转存 UTF-8） | 已知局限 |
+
+### 必须在有 GUI 的机器上人工验收的清单（容器无头只能验到"渲染 + 零错误"）
+
+**P0（核心手感）**：① 无空格中文长段落正确折行、无横向滚动条；② 中文 IME 候选期间无错乱（重点验 IME 确认 Enter 与序号幽灵的交互）；③ 序号补全的幽灵预览与接受（Tab/Enter）、空项 Enter 退出列表、①/一、 等前缀；④ Ctrl+滚轮缩放且不触发页面缩放。
+
+**P1（定位与高亮）**：⑤ 大纲跳转 → 目标行置于视口 1/3 + 高亮 3 秒后清除；⑥ 模式切换高亮条跟随滚动且位置准确；⑦ 编辑态与预览态的搜索高亮（当前项区分）与 next/prev 回卷；⑧ 选区拖拽 / 复制粘贴 / 撤销重做手感。
+
+**P2（开关与反馈）**：⑨ 占位符随语言切换即时变；⑩ 设置即时生效（行号/序号/缩进/占位符/两个接受方式开关）；⑪ unknown 编码 / 无效路径打开有 toast 提示；⑫ 状态栏字数口径符合预期。
+
+**跨平台**：Windows 与 Linux 分别核 WCO 标题栏按钮位置与圆角、CJK 字体度量与行高、Ctrl/Cmd 快捷键、IME 时序、GBK 文件往返。
+
