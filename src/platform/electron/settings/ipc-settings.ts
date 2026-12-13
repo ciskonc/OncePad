@@ -25,7 +25,9 @@
 // ============================================================================
 
 import type { ConfigStore } from './config-store'
-import type { SettingsConfig } from './config-normalize'
+// ★ M1 收尾（统一配置模型）：SettingsConfig 已删除，复用 core 的单一 AppConfig
+//   （仅类型引用替换，handler 的校验 / 回落 / 副作用逻辑零变化）。
+import type { AppConfig } from '../../../core/config'
 import { SHORTCUT_VALIDATOR, VALID_LANGUAGES, VALID_DRAFT_TTL_DAYS } from './config-normalize'
 
 /** Minimal IPC event shape; the runtime value is Electron.IpcMainInvokeEvent. */
@@ -38,11 +40,11 @@ export interface SettingsIpcDeps {
   /** ipcMain.handle equivalent; main.ts wires the real ipcMain here. */
   registerIpc: (channel: string, handler: SettingsHandler) => void
   /** set-shortcut: re-register the global toggle shortcut. */
-  applyShortcut: (config: SettingsConfig) => void
+  applyShortcut: (config: AppConfig) => void
   /** set-always-on-top: apply to every open window. */
   applyAlwaysOnTop: (value: boolean) => void
   /** set-show-system-window: rebuild the sender window with the new config. */
-  rebuildWindow: (event: any, config: SettingsConfig) => void
+  rebuildWindow: (event: any, config: AppConfig) => void
   /** set-auto-launch: register/unregister the OS login item. */
   applyLoginItem: (enabled: boolean, hidden: boolean) => void
   /** set-draft-ttl-days: recompute expiresAt for every existing draft. */

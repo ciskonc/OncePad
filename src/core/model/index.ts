@@ -132,9 +132,13 @@ export interface AppConfig {
     notes: boolean
     settings: boolean
     // v1.3.0 需求 3：最近打开文件按钮（用户可在导航栏设置里隐藏）
-    recentFiles: boolean
+    // ★ M1 收尾（统一配置模型）：recentFiles / copyPath 改为可选，以可选性表达
+    //   历史形态 —— 「磁盘为空走缺省分支」持久化的 navbarButtons 只有上面 6 键
+    //   （config-store.test.ts 锁定），旧版 config.json 也可能缺这两键。
+    //   规范化（platform normalizeConfig）输出时仍回填全部 8 键；磁盘行为零变化。
+    recentFiles?: boolean
     // v1.3.0 后续 3：复制文件路径按钮（用户可在导航栏设置里隐藏）
-    copyPath: boolean
+    copyPath?: boolean
   }
   // v1.1.0：是否显示调试面板（默认 false）
   showDebugTab?: boolean

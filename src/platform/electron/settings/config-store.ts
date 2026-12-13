@@ -5,18 +5,31 @@
 // Converges the 30+ settings IPC handlers onto a single StorePort surface:
 //   get('config')            -> full normalized config (old 'get-config')
 //   get('config.<field>')    -> one normalized field
-//   set('config', value)     -> whole-config write (schema-gated)
-//   set('config.<field>, v)  -> single-field write (schema-gated)
+//   set('config', value)     -> whole-config write (normalize + strict gate)
+//   set('config.<field>, v)  -> single-field write (whitelist + strict gate)
 //
 // validateAppConfig (core/config/schema) is the read/write gate required by
-// 3.3 ("external input goes through a schema validator"). Because the gate is
-// enforced in writeConfig(), EVERY persistence path in the main process goes
-// through it -- there is no way to bypass validation and still land on disk.
+// 3.3 ("external input goes through a schema validator"). As of the M1 close
+// hardening round the gate is COMPLETE and STRICT (review issues 1-3):
+//   - writeConfig() validates with { strict: true }: all 34 persisted fields
+//     (type / enum / range / nested structure) plus unknown-key rejection,
+//     and persists ATOMICALLY -- temp file -> fsync -> rename, the same
+//     recipe as M0b's FsPort.writeAtomic. A crash mid-write leaves the
+//     previous config.json intact and no *.tmp residue in the directory.
+//   - set('config', whole) normalizes FIRST (normalizeConfig strips unknown
+//     keys and falls back wrong-typed / out-of-range values to defaults), so
+//     a smuggled key or rogue number can never land on disk; the normalized
+//     output then still has to pass the strict gate.
+//   - set('config.<field>') is whitelist-gated (CONFIG_FIELDS) and its
+//     merged result still passes the strict gate via writeConfig.
+// On the normal path (readConfig output + handler-validated field edits) the
+// gate always passes, so a rejection means a genuine bug or a bypass attempt.
 //
-// Persistence format is unchanged: JSON.stringify(config, null, 2) via
-// writeFileSync, exactly like the old saveConfig(). Reads re-read from disk on
-// every call (no cache), matching the old loadConfig() semantics, so an
-// externally edited config.json is still observed on the next read.
+// Persistence format is unchanged: JSON.stringify(config, null, 2) -- same
+// field set, same defaults, same 2-space indentation as the old saveConfig().
+// Reads re-read from disk on every call (no cache), matching the old
+// loadConfig() semantics, so an externally edited config.json is still
+// observed on the next read.
 //
 // Data-domain methods (setSync/remove/list/upsert) belong to notes/workspaces/
 // tags/history/recent-files and are explicitly OUT of scope for this milestone
@@ -24,14 +37,15 @@
 // mistaken call fails loudly instead of silently mis-storing.
 //
 // This file lives under platform/ -- allowed to import node:fs (check-arch
-// restricts only core/). It imports the core schema validator (platform -> core
-// is the sanctioned dependency direction).
+// restricts only core/). It imports the core schema validator and the shared
+// AppConfig model (platform -> core is the sanctioned dependency direction).
 // ============================================================================
 
 import fs from 'node:fs'
 import type { StorePort } from '../../../core/kernel/ports/store'
 import { validateAppConfig } from '../../../core/config/schema'
-import { normalizeConfig, defaultConfig, type SettingsConfig } from './config-normalize'
+import type { AppConfig } from '../../../core/config'
+import { normalizeConfig, defaultConfig } from './config-normalize'
 
 /** Key prefix for the settings namespace ('config.indentSize' -> field 'indentSize'). */
 const CONFIG_PREFIX = 'config.'
@@ -60,16 +74,20 @@ export interface ConfigStore extends StorePort {
    * Synchronous read: parse config.json and normalize. Missing file or
    * unparseable content yields the full default config (verbatim old
    * loadConfig() tolerance). Re-reads from disk every call.
+   * The normalized output always passes the (strict) schema gate, so a
+   * corrupt config.json can never make a later writeConfig() throw.
    */
-  readConfig(): SettingsConfig
+  readConfig(): AppConfig
   /**
-   * Synchronous write: validate the whole config against validateAppConfig,
-   * then persist with JSON.stringify(config, null, 2). Throws when the gate
-   * rejects -- on the normal path (normalized config + handler-validated field
-   * edits) the gate always passes, so this only fires on a genuine bug or a
-   * bypass attempt.
+   * Synchronous write: validate the whole config against validateAppConfig in
+   * STRICT mode (all 34 fields + unknown-key rejection), then persist with
+   * JSON.stringify(config, null, 2) atomically (temp file -> fsync -> rename).
+   * Throws when the gate rejects -- on the normal path (normalized config +
+   * handler-validated field edits) the gate always passes, so this only fires
+   * on a genuine bug or a bypass attempt. On any write failure the previous
+   * config.json stays intact and no temp file is left behind.
    */
-  writeConfig(config: SettingsConfig): void
+  writeConfig(config: AppConfig): void
 }
 
 export interface ConfigStoreOptions {
@@ -84,7 +102,7 @@ const NOT_CONNECTED =
 export function createConfigStore(options: ConfigStoreOptions): ConfigStore {
   const { configPath } = options
 
-  function readConfig(): SettingsConfig {
+  function readConfig(): AppConfig {
     try {
       if (fs.existsSync(configPath)) {
         const saved = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
@@ -96,14 +114,44 @@ export function createConfigStore(options: ConfigStoreOptions): ConfigStore {
     return defaultConfig()
   }
 
-  function writeConfig(config: SettingsConfig): void {
-    // 3.3 schema gate: reject malformed config before it reaches disk.
-    const result = validateAppConfig(config)
+  /**
+   * ★ M1 收尾加固（审查问题 5）：原子写 —— 临时文件 -> 写入 -> fsync 落盘 ->
+   * rename 覆盖目标（参照 M0b FsPort.writeAtomic 的配方）。rename 在文件系统
+   * 层面是原子的：断电 / 崩溃时旧 config.json 完好（要么旧内容、要么新内容，
+   * 不会半写损坏）；任何一步失败都清理临时文件，目录里不留 *.tmp 残留。
+   * 临时名带 pid + 时间 + 随机后缀，避免并发写入互覆。
+   */
+  function writeFileAtomic(content: string): void {
+    const tmp = `${configPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+    try {
+      const fd = fs.openSync(tmp, 'w')
+      try {
+        fs.writeFileSync(fd, content)
+        fs.fsyncSync(fd)
+      } finally {
+        fs.closeSync(fd)
+      }
+      fs.renameSync(tmp, configPath)
+    } catch (e) {
+      try {
+        fs.unlinkSync(tmp)
+      } catch {
+        /* tmp may never have been created */
+      }
+      throw e
+    }
+  }
+
+  function writeConfig(config: AppConfig): void {
+    // 3.3 schema gate (★ hardening: STRICT mode -- all 34 fields + unknown-key
+    // rejection): malformed config never reaches disk; the smuggling surface
+    // (unknown keys / out-of-range numbers) is blocked here.
+    const result = validateAppConfig(config, { strict: true })
     if (!result.ok) {
       const detail = result.issues.map((i) => `${i.path}: ${i.message}`).join('; ')
       throw new Error(`config rejected by schema gate: ${detail}`)
     }
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2))
+    writeFileAtomic(JSON.stringify(config, null, 2))
   }
 
   function fieldOf(key: string): string | null {
@@ -132,7 +180,10 @@ export function createConfigStore(options: ConfigStoreOptions): ConfigStore {
     async set<T>(key: string, value: T): Promise<boolean> {
       if (key === 'config') {
         try {
-          writeConfig(value as SettingsConfig)
+          // ★ M1 收尾加固（审查问题 2）：整对象写先 normalizeConfig（剥未知键、
+          // 类型不符 / 越界值回落默认），再过严格闸落盘 —— 夹带面被堵死。
+          // normalizeConfig 对非对象输入（null 等）会抛错 -> 此处返回 false。
+          writeConfig(normalizeConfig(value))
           return true
         } catch {
           return false

@@ -3,16 +3,25 @@
 // model + per-field normalization (design doc 3.4: settings IPC converge into
 // StorePort; main-process side split by domain under platform/electron).
 //
-// Single source of truth for the persisted config shape and for turning a raw
-// config.json object (possibly legacy / partially missing / corrupted) into a
-// fully normalized SettingsConfig. The normalization rules are MOVED VERBATIM
-// from electron/main.ts loadConfig() (M1 close, StorePort convergence) so that
-// user-visible behavior is byte-identical: same defaults, same ranges, same
-// legacy migration (Control+J -> Alt+Q), same font-name quote stripping.
+// The persisted config shape is the SINGLE shared model AppConfig
+// (src/core/config, re-exported from src/core/model) -- the former local
+// SettingsConfig interface was removed in the M1 close hardening round
+// (review issue 3: two definitions had drifted on navbarButtons optionality).
+// This module turns a raw config.json object (possibly legacy / partially
+// missing / corrupted) into a fully normalized AppConfig. The normalization
+// rules are MOVED VERBATIM from electron/main.ts loadConfig() (M1 close,
+// StorePort convergence) so that user-visible behavior is byte-identical:
+// same defaults, same ranges, same legacy migration (Control+J -> Alt+Q),
+// same font-name quote stripping. The hardening round adds TYPE gates only
+// (a wrong-typed value falls back to its default, never passes through), so
+// normalizeConfig output always passes the core schema gate.
 //
-// Pure module: no node:*, no electron, no fs. IO lives in config-store.ts.
-// This keeps the normalization unit-testable and keeps core/ untouched.
+// Pure module: no node:*, no electron, no fs (the core/config import is
+// type-only). IO lives in config-store.ts. This keeps the normalization
+// unit-testable and keeps core/ untouched.
 // ============================================================================
+
+import type { AppConfig } from '../../../core/config'
 
 // ----- default constants (verbatim from main.ts) -----
 
@@ -38,83 +47,15 @@ export const VALID_LANGUAGES: readonly string[] = [
 ]
 
 // ----- persisted config model -----
-
-/**
- * Persisted application config (config.json). Field set is identical to the
- * pre-convergence `Config` interface in electron/main.ts; `navbarButtons`
- * marks recentFiles/copyPath optional because the no-file default branch
- * historically persists only the original six keys (legacy config files may
- * lack them too). Marking them optional here is a TYPE-level accommodation
- * only -- it does not change what is read or written on disk.
- */
-export interface SettingsConfig {
-  shortcut: string
-  newShortcut: string
-  copyShortcut: string
-  // v1.3.0 req 3: history open-file panel shortcut (default Control+Shift+O)
-  recentFilesShortcut?: string
-  alwaysOnTop: boolean
-  indentType: 'space' | 'tab'
-  indentSize: number
-  fontEn: string
-  fontCn: string
-  fontSize: number
-  fontSplit: boolean
-  uiScale: number
-  language: string
-  // Window size/position memory (persisted on user resize, restored next launch)
-  windowBounds?: { x: number; y: number; width: number; height: number }
-  // Last-window-close behavior: hide=to tray (default), confirm=ask, quit=exit
-  closeLastWindowBehavior?: 'hide' | 'confirm' | 'quit'
-  // Draft auto-cleanup age in days: 1/2/3/7/30/365, default 3
-  draftTtlDays?: number
-  // Launch at login (default off)
-  autoLaunch?: boolean
-  // Start hidden after auto-launch (only meaningful when autoLaunch=true)
-  autoLaunchHidden?: boolean
-  // v1.4.0: native system title bar (takes effect after restart); false=WinUI3 style
-  showSystemWindow?: boolean
-  // Hide to tray when window loses focus (default off)
-  blurToHide?: boolean
-  // Default workspace id for new notes (''=default workspace)
-  defaultWorkspaceId?: string
-  // Show line numbers at the left of the editor (default off)
-  showLineNumbers?: boolean
-  // logical=line numbers per newline, visual=per wrapped visual line
-  lineNumberMode?: 'logical' | 'visual'
-  // M1 item 4: Typora-style blank line on Enter (default false, D11 / 5.2)
-  typoraBlankLine?: boolean
-  // Editor line height: default 1.7, range 1.2-2.4
-  editorLineHeight?: number
-  // Editor padding in px: default 24, range 8-48
-  editorPadding?: number
-  // Minimap on the right of the editor (default off)
-  showMinimap?: boolean
-  // Navbar button visibility; all buttons visible by default
-  navbarButtons?: {
-    pin: boolean
-    color: boolean
-    newBtn: boolean
-    copy: boolean
-    notes: boolean
-    settings: boolean
-    // v1.3.0 req 3: recent-files button (default visible)
-    recentFiles?: boolean
-    // v1.3.0 follow-up 3: copy-file-path button (default hidden)
-    copyPath?: boolean
-  }
-  // v1.1.0: debug panel visibility (default false)
-  showDebugTab?: boolean
-  // v1.1.0: sequence suggestion switch (VS Code style, default false)
-  enableSequenceSuggestion?: boolean
-  // v1.1.0: sequence accept modes (plan B: Tab/Enter only)
-  seqAcceptOnTab?: boolean
-  seqAcceptOnEnter?: boolean
-  // v1.2.0 P0-A: link click behavior (direct=open in system browser, ask=confirm)
-  linkClickBehavior?: 'direct' | 'ask'
-  // v1.2.0 P0-B: enabled file-association group ids (registered to registry)
-  fileAssociationGroups?: string[]
-}
+//
+// ★ M1 收尾（统一配置模型）：持久化配置的形状 = 单一共享模型 AppConfig
+//   （src/core/config/index.ts 再导出自 src/core/model）。本文件曾有一份
+//   SettingsConfig 副本，与 AppConfig 在 navbarButtons.recentFiles / copyPath
+//   的可选性上漂移（审查问题 3），已删除并统一复用 AppConfig。
+//   AppConfig 里这两个键为可选，用以表达历史形态：「磁盘为空走缺省分支」
+//   持久化的 navbarButtons 只有 6 键、旧版 config.json 也可能缺键
+//   （config-store.test.ts 锁定）；normalizeConfig 输出时仍回填全部 8 键。
+//   磁盘行为零变化：字段集、默认值、持久化键、2 空格缩进 JSON 均不变。
 
 // ----- helpers (verbatim from main.ts) -----
 
@@ -141,17 +82,28 @@ export function normalizeFontName(fontName: string): string {
 // ----- normalization -----
 
 /**
- * Normalize a raw config.json object into a complete SettingsConfig.
+ * Normalize a raw config.json object into a complete AppConfig.
  * This is the body of the old loadConfig() "file exists" branch, moved
  * verbatim: every field keeps its exact legacy tolerance (range checks,
  * enum membership, the Control+J -> Alt+Q shortcut migration, font-quote
  * stripping, navbar backfill). `saved` is the JSON.parse result and may be
  * any shape; corrupt/missing fields fall back to defaults exactly as before.
+ *
+ * ★ M1 收尾加固（审查问题 1）：wrong-typed values now fall back to defaults
+ * instead of passing through -- notably the top-level `shortcut` (legacy
+ * `saved.shortcut || DEFAULT` leaked 42 / true / {} onto the write path,
+ * where the schema gate then rejected EVERY subsequent settings write) and
+ * windowBounds x/y. Output always satisfies the core schema gate.
  */
-export function normalizeConfig(saved: any): SettingsConfig {
-  // v1.1.0 migration: old default Control+J -> new default Alt+Q
+export function normalizeConfig(saved: any): AppConfig {
+  // v1.1.0 migration: old default Control+J -> new default Alt+Q.
+  // ★ 加固：非字符串一律回落默认（类型闸）；字符串口径不变（迁移 + 空串回落）。
   const migratedShortcut =
-    saved.shortcut === `${DEFAULT_MOD}+J` ? DEFAULT_SHORTCUT : saved.shortcut || DEFAULT_SHORTCUT
+    typeof saved.shortcut === 'string'
+      ? saved.shortcut === `${DEFAULT_MOD}+J`
+        ? DEFAULT_SHORTCUT
+        : saved.shortcut || DEFAULT_SHORTCUT
+      : DEFAULT_SHORTCUT
   return {
     shortcut: migratedShortcut,
     newShortcut:
@@ -191,9 +143,13 @@ export function normalizeConfig(saved: any): SettingsConfig {
       typeof saved.language === 'string' && (VALID_LANGUAGES as readonly string[]).includes(saved.language)
         ? saved.language
         : 'zh-CN',
+    // ★ 加固：x/y 也过有限数值闸（加固前透传 'abc' / null 等坏坐标，
+    //   过不了补全后的 schema 闸）。坐标允许为负（多显示器 / 负偏移）。
     windowBounds:
       saved.windowBounds &&
       typeof saved.windowBounds === 'object' &&
+      Number.isFinite(saved.windowBounds.x) &&
+      Number.isFinite(saved.windowBounds.y) &&
       Number.isFinite(saved.windowBounds.width) &&
       saved.windowBounds.width >= 300 &&
       Number.isFinite(saved.windowBounds.height) &&
@@ -270,7 +226,7 @@ export function normalizeConfig(saved: any): SettingsConfig {
  * fallback persists only the original six navbarButtons keys -- kept as-is so
  * the on-disk shape is unchanged for fresh installs.
  */
-export function defaultConfig(): SettingsConfig {
+export function defaultConfig(): AppConfig {
   return {
     shortcut: DEFAULT_SHORTCUT,
     newShortcut: DEFAULT_NEW_SHORTCUT,
