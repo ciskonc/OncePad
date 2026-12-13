@@ -222,19 +222,14 @@ describe('②/②c 色值落点门禁（M1 收尾：core/theme 豁免 + src 零�
     expect(r.out).toContain('色值越界')
   })
 
-  it('electron 已知债务（main.ts 3 项）→ 放行；electron 新增色值 → FAIL', async () => {
-    const ok = await makeFixture({
-      electronFiles: { 'main.ts': "const a = '#181825'\nconst b = '#cdd6f4'\nconst c = '#888888'\n" },
-    })
-    const rOk = runGate(ok)
-    expect(rOk.status, rOk.out).toBe(0)
-    expect(rOk.out).toContain('electron 已知债务')
+  it('electron/ 任何色值字面量 → FAIL（M1 收尾：主进程色值已接入数据源，已知债务清零）', async () => {
 
     const bad = await makeFixture({
       electronFiles: { 'main.ts': "const a = '#181825'\nconst d = '#00ff00'\n" },
     })
     const rBad = runGate(bad)
     expect(rBad.status).toBe(1)
+    expect(rBad.out).toContain('#181825')
     expect(rBad.out).toContain('#00ff00')
   })
 })

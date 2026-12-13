@@ -22,6 +22,8 @@
     "lib": ["ES2020"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    // 允许以 .ts 扩展名互相 import：core/theme 等模块靠它被 Node 原生类型剥离直接加载（生成脚本依赖），与渲染层 tsconfig 口径一致。
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,

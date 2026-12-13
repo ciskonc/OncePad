@@ -224,9 +224,7 @@ if (schemeRegionViolations.length) {
 /** 主进程已知色值债务（登记存量，下一轮接线后清零）：electron/main.ts 的 titleBarOverlay
  *  WCO fallback（#181825/#cdd6f4）与 create-tag 默认色（#888888）。数据源已在 schemes.ts
  *  （wcoFallbackFor）与 note-colors.ts（DEFAULT_TAG_COLOR）补齐，后续接线点见交付报告。 */
-const ELECTRON_KNOWN_DEBT = {
-  'electron/main.ts': { '#181825': 1, '#cdd6f4': 1, '#888888': 1 },
-}
+const ELECTRON_KNOWN_DEBT = {} // M1 收尾：主进程 3 处色值已接入 core/theme 数据源，已知债务清零（electron/ 零容忍）
 
 /** 把 App.css 的 scheme-css 生成区挖空（保留行结构）—— 生成区是 schemes.ts/semantic.ts 投影，由 ②b 校验 */
 function stripCssRegion(cssText) {

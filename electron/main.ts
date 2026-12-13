@@ -26,6 +26,8 @@ import { decode, roundTripOk } from '../src/platform/electron/file-codec'
 //   （依赖注入、可在 vitest 中用临时目录驱动真实文件系统验证），本文件改为薄包装。
 //   提取动机与行为零变化说明详见 migration.ts 头注释。
 import { migrateHistoryToNotes as runMigrateHistoryToNotes } from '../src/platform/electron/migration'
+import { wcoFallbackFor } from '../src/core/theme/schemes'
+import { TAG_COLOR_PRESETS, DEFAULT_TAG_COLOR } from '../src/core/theme/note-colors'
 
 process.env.DIST = path.join(__dirname, '../dist-renderer')
 
@@ -1285,7 +1287,7 @@ function createWindow(config: Config, filePath?: string) {
     //         关闭=应用内置 WinUI 3 标题栏按钮。两种模式都无系统标题栏（frame:false），仅窗口按钮来源不同。
     frame: false,
     titleBarOverlay: config.showSystemWindow === true
-      ? { color: '#181825', symbolColor: '#cdd6f4', height: 44 }
+      ? { ...wcoFallbackFor('night'), height: 44 }
       : false,
     show: false,
     skipTaskbar: false,
@@ -2105,7 +2107,7 @@ app.whenReady().then(() => {
     const tag: Tag = {
       id: crypto.randomUUID(),
       name: name.trim(),
-      color: typeof color === 'string' && color ? color : '#888888',
+      color: typeof color === 'string' && color ? color : (TAG_COLOR_PRESETS[0] ?? DEFAULT_TAG_COLOR),
       usageCount: 0,
     }
     tags.push(tag)
