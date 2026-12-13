@@ -4,13 +4,13 @@
 // ★ 对抗审查 P1-5 修复：M0b 初版把序号补全降级为「Enter 直接续行」，丢失了
 //   v1 的两项行为：
 //     ① inline 幽灵文本预览（半透明显示下一序号，Tab/Enter 接受、继续输入拒绝）；
-//     ② 「空列表项 Enter 退出列表」专门分支（§5.1 语义表：空项再按 → 退出列表）。
+//     ② 空列表项的专门键位分支（原 §5.1「空项再按 → 退出列表」；★ D25 2026-12-14
+//       裁决改为：空项 Enter 续下一项、Shift+Enter 才退出列表）。
 //   本模块在 CM6 下恢复两者：
 //     - 幽灵预览用 Decoration.widget（半透明 span，CSS 类 .cm-sequence-ghost）；
-//     - 空列表项 Enter 返回 false，交 commands.ts 的 exitEmptyListItemOnEnter
-//       一次退出列表（★ U4 订正：官方 insertNewlineContinueMarkup 对多项列表的
-//       空项第一次 Enter 只是把列表变非紧凑并下移、第二次才删标记退出，并非
-//       「即删标记退出列表」；「一次退出」语义由自定义命令对齐 v1.3.2 实现）；
+//     - 空列表项 Enter 返回 false，交 commands.ts 的 continueEmptyListItemOnEnter
+//       续下一项（★ D25：官方 insertNewlineContinueMarkup 对空项从不续行，只会
+//       「剥标记退出」或「下移变非紧凑」，故空项续行由自定义命令补齐）；
 //     - 接受键沿用 v1 语义：acceptOnEnter / acceptOnTab 两个开关（设置面板驱动）。
 //
 // 配置经 sequenceOptionsFacet（Compartment 可 reconfigure，设置切换立即生效，
@@ -107,7 +107,8 @@ export interface SequenceGhost {
 /**
  * 计算当前应显示的序号幽灵（null = 不显示）。
  * 条件：enabled + 空选区 + 光标在行尾 + 行有序号前缀 + **非空列表项** + 可生成下一序号。
- * 空列表项（前缀后无内容）返回 null —— 此时 Enter 的语义是"退出列表"而非续行。
+ * 空列表项（前缀后无内容）返回 null —— 空项 Enter 的续行由 continueEmptyListItemOnEnter
+ * 处理（D25），不走幽灵接受。
  */
 export function computeSequenceGhost(
   state: EditorState,
@@ -123,7 +124,7 @@ export function computeSequenceGhost(
   if (pos !== line.to) return null // 仅行尾触发
   const current = parseListPrefix(line.text)
   if (!current) return null
-  // 空列表项：前缀后无实际内容 → 不显示续行幽灵（Enter 应退出列表）
+  // 空列表项：前缀后无实际内容 → 不显示续行幽灵（空项 Enter 续行由 continueEmptyListItemOnEnter 处理，D25）
   if (line.text.slice(current.length).trim() === '') return null
   const next = resolveNext ? resolveNext(line.text) : nextListPrefix(current)
   if (!next) return null
@@ -207,9 +208,9 @@ export const sequencePreviewExtension = ViewPlugin.fromClass(SequencePreviewPlug
 // ---------------------------------------------------------------------------
 
 /**
- * Enter 序号命令（StateCommand；置于 oncepadEnter 之后、markdownKeymap 之前）。
+ * Enter 序号命令（StateCommand；置于 oncepadEnter 之后、continueEmptyListItemOnEnter 之前）。
  * - 未启用 / acceptOnEnter=false / 非行尾 / 无前缀 → 返回 false 放行；
- * - **空列表项 → 返回 false**（交 exitEmptyListItemOnEnter 一次退出列表，§5.1 / U4）；
+ * - **空列表项 → 返回 false**（交 continueEmptyListItemOnEnter 续下一项，D25：空项 Enter 续行）；
  * - 否则插入 \n + 下一序号（acceptOnEnter=true 时）。
  */
 export const sequenceEnterCommand: StateCommand = ({ state, dispatch }) => {
@@ -222,7 +223,7 @@ export const sequenceEnterCommand: StateCommand = ({ state, dispatch }) => {
   if (pos !== line.to) return false
   const current = parseListPrefix(line.text)
   if (!current) return false
-  // ★ 空列表项 → 退出列表（不在这里续行；返回 false 交 exitEmptyListItemOnEnter 一次剥标记）
+  // ★ 空列表项 → 不在这里续行（返回 false 交 continueEmptyListItemOnEnter 续下一项；D25：空项 Enter 续行、Shift+Enter 退出）
   if (line.text.slice(current.length).trim() === '') return false
   const next = nextListPrefix(current)
   if (!next) return false

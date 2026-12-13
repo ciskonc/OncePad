@@ -17,7 +17,7 @@
 import { Facet, type StateCommand, type EditorState } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { headingLevelAtPos } from './nodes'
-import { parseListPrefix } from '../../feature/sequence'
+import { parseListPrefix, nextListPrefix } from '../../feature/sequence'
 
 // ---------------------------------------------------------------------------
 // ★ M1 ④：Typora 式空行配置（facet 驱动，kernel 用 Compartment 注入，设置切换即时生效）
@@ -144,28 +144,28 @@ export const deleteHeadingMarkupBackward: StateCommand = ({ state, dispatch }) =
 }
 
 // ---------------------------------------------------------------------------
-// ★ U4：空列表项上 Enter 一次退出列表（§5.1；对齐 v1.3.2 行为）
+// ★ D25（2026-12-14 用户裁决）：空列表项上 Shift+Enter 退出列表
+//   取代 a92f8d4 / 0d08229 的「空项 Enter 一次退出」旧规则（设计书 §5.1 / D25）。
 // ---------------------------------------------------------------------------
 
 /**
- * 空列表项上按 Enter → 一次退出列表：剥掉列表标记（保留行首缩进），
+ * 空列表项上按 Shift+Enter → 退出列表：剥掉列表标记（保留行首缩进），
  * 光标停在缩进之后，**不新建行**。
  *
- * 背景（§5.1「列表项 + Enter → 续下一项；空项再按 → 退出列表」）：官方
- * insertNewlineContinueMarkup 对多项列表的空项，第一次 Enter 走「把第二项下移、
- * 列表变非紧凑」分支，第二次才删标记退出 —— 与「一次退出」不符。v1.3.2 的行为
- * （EditorArea.handleSequenceKeyDown）：空列表项 Enter → 剥掉该行标记（保留前导
- * 空白），一次完成。本命令对齐 v1。
+ * ★ 规则裁决（2026-12-14，设计书 D25）：退出键位由 Enter 改为 Shift+Enter。空项上
+ *   按 Enter 不再退出，而是续下一项（见 continueEmptyListItemOnEnter）；Shift+Enter 才退出。
+ *   退出动作为旧 exitEmptyListItemOnEnter 同款（剥标记、保留缩进、不新建行），对齐
+ *   v1.3.2 的一次完成。
  *
  * 触发条件（全部满足）：
  *   - 空选区；
  *   - 当前行能被 parseListPrefix 解析出列表前缀（9 种模式，允许前导缩进）；
  *   - **空项**：整行 trim 等于前缀 trim（前缀后无实际内容）。
  * 动作：删除 [行首空白后, 行尾)，光标落在行首空白后。
- * 非空列表项返回 false（交 sequenceEnterCommand / insertNewlineContinueMarkup 续行）。
+ * 非空列表项返回 false（交 defaultKeymap 的 insertNewlineAndIndent 做项内软换行）。
  * 源码模式同样适用（本命令只读文档与行文本，与 live/source 模式无关）。
  */
-export const exitEmptyListItemOnEnter: StateCommand = ({ state, dispatch }) => {
+export const exitEmptyListItemOnShiftEnter: StateCommand = ({ state, dispatch }) => {
   const sel = state.selection.main
   if (!sel.empty) return false
   const line = state.doc.lineAt(sel.head)
@@ -179,6 +179,52 @@ export const exitEmptyListItemOnEnter: StateCommand = ({ state, dispatch }) => {
     state.update({
       changes: { from: caret, to: line.to, insert: '' },
       selection: { anchor: caret },
+      scrollIntoView: true,
+      userEvent: 'input',
+    }),
+  )
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// ★ D25（2026-12-14 用户裁决）：空列表项上 Enter 仍续下一项
+// ---------------------------------------------------------------------------
+
+/**
+ * 空列表项上按 Enter → 续下一项（继承缩进与编号），与有内容的列表项一致。
+ *
+ * ★ 规则裁决（2026-12-14，设计书 D25 / §5.1）：「空项上按 Enter 仍续下一项」。
+ *   实测依据：官方 insertNewlineContinueMarkup 对空列表项只有「剥标记退出」与
+ *   「下移变非紧凑」两个分支，**从不续行**（实测 `- a\n- ` 按 Enter → `- a\n\n- `；
+ *   单项 `- ` → ``）。故「空项续行」不能交给官方命令，必须由本自定义命令补齐
+ *   （挂 Prec.highest 链，先于 markdown() 的官方键位）。非空列表项返回 false，
+ *   仍交官方 insertNewlineContinueMarkup 续行（含 renumber）。
+ *
+ * 触发条件（全部满足）：
+ *   - 空选区；
+ *   - 当前行能被 parseListPrefix 解析出列表前缀；
+ *   - **空项**：整行 trim 等于前缀 trim（与 exitEmptyListItemOnShiftEnter 同判定）；
+ *   - nextListPrefix 能生成下一前缀（不能则返回 false，交官方命令兜底）。
+ * 动作：在行尾插入 \n + 行首缩进 + 下一前缀，光标落在新前缀之后。
+ *   （行首缩进取当前行前导空白，保证嵌套空项续行时继承缩进。）
+ * 源码模式同样适用（本命令只读文档与行文本，与 live/source 模式无关）。
+ */
+export const continueEmptyListItemOnEnter: StateCommand = ({ state, dispatch }) => {
+  const sel = state.selection.main
+  if (!sel.empty) return false
+  const line = state.doc.lineAt(sel.head)
+  const prefix = parseListPrefix(line.text)
+  if (!prefix) return false
+  // 空项判定（与 exitEmptyListItemOnShiftEnter 同款）：整行 trim == 前缀 trim
+  if (line.text.trim() !== prefix.trim()) return false
+  const next = nextListPrefix(prefix)
+  if (!next) return false
+  const leading = /^\s*/.exec(line.text)![0]
+  const insertText = '\n' + leading + next
+  dispatch(
+    state.update({
+      changes: { from: line.to, to: line.to, insert: insertText },
+      selection: { anchor: line.to + insertText.length },
       scrollIntoView: true,
       userEvent: 'input',
     }),

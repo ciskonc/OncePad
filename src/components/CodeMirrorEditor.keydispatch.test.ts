@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
 // ============================================================================
 // components/CodeMirrorEditor.keydispatch.test.ts —— ★ M1-close 接线层：真实按键派发
-//   （Enter 空列表项退出 + Backspace 标题去标记，走真实 CM6 keymap 而非手工命令链）
+//   （空列表项 Shift+Enter 退出 + Backspace 标题去标记，走真实 CM6 keymap 而非手工命令链）
+//
+// ★ D25 规则变更（2026-12-14 用户裁决）：空列表项的「退出列表」键位由 Enter 改为
+//   Shift+Enter；空项 Enter 改为续下一项。本文件 (A) 组相应改为派发 Shift+Enter
+//   （断言退出行为不变）；(B) 组「序号建议 + 空项 Enter」用例改为断言续行。新规则的
+//   完整用例（空项 Enter 续项 / Shift+Enter 退出 / 非空项 Shift+Enter 项内换行）见
+//   src/core/kernel/cm6/enter-shift-exit.test.ts。
 //
 // 为什么需要这个文件（反自证的核心）：
-//   既有 enter-exit-list.test.ts 的 pressEnter() 是**手工拼的命令链**（oncepadEnter →
-//   sequenceEnterCommand → exitEmptyListItemOnEnter → insertNewlineContinueMarkup），
-//   它**不包含 markdown() 以 Prec.high(keymap.of(markdownKeymap)) 注册的高优先级键位**。
-//   真实 CM6 按键派发里，@codemirror/lang-markdown 的 markdown() 扩展把官方
-//   insertNewlineContinueMarkup / deleteMarkupBackward 放在 Prec.high，而内核自定义
-//   keymap 是 Prec.default —— 官方命令永远先匹配。空列表项上官方 Enter 走「把第二项
-//   下移、列表变非紧凑」分支并返回 true（截停），exitEmptyListItemOnEnter 永远轮不到。
-//   本文件用真实 CodeMirrorEditor（持有 createCM6Kernel、扩展集单一来源 = 内核
-//   buildBaseExtensions，markdown()/live-preview 扩展全部在场）创建 EditorView，对
-//   .cm-content 派发真实 KeyboardEvent，让 CM6 自己跑 keymap 分发，断言最终 doc 与光标。
-//
-// 期望值与 src/core/kernel/cm6/enter-exit-list.test.ts 固化的语义一致（剥标记、保留
-// 缩进、不新建行），但分发路径是真实按键，覆盖手工链测不到的优先级截停。
+//   既有 enter-exit-list.test.ts 的 pressEnter() 是**手工拼的命令链**，它**不包含
+//   markdown() 以 Prec.high(keymap.of(markdownKeymap)) 注册的高优先级键位**，也测不到
+//   defaultKeymap 的 Shift+Enter 处理器（insertNewlineAndIndent）。真实 CM6 按键派发里，
+//   官方命令与自定义键位的先后由 Prec 决定。本文件用真实 CodeMirrorEditor（持有
+//   createCM6Kernel、扩展集单一来源 = 内核 buildBaseExtensions，markdown()/live-preview
+//   扩展全部在场）创建 EditorView，对 .cm-content 派发真实 KeyboardEvent，让 CM6 自己跑
+//   keymap 分发，断言最终 doc 与光标 —— 覆盖手工链测不到的优先级截停。
 //
 // 夹具与受控同步方式参照 CodeMirrorEditor.identity-upgrade.test.ts。
 // ============================================================================
@@ -86,11 +86,18 @@ function setCaret(pos: number): void {
  * 由 CM6 的 keymap facet 自行分发（Prec 排序 → 同键命令队列 → 首个返回 true 截停）。
  * async act 以 flush CM6 在 updateState 非 Idle 时的异步 runHandlers。
  */
-async function pressKey(key: string): Promise<void> {
+async function pressKey(key: string, opts: { shift?: boolean } = {}): Promise<void> {
   const content = host.querySelector('.cm-content') as HTMLElement | null
   if (!content) throw new Error('EditorView 未挂载 .cm-content')
   await act(async () => {
-    content.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    content.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key,
+        shiftKey: opts.shift ?? false,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
   })
 }
 
@@ -113,14 +120,16 @@ afterEach(() => {
 })
 
 // ---------------------------------------------------------------------------
-// (A) 空列表项 Enter 一次退出列表（§5.1；真实按键派发）
+// (A) 空列表项 Shift+Enter 退出列表（D25，2026-12-14 规则裁决；真实按键派发）
+//     旧规则「空项 Enter 一次退出」已作废：Enter 改为续下一项（见 enter-shift-exit.test.ts），
+//     退出改绑 Shift+Enter。本组断言退出行为本身不变（剥标记、保留缩进、不新建行）。
 // ---------------------------------------------------------------------------
 
-describe('U4 接线 · 空列表项 Enter 一次退出（真实按键派发）', () => {
+describe('D25 接线 · 空列表项 Shift+Enter 退出（真实按键派发）', () => {
   it('多项列表中的空无序项：剥掉当前行 "- "，前一行保留，不新建行', async () => {
     render('- a\n- ')
     setCaret(6) // 第二行 "- " 行尾
-    await pressKey('Enter')
+    await pressKey('Enter', { shift: true })
     expect(doc()).toBe('- a\n')
     expect(head()).toBe(4)
   })
@@ -128,7 +137,7 @@ describe('U4 接线 · 空列表项 Enter 一次退出（真实按键派发）',
   it('多项列表中的空有序项：剥掉 "2. "，前一行保留', async () => {
     render('1. a\n2. ')
     setCaret(8)
-    await pressKey('Enter')
+    await pressKey('Enter', { shift: true })
     expect(doc()).toBe('1. a\n')
     expect(head()).toBe(5)
   })
@@ -136,7 +145,7 @@ describe('U4 接线 · 空列表项 Enter 一次退出（真实按键派发）',
   it('嵌套列表里的空项：剥掉内层标记但保留行首缩进', async () => {
     render('- a\n  - ')
     setCaret(8)
-    await pressKey('Enter')
+    await pressKey('Enter', { shift: true })
     expect(doc()).toBe('- a\n  ')
     expect(head()).toBe(6)
   })
@@ -144,7 +153,7 @@ describe('U4 接线 · 空列表项 Enter 一次退出（真实按键派发）',
   it('Tab/空格缩进后的空项：保留缩进，光标停在缩进之后', async () => {
     render('    - ')
     setCaret(6)
-    await pressKey('Enter')
+    await pressKey('Enter', { shift: true })
     expect(doc()).toBe('    ')
     expect(head()).toBe(4)
   })
@@ -152,15 +161,15 @@ describe('U4 接线 · 空列表项 Enter 一次退出（真实按键派发）',
   it('仅有一个空无序项：剥掉 "- "，行变空，光标留行首', async () => {
     render('- ')
     setCaret(2)
-    await pressKey('Enter')
+    await pressKey('Enter', { shift: true })
     expect(doc()).toBe('')
     expect(head()).toBe(0)
   })
 
-  it('源码模式（livePreview=false）下空项 Enter 同样一次退出（模式无关）', async () => {
+  it('源码模式（livePreview=false）下空项 Shift+Enter 同样退出（模式无关）', async () => {
     render('- a\n- ', { livePreview: false })
     setCaret(6)
-    await pressKey('Enter')
+    await pressKey('Enter', { shift: true })
     expect(doc()).toBe('- a\n')
     expect(head()).toBe(4)
   })
@@ -195,12 +204,12 @@ describe('U4 接线 · 既有 Enter 语义不回归（真实按键派发）', ()
     expect(head()).toBe(8)
   })
 
-  it('序号建议开启 + 空项 Enter：空项退出仍优先于序号续行', async () => {
+  it('序号建议开启 + 空项 Enter：仍续下一项（空项分支不受序号建议影响，D25）', async () => {
     render('1. a\n2. ', { enableSequenceSuggestion: true, seqAcceptOnEnter: true })
     setCaret(8)
     await pressKey('Enter')
-    expect(doc()).toBe('1. a\n')
-    expect(head()).toBe(5)
+    expect(doc()).toBe('1. a\n2. \n3. ')
+    expect(head()).toBe(12)
   })
 
   it('标题行 Enter → 转正文（新行不带 #，oncepadEnter 截停）', async () => {

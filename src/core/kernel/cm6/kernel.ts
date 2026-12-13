@@ -51,7 +51,8 @@ import { extractOutline } from './outline'
 import {
   oncepadEnter,
   deleteHeadingMarkupBackward,
-  exitEmptyListItemOnEnter,
+  exitEmptyListItemOnShiftEnter,
+  continueEmptyListItemOnEnter,
   typoraBlankLineFacet,
   DEFAULT_TYPORA_BLANK_LINE,
   type TyporaBlankLineOptions,
@@ -142,8 +143,9 @@ export function buildBaseExtensions(opts: BaseExtensionOptions = {}): Extension[
     liveComp.of(livePreviewOptionsFacet.of(opts.livePreviewOptions ?? DEFAULT_LIVE_PREVIEW_OPTIONS)),
     // ★ M1 ①：live preview 装饰层（optionsField → atomicBlockField → ViewPlugin，顺序契约见 live-preview.ts）
     ...livePreviewExtension,
-    // ★ M1-close（U4 根因修复）：oncepad 自定义 Enter/Backspace/Tab 语义链以
-    //   Prec.highest 注册，严格早于 markdown() 内建的 Prec.high(keymap.of(markdownKeymap))。
+    // ★ M1-close（U4 根因修复）+ ★ D25（2026-12-14 用户裁决）：oncepad 自定义
+    //   Enter / Shift+Enter / Backspace / Tab 语义链以 Prec.highest 注册，严格早于
+    //   markdown() 内建的 Prec.high(keymap.of(markdownKeymap))。
     //
     //   为什么这样能排在官方键位之前（CM6 按键分发机制）：
     //   ① keymap facet 的值按扩展 Prec 排序后拼接成一个绑定数组（Prec 数值 highest=0 <
@@ -151,20 +153,28 @@ export function buildBaseExtensions(opts: BaseExtensionOptions = {}): Extension[
     //   ② view 的 buildKeymap 按该数组顺序把同键命令依次 push 进同一个 run 队列；
     //   ③ runHandlers 顺序执行队列，首个返回 true 的命令截停（@codemirror/view）。
     //   markdown() 把官方 markdownKeymap 包在 Prec.high（lang-markdown dist 第 424 行），
-    //   而内核自定义 keymap 原为 Prec.default → 官方 insertNewlineContinueMarkup 恒先匹配：
-    //   空列表项上它走「把第二项下移、列表变非紧凑」分支并返回 true，截停在后，
-    //   exitEmptyListItemOnEnter 永远轮不到（真实 Electron 复现：`- a\n- ` → `- a\n\n- `）。
-    //   本链提到 Prec.highest（0 < 1）后必然先于官方键位运行。
+    //   而内核自定义 keymap 原为 Prec.default → 官方 insertNewlineContinueMarkup 恒先匹配，
+    //   自定义命令永远轮不到（真实 Electron 复现：`- a\n- ` 按 Enter → `- a\n\n- `）。
+    //   本链提到 Prec.highest（0 < 1）后必然先于官方键位运行 —— 上一轮真实验收的教训：
+    //   手工拼命令链的单测测不到键位优先级，必须真实按键派发验证（enter-shift-exit.test.ts）。
     //
-    //   链内顺序保持不变：oncepadEnter → sequenceEnterCommand → exitEmptyListItemOnEnter
-    //   （序号接受仍先于空项退出判定；sequenceEnterCommand 对空项返回 false 放行）；
-    //   Backspace：deleteHeadingMarkupBackward 先于官方 deleteMarkupBackward（防御性，
-    //   官方 getContext 本就不覆盖 ATX 标题）。Tab：sequenceAcceptTabCommand 先于 indentWithTab。
+    //   ★ D25 规则裁决（2026-12-14）键位调整：
+    //   - Enter 链：oncepadEnter → sequenceEnterCommand → continueEmptyListItemOnEnter
+    //     （空项 Enter 续下一项，与有内容项一致；序号接受仍先于空项续行判定，
+    //     sequenceEnterCommand 对空项返回 false 放行）。空项不再在 Enter 上退出。
+    //   - Shift-Enter：exitEmptyListItemOnShiftEnter（空项退出列表：剥标记 / 保留缩进 /
+    //     不新建行；非空项返回 false，放行给 defaultKeymap 的 insertNewlineAndIndent 做项内
+    //     软换行）。markdownKeymap 无 Shift-Enter 绑定；defaultKeymap 的 Enter 绑定带
+    //     shift → insertNewlineAndIndent（Prec.default）。本链 Prec.highest 保证空项退出
+    //     在真实按键派发下先生效。
+    //   - Backspace：deleteHeadingMarkupBackward 先于官方 deleteMarkupBackward（防御性，
+    //     官方 getContext 本就不覆盖 ATX 标题）。Tab：sequenceAcceptTabCommand 先于 indentWithTab。
     Prec.highest(
       keymap.of([
         { key: 'Enter', run: oncepadEnter },
         { key: 'Enter', run: sequenceEnterCommand },
-        { key: 'Enter', run: exitEmptyListItemOnEnter },
+        { key: 'Enter', run: continueEmptyListItemOnEnter },
+        { key: 'Shift-Enter', run: exitEmptyListItemOnShiftEnter },
         { key: 'Tab', run: sequenceAcceptTabCommand },
         { key: 'Backspace', run: deleteHeadingMarkupBackward },
       ]),
