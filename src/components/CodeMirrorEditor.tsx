@@ -53,7 +53,15 @@ import { visualLineNumbersGutter } from '../core/kernel/cm6/visual-line-numbers'
 // ★ M1 ⑤：行首序号建议（契约 onLinePrefixSuggestion 承载 core/feature/sequence 9 模式）
 import { parseListPrefix, nextListPrefix } from '../core/feature/sequence'
 import type { FileMeta } from '../core/kernel/ports/fs'
-import type { OutlineItem, FeatureSet, Prefix, SearchOptions, SearchSession } from '../core/kernel/contracts'
+import type {
+  OutlineItem,
+  FeatureSet,
+  Prefix,
+  SearchOptions,
+  SearchSession,
+  KeyBinding,
+  Disposable,
+} from '../core/kernel/contracts'
 
 // ---------------------------------------------------------------------------
 // 草稿文档标识（★ M1 对抗审查 P1 修复）
@@ -125,6 +133,11 @@ export interface EditorHandle {
   setMode(mode: 'source' | 'live'): void
   /** 特性探测（§7 静默懒加载接缝） */
   detectFeatures(): FeatureSet
+  /**
+   * ★ M1 ⑤：经内核契约注册命令。带 binding 者装入内核动态 keymap（commandKeymapCompartment），
+   * 在真实按键派发下先于自定义链与官方键位匹配（run 显式返回 false 才放行给后续链）。
+   */
+  registerCommand(id: string, run: () => void, binding?: KeyBinding): Disposable
 }
 
 // ---------------------------------------------------------------------------
@@ -519,6 +532,9 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
           hasPluginSyntax: false,
           hasLocalAsset: false,
         },
+      // ★ M1 ⑤：契约 registerCommand 透传（UI 经 IEditorKernel 驱动；兜底空 Disposable 防御）
+      registerCommand: (id, run, binding): Disposable =>
+        kernelRef.current?.registerCommand(id, run, binding) ?? { dispose: () => {} },
     })
 
     useImperativeHandle(ref, () => handle.current, [])

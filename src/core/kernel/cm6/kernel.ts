@@ -111,7 +111,9 @@ export interface BaseExtensionOptions {
  * ★ P1-5：序号补全 keymap 置于官方 markdownKeymap 之前（★ M1-close 起由 Prec.highest 保证）。
  * ★ M1 ②：deleteHeadingMarkupBackward 置于官方 deleteMarkupBackward 之前（官方 getContext
  *   不覆盖 ATX 标题 #；★ M1-close 起同样由 Prec.highest 保证早于官方键位）。
- * ★ M1 ⑤：commandKeymapCompartment 置于最前（UI 注册命令优先匹配）。
+ * ★ M1 ⑤ / 架构审查 P2：commandKeymapCompartment 以 Prec.highest 注册 —— 界面经
+ *   registerCommand 注册的带按键命令，在真实按键派发下先于 oncepad 自定义链与官方键位
+ *   被匹配（返回 true 截停；run 显式返回 false 才放行给后续链）。机制详见下方两处注释。
  * ★ M1-close（U4 根因）：oncepad Enter/Backspace/Tab 语义链以 Prec.highest 注册，严格早于
  *   markdown() 内建的 Prec.high(keymap.of(markdownKeymap))；机制详见下方 keymap 处注释。
  */
@@ -129,8 +131,15 @@ export function buildBaseExtensions(opts: BaseExtensionOptions = {}): Extension[
     // ★ M1：GFM 扩展（表格 Table / 删除线 Strikethrough / TaskList / Autolink）
     markdown({ base: markdownLanguage, extensions: [GFM] }),
     EditorView.lineWrapping,
-    // ★ M1 ⑤：UI 注册命令的动态 keymap（最前，优先于内建键位匹配）
-    cmdKeyComp.of(keymap.of([])),
+    // ★ M1 ⑤ / 架构审查 P2：UI 注册命令的动态 keymap 以 Prec.highest 注册。
+    //   为什么真实按键派发下它先于自定义链与官方键位（CM6 按键分发机制，见下方自定义链注释）：
+    //   keymap facet 的值按扩展 Prec 分桶（highest=0 < high=1 < default=2）升序拼接，同桶内
+    //   按扩展数组顺序入队，runHandlers 顺序执行、首个返回 true 截停。本 compartment 用
+    //   Prec.highest（0）且位于扩展数组前部 → 与自定义链同桶但排在自定义链之前；自定义链
+    //   又是 Prec.highest → 先于 markdown() 的 Prec.high 官方键位与 default 键位。
+    //   （5eb94bb 上本 compartment 为默认优先级，UI 的 Enter/Tab/Backspace 绑定会被自定义链
+    //    静默截停，与契约「UI 注册命令优先」不符 —— 架构审查 P2 修复。）
+    Prec.highest(cmdKeyComp.of(keymap.of([]))),
     seqComp.of(sequenceOptionsFacet.of(opts.sequenceOptions ?? DEFAULT_SEQUENCE_OPTIONS)),
     // ★ M1 ④：Typora 式空行配置（默认关，D11）
     typoraComp.of(typoraBlankLineFacet.of(opts.typoraBlankLine ?? DEFAULT_TYPORA_BLANK_LINE)),
@@ -442,8 +451,11 @@ export class CM6EditorKernel implements IEditorKernel {
   }
 
   /**
-   * ★ M1 ⑤：注册命令。有 binding 的命令经 commandKeymapCompartment 自动装入动态 keymap
-   * （置于内建键位之前，优先匹配）—— UI 经契约注册命令并即时可按键，消除契约空化。
+   * ★ M1 ⑤ / 架构审查 P2：注册命令。有 binding 的命令经 commandKeymapCompartment 自动
+   * 装入动态 keymap —— 该 compartment 以 Prec.highest 注册且位于扩展数组前部，真实按键
+   * 派发下先于 oncepad 自定义链与官方键位被匹配。截停语义：run 缺省（返回 void）或返回
+   * true 即截停本次按键；run 显式返回 false 则放行，交后续自定义链 / 官方键位继续派发。
+   * UI 经契约注册命令并即时可按键，消除契约空化。
    */
   registerCommand(id: string, run: () => void, binding?: KeyBinding): Disposable {
     this.commands.set(id, { run, binding })
@@ -460,7 +472,12 @@ export class CM6EditorKernel implements IEditorKernel {
     return this.commands.get(id)
   }
 
-  /** 把已注册命令（有 binding 者）同步进动态 keymap compartment */
+  /**
+   * 把已注册命令（有 binding 者）同步进动态 keymap compartment。
+   * ★ 架构审查 P2：截停语义与契约一致 —— CM6 handler 返回 true 截停、false 放行；
+   * 契约 run 类型为 () => void，故仅当 run **显式返回 false** 时放行（返回 undefined/true
+   * 均截停）。向后兼容：既有返回 void 的 UI 命令（如 Ctrl+/ 切换）行为不变。
+   */
   private syncCommandKeymap(): void {
     const cmBindings = []
     for (const entry of this.commands.values()) {
@@ -473,8 +490,8 @@ export class CM6EditorKernel implements IEditorKernel {
         stopPropagation: b.stopPropagation,
         precondition: b.precondition,
         run: () => {
-          run()
-          return true
+          const result: unknown = run()
+          return result !== false
         },
       })
     }
