@@ -115,6 +115,11 @@ export interface AppConfig {
   // v1.4.0：显示系统原生标题栏（重启生效）；false=内置 WinUI 3 风格标题栏
   showSystemWindow?: boolean
   blurToHide?: boolean
+  // Ported from upstream v1.3.2: copy all editor text to the clipboard when the
+  // window is hidden (Alt+Q toggle). Default ON; only an explicit `false`
+  // disables it (consumer-side check is `copyOnHide !== false`, so a missing
+  // key -- e.g. the default branch -- is treated as enabled).
+  copyOnHide?: boolean
   defaultWorkspaceId?: string
   showLineNumbers?: boolean
   lineNumberMode?: 'logical' | 'visual'

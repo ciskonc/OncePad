@@ -81,9 +81,11 @@ describe('normalizeConfig: new/copy/recentFiles shortcuts（格式闸，既有�
     expect(normalizeConfig({ copyShortcut: true }).copyShortcut).toBe(DEFAULT_COPY_SHORTCUT)
   })
 
-  it('defaults recentFilesShortcut when empty / malformed / non-string', () => {
+  it('keeps an empty recentFilesShortcut (v1.3.2 clear=disable); defaults malformed / non-string ones', () => {
     expect(normalizeConfig({ recentFilesShortcut: 'Control+Shift+P' }).recentFilesShortcut).toBe('Control+Shift+P')
-    expect(normalizeConfig({ recentFilesShortcut: '' }).recentFilesShortcut).toBe(DEFAULT_RECENT_FILES_SHORTCUT)
+    // v1.3.2 port: explicit '' is kept (user cleared = disabled), aligned with
+    // new/copy; previously '' failed the validator and fell back to the default.
+    expect(normalizeConfig({ recentFilesShortcut: '' }).recentFilesShortcut).toBe('')
     expect(normalizeConfig({ recentFilesShortcut: 'bogus' }).recentFilesShortcut).toBe(DEFAULT_RECENT_FILES_SHORTCUT)
     expect(normalizeConfig({ recentFilesShortcut: 42 }).recentFilesShortcut).toBe(DEFAULT_RECENT_FILES_SHORTCUT)
   })

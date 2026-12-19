@@ -5,7 +5,7 @@
 //   合并前 28 个设置类 IPC 通道（get-config + 27 个 set-*）的名字与类型在
 //   preload / types / 渲染层三处各写一遍，容易漂移。本文件把「设置项」模型
 //   收敛为唯一来源：
-//     - SettingsKey        全部可写设置项键（27 个）；
+//     - SettingsKey        全部可写设置项键（28 个）；
 //     - SettingsValue<K>   各设置项的值类型 —— 单字段项直接从统一模型
 //                          AppConfig 派生（AppConfig[K]），不在别处重写；
 //     - SettingsResult<K>  各设置项的返回类型（与旧 handler 一致）；
@@ -13,7 +13,7 @@
 //   渲染层 SettingsPort 与 preload 实现均派生自本文件，消除多处各写一遍。
 //
 //   设置项分两类：
-//     - 单字段项（22 个）：键名即 AppConfig 字段（WritableConfigField），一次
+//     - 单字段项（23 个）：键名即 AppConfig 字段（WritableConfigField），一次
 //       写一个字段，与旧 set-* 单字段通道一一对应；
 //     - 复合项（5 个）：一次调用原子写多个 AppConfig 字段 / 嵌套子键
 //       （localShortcut / indent / autoLaunch / seqAcceptMode / navbarButton），
@@ -25,7 +25,7 @@
 import type { AppConfig } from './index'
 
 /**
- * 22 个单字段设置项：键名直接取自统一模型 AppConfig（与旧 set-* 单字段通道
+ * 23 个单字段设置项：键名直接取自统一模型 AppConfig（与旧 set-* 单字段通道
  * 一一对应）。这是「设置项名字与类型从统一模型派生」的落点 —— 值类型由
  * SettingsValue 经 AppConfig[K] 派生，不在别处重复声明。
  */
@@ -41,6 +41,7 @@ export type WritableConfigField =
   | 'language'
   | 'draftTtlDays'
   | 'blurToHide'
+  | 'copyOnHide'
   | 'showSystemWindow'
   | 'showLineNumbers'
   | 'lineNumberMode'
@@ -64,7 +65,7 @@ export type CompositeSettingsKey =
   | 'seqAcceptMode' // -> seqAcceptOnTab / seqAcceptOnEnter
   | 'navbarButton' // -> navbarButtons.<key>
 
-/** 全部可写设置项（27 个）= 22 单字段 + 5 复合。 */
+/** 全部可写设置项（28 个）= 23 单字段 + 5 复合。 */
 export type SettingsKey = WritableConfigField | CompositeSettingsKey
 
 /**
@@ -98,14 +99,14 @@ export interface SettingsPort {
 }
 
 /**
- * 运行时真相源：全部 27 个设置项键（与 SettingsKey 一一对应）。供测试与
+ * 运行时真相源：全部 28 个设置项键（与 SettingsKey 一一对应）。供测试与
  * 文档对照使用；新增设置项必须同时更新本数组与 SettingsKey。
  */
 export const SETTINGS_KEYS: readonly SettingsKey[] = [
-  // 22 个单字段项
+  // 23 个单字段项
   'shortcut', 'alwaysOnTop', 'closeLastWindowBehavior',
   'fontEn', 'fontCn', 'fontSize', 'fontSplit', 'uiScale', 'language',
-  'draftTtlDays', 'blurToHide', 'showSystemWindow', 'showLineNumbers',
+  'draftTtlDays', 'blurToHide', 'copyOnHide', 'showSystemWindow', 'showLineNumbers',
   'lineNumberMode', 'typoraBlankLine', 'editorLineHeight', 'editorPadding',
   'showMinimap', 'enableSequenceSuggestion', 'linkClickBehavior',
   'showDebugTab', 'defaultWorkspaceId',
@@ -130,6 +131,7 @@ export const SETTINGS_ITEM_FIELDS = {
   language: ['language'],
   draftTtlDays: ['draftTtlDays'],
   blurToHide: ['blurToHide'],
+  copyOnHide: ['copyOnHide'],
   showSystemWindow: ['showSystemWindow'],
   showLineNumbers: ['showLineNumbers'],
   lineNumberMode: ['lineNumberMode'],

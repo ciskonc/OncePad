@@ -65,12 +65,12 @@ interface SettingContext {
 }
 
 // IPC 入参本质是 unknown，执行器内部按设置项语义收窄；统一用 any 承接以便
-// 27 个异构执行器共享一张分发表（值类型的精确约束在 SettingsPort 泛型层）。
+// 28 个异构执行器共享一张分发表（值类型的精确约束在 SettingsPort 泛型层）。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Applier = (ctx: SettingContext, value: any) => unknown
 
 /**
- * 27 个设置项执行器表：校验 / 回落 / 返回形状 / 副作用顺序逐字搬自 737a506
+ * 28 个设置项执行器表：校验 / 回落 / 返回形状 / 副作用顺序逐字搬自 737a506
  * 的旧 handler。副作用一律在 store.writeConfig 之后执行（先写盘、后副作用）。
  * 键集合 = SettingsKey（core/config/settings-fields 的单一真相源）。
  */
@@ -223,6 +223,18 @@ const APPLIERS: Record<SettingsKey, Applier> = {
   blurToHide: (ctx, value) => {
     const config = ctx.store.readConfig()
     config.blurToHide = value === true
+    ctx.store.writeConfig(config)
+    return true
+  },
+
+  // ----- Copy-on-hide (ported from upstream v1.3.2) -----
+  // Default ON; only an explicit false disables (see shouldCopyOnHide in
+  // config-normalize). Normalized via `value === true`, the same shape as the
+  // other boolean toggles; no side effects beyond the write (the hide path in
+  // main.ts reads the flag at hide time, so nothing has to be pushed here).
+  copyOnHide: (ctx, value) => {
+    const config = ctx.store.readConfig()
+    config.copyOnHide = value === true
     ctx.store.writeConfig(config)
     return true
   },

@@ -59,6 +59,10 @@ interface SettingsPanelProps {
   onAutoLaunchHiddenChange: (hidden: boolean) => void
   blurToHide: boolean
   onBlurToHideChange: (enabled: boolean) => void
+  // Ported from upstream v1.3.2: copy all editor text to clipboard when hiding
+  // the window (default on; only an explicit false disables it).
+  copyOnHide: boolean
+  onCopyOnHideChange: (enabled: boolean) => void
   showLineNumbers: boolean
   onShowLineNumbersChange: (enabled: boolean) => void
   // 行号模式
@@ -452,6 +456,24 @@ export function SettingsPanel(props: SettingsPanelProps) {
                     type="checkbox"
                     checked={props.blurToHide}
                     onChange={(e) => props.onBlurToHideChange(e.target.checked)}
+                  />
+                  <span className="switch-slider" />
+                </label>
+              </div>
+            </div>
+            <div className="settings-item">
+              <div className="settings-row">
+                <div>
+                  <div className="settings-label">{t('settings.copyOnHide', '隐藏时自动复制文本')}</div>
+                  <div className="setting-description">
+                    {t('settings.copyOnHideDesc', '隐藏窗口时（如按 Alt+Q）自动将编辑区全部文本复制到剪贴板；关闭后隐藏不再覆盖剪贴板内容')}
+                  </div>
+                </div>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={props.copyOnHide}
+                    onChange={(e) => props.onCopyOnHideChange(e.target.checked)}
                   />
                   <span className="switch-slider" />
                 </label>
@@ -1014,7 +1036,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 <button
                   className="btn-save"
                   onClick={props.onSaveRecentFilesShortcut}
-                  disabled={props.recentFilesShortcutInput === props.recentFilesShortcut || !props.recentFilesShortcutInput.trim()}
+                  disabled={props.recentFilesShortcutInput === props.recentFilesShortcut}
                 >
                   {t('settings.save')}
                 </button>

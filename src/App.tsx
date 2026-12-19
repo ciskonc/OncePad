@@ -118,6 +118,9 @@ function App() {
   const [autoLaunchHidden, setAutoLaunchHidden] = useState(false)
   // 失焦自动隐藏：窗口失去焦点时自动隐藏到托盘
   const [blurToHide, setBlurToHide] = useState(false)
+  // Ported from upstream v1.3.2: copy all editor text to clipboard when the
+  // window is hidden (Alt+Q toggle). Default on; only an explicit false disables.
+  const [copyOnHide, setCopyOnHide] = useState(true)
   // 行号显示：在编辑区最左侧显示行号（默认关闭）
   const [showLineNumbers, setShowLineNumbers] = useState(false)
   // 行号模式：logical=逻辑行号（按换行符分割），visual=视觉行号（软换行后每行都编号）
@@ -447,7 +450,9 @@ function App() {
       setCopyShortcut(config.copyShortcut)
       setCopyShortcutInput(config.copyShortcut)
       // v1.3.0 需求 3：历史文件面板快捷键（默认 Control+Shift+O）
-      const rfShortcut = config.recentFilesShortcut || 'Control+Shift+O'
+      // Ported from upstream v1.3.2 fix: use ?? so an explicit '' (user cleared =
+      // disabled) is preserved; || would fall it back to the default shortcut.
+      const rfShortcut = config.recentFilesShortcut ?? 'Control+Shift+O'
       setRecentFilesShortcut(rfShortcut)
       setRecentFilesShortcutInput(rfShortcut)
       setAlwaysOnTop(config.alwaysOnTop)
@@ -459,6 +464,8 @@ function App() {
       // v1.4.4：窗口重建机制下配置值与窗口真实状态必然一致，WCO 判定以配置为准
       setWcoVisible(config.showSystemWindow === true)
       setBlurToHide(config.blurToHide === true)
+      // Ported from upstream v1.3.2: copy-on-hide (default on, only explicit false disables)
+      setCopyOnHide(config.copyOnHide !== false)
       setShowLineNumbers(config.showLineNumbers === true)
       setLineNumberMode(config.lineNumberMode === 'visual' ? 'visual' : 'logical')
       // ★ M1 ④：Typora 式空行（默认关，D11）
@@ -1427,6 +1434,12 @@ function App() {
   const handleBlurToHideChange = useCallback((enabled: boolean) => {
     setBlurToHide(enabled)
     window.electronAPI.settings.set('blurToHide', enabled)
+  }, [])
+
+  // Copy-on-hide switch (ported from upstream v1.3.2; default on)
+  const handleCopyOnHideChange = useCallback((enabled: boolean) => {
+    setCopyOnHide(enabled)
+    window.electronAPI.settings.set('copyOnHide', enabled)
   }, [])
 
   // v1.4.0：显示系统窗口开关（持久化，重启应用后生效）
@@ -2919,6 +2932,8 @@ function App() {
             onAutoLaunchHiddenChange={handleAutoLaunchHiddenChange}
             blurToHide={blurToHide}
             onBlurToHideChange={handleBlurToHideChange}
+            copyOnHide={copyOnHide}
+            onCopyOnHideChange={handleCopyOnHideChange}
             showLineNumbers={showLineNumbers}
             onShowLineNumbersChange={handleShowLineNumbersChange}
             lineNumberMode={lineNumberMode}

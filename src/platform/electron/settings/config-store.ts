@@ -59,7 +59,7 @@ const CONFIG_FIELDS: ReadonlySet<string> = new Set([
   'shortcut', 'newShortcut', 'copyShortcut', 'recentFilesShortcut', 'alwaysOnTop',
   'indentType', 'indentSize', 'fontEn', 'fontCn', 'fontSize', 'fontSplit', 'uiScale',
   'language', 'windowBounds', 'closeLastWindowBehavior', 'draftTtlDays', 'autoLaunch',
-  'autoLaunchHidden', 'showSystemWindow', 'blurToHide', 'defaultWorkspaceId',
+  'autoLaunchHidden', 'showSystemWindow', 'blurToHide', 'copyOnHide', 'defaultWorkspaceId',
   'showLineNumbers', 'lineNumberMode', 'typoraBlankLine', 'editorLineHeight',
   'editorPadding', 'showMinimap', 'navbarButtons', 'showDebugTab',
   'enableSequenceSuggestion', 'seqAcceptOnTab', 'seqAcceptOnEnter',

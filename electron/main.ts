@@ -15,7 +15,7 @@ import { installCsp } from '../src/platform/electron/csp'
 //   配置模型/规范化、StorePort 文件实现、设置类 IPC 注册均落在 settings/ 下。
 import { createConfigStore, type ConfigStore } from '../src/platform/electron/settings/config-store'
 import { registerSettingsIpc } from '../src/platform/electron/settings/ipc-settings'
-import { normalizeFontName, DEFAULT_SHORTCUT } from '../src/platform/electron/settings/config-normalize'
+import { normalizeFontName, DEFAULT_SHORTCUT, shouldCopyOnHide } from '../src/platform/electron/settings/config-normalize'
 import type { AppConfig } from '../src/core/model/index'
 import { validateNote } from '../src/core/config/schema'
 import type { FileMeta } from '../src/core/kernel/ports/fs'
@@ -1469,8 +1469,13 @@ function toggleWindow() {
   const visibleWindows = allWindows.filter(w => w.isVisible())
   if (visibleWindows.length > 0) {
     // 有可见窗口 → 隐藏所有窗口
+    // Ported from upstream v1.3.2: the copy-on-hide step is gated by the
+    // copyOnHide switch (default on; only an explicit false disables it, see
+    // shouldCopyOnHide). When off, hiding no longer overwrites the clipboard.
+    // No other hide path changes (blur-to-hide / hide-window IPC / close-window
+    // never copied text; the close event still copies on a real close).
     const lastWin = getLastWindow()
-    if (lastWin) {
+    if (lastWin && shouldCopyOnHide(configStore.readConfig())) {
       const text = windowTexts.get(lastWin.id) || ''
       copyText(text)
     }
@@ -1495,7 +1500,13 @@ function toggleWindow() {
 
 function copyText(text: string) {
   if (text.trim()) {
-    clipboard.writeText(text)
+    // Electron 44+: clipboard.writeText returns a Promise (async clipboard API).
+    // Handle the rejection by logging it so a clipboard failure never becomes an
+    // unhandled rejection / uncaught exception. Fire-and-forget (no await) keeps
+    // the existing hide/close timing unchanged.
+    void clipboard.writeText(text).catch((err) => {
+      writeErrorLog('ERROR', `copyText: clipboard.writeText failed: ${err}`)
+    })
   }
 }
 

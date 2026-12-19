@@ -123,9 +123,15 @@ export function normalizeConfig(saved: any): AppConfig {
           ? saved.copyShortcut
           : DEFAULT_COPY_SHORTCUT,
     recentFilesShortcut:
-      typeof saved.recentFilesShortcut === 'string' && SHORTCUT_VALIDATOR.test(saved.recentFilesShortcut)
-        ? saved.recentFilesShortcut
-        : DEFAULT_RECENT_FILES_SHORTCUT,
+      // Ported from upstream v1.3.2 fix: empty string is allowed (user
+      // explicitly cleared = disabled), aligned with newShortcut / copyShortcut.
+      // Before this, a cleared '' failed SHORTCUT_VALIDATOR and fell back to the
+      // default, so the settings panel showed Control+Shift+O again after restart.
+      typeof saved.recentFilesShortcut === 'string' && saved.recentFilesShortcut === ''
+        ? '' // empty allowed (explicit clear = disable)
+        : typeof saved.recentFilesShortcut === 'string' && SHORTCUT_VALIDATOR.test(saved.recentFilesShortcut)
+          ? saved.recentFilesShortcut
+          : DEFAULT_RECENT_FILES_SHORTCUT,
     alwaysOnTop: saved.alwaysOnTop === true,
     indentType: saved.indentType === 'tab' ? 'tab' : 'space',
     indentSize: [2, 4, 6, 8].includes(Number(saved.indentSize)) ? Number(saved.indentSize) : 2,
@@ -170,6 +176,10 @@ export function normalizeConfig(saved: any): AppConfig {
     showSystemWindow: saved.showSystemWindow === true,
     // Must load blurToHide explicitly, otherwise newWin.on('blur') always sees undefined
     blurToHide: saved.blurToHide === true,
+    // Ported from upstream v1.3.2: copy-on-hide switch (default ON, only an
+    // explicit false disables). Lenient `!== false` so a missing key (legacy
+    // config / default branch) keeps the feature enabled. See shouldCopyOnHide.
+    copyOnHide: saved.copyOnHide !== false,
     // Must load defaultWorkspaceId explicitly, otherwise new notes ignore it
     defaultWorkspaceId: typeof saved.defaultWorkspaceId === 'string' ? saved.defaultWorkspaceId : '',
     // Line numbers (default off)
@@ -222,6 +232,20 @@ export function normalizeConfig(saved: any): AppConfig {
       ? saved.fileAssociationGroups.filter((g: unknown) => typeof g === 'string')
       : [],
   }
+}
+
+/**
+ * Pure decision function for the main-process hide path (ported from upstream
+ * v1.3.2): should the editor text be copied to the clipboard when the window is
+ * hidden? Enabled by default; disabled ONLY by an explicit `false`. Extracted so
+ * the hide path in electron/main.ts has a single unit-testable predicate with no
+ * Electron dependency (the main process just calls this).
+ *
+ * Tolerates undefined / null config and a missing copyOnHide key (the default
+ * branch of defaultConfig() does not persist the key) -- both mean "on".
+ */
+export function shouldCopyOnHide(config: Pick<AppConfig, 'copyOnHide'> | undefined | null): boolean {
+  return config?.copyOnHide !== false
 }
 
 /**
