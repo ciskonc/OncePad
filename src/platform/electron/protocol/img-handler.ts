@@ -7,6 +7,7 @@
 // 状态码口径（方案 §1.1）：
 //   - 解析 invalid（穿越 / 非图片扩展名 / 非法 host）→ 403
 //   - 文件不存在 / 是目录 → 404
+//   - 超过单张大小上限（EBIGFILE；stat.size 检查，不读文件体）→ 413
 //   - 读取抛非 ENOENT 类错误（如 EACCES）→ 500
 //
 // 响应头（方案 §1.1）：
@@ -21,22 +22,42 @@
 
 import path from 'node:path'
 import fsp from 'node:fs/promises'
+import type { Stats } from 'node:fs'
 import { parseImgUri, extOf, isImageExt, normalizeExt, contentTypeForExt } from './img-uri'
+// 大小上限与图库写入共享同一常量（asset-store 的 MAX_ASSET_BYTES），避免魔法数漂移。
+import { MAX_ASSET_BYTES } from '../assets/asset-store'
 
 /** 读字节函数：返回 null 表示不存在 / 是目录；抛异常表示 IO 错误。 */
 export type ImgReadBytes = (absPath: string) => Promise<Uint8Array | null>
 
 /**
- * 默认读字节实现：stat 判文件 → readFile。
+ * 默认读字节实现：stat 判文件 → 大小检查 → readFile。
  * ENOENT / ENOTDIR（路径中有非目录段）返回 null（→ 404）；其余错误抛出（→ 500）。
+ * stat.size 超过 maxBytes 时抛 code:'EBIGFILE' 且不读文件体（→ handler 413）：
+ * 恶意笔记可引用白名单扩展名的超大本地文件，全量读入会内存暴涨 / OOM（P2-1）。
  */
-export async function fsReadBytes(absPath: string): Promise<Uint8Array | null> {
+export async function fsReadBytes(
+  absPath: string,
+  maxBytes: number = MAX_ASSET_BYTES,
+): Promise<Uint8Array | null> {
+  let stat: Stats
   try {
-    const stat = await fsp.stat(absPath)
-    if (!stat.isFile()) return null
+    stat = await fsp.stat(absPath)
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException)?.code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    throw e
+  }
+  if (!stat.isFile()) return null
+  if (stat.size > maxBytes) {
+    // 大文件 DoS 护栏：超限直接拒绝，不读文件体（handler 据此回 413）。
+    throw Object.assign(new Error(`file exceeds ${maxBytes} bytes`), { code: 'EBIGFILE' })
+  }
+  try {
     const buf = await fsp.readFile(absPath)
     return new Uint8Array(buf)
   } catch (e) {
+    // stat 与 readFile 之间文件被删 / 段变非目录（竞态）：与 stat 阶段同口径。
     const code = (e as NodeJS.ErrnoException)?.code
     if (code === 'ENOENT' || code === 'ENOTDIR') return null
     throw e
@@ -48,6 +69,9 @@ export interface ImgHandlerDeps {
   noteRoot: string
   /** 读字节实现（默认 fsReadBytes；单测注入假实现）。 */
   readBytes?: ImgReadBytes
+  /** 单张图片字节上限（缺省 MAX_ASSET_BYTES = 20 MB）；仅约束默认 fsReadBytes 路径，
+   *  stat.size 超限 → EBIGFILE → 413。单测可注入小值用普通小文件触发。 */
+  maxBytes?: number
 }
 
 /** 错误响应统一头（不泄漏细节；nosniff / no-store 与成功响应一致）。 */
@@ -86,7 +110,8 @@ function imageResponse(bytes: Uint8Array, ext: string): Response {
 export function createImgHandler(deps: ImgHandlerDeps) {
   const noteRoot = path.resolve(deps.noteRoot)
   const notePrefix = noteRoot + path.sep
-  const readBytes: ImgReadBytes = deps.readBytes ?? fsReadBytes
+  const maxBytes = deps.maxBytes ?? MAX_ASSET_BYTES
+  const readBytes: ImgReadBytes = deps.readBytes ?? ((p) => fsReadBytes(p, maxBytes))
 
   return async function handleImgRequest(request: Request): Promise<Response> {
     const parsed = parseImgUri(request.url)
@@ -107,7 +132,9 @@ export function createImgHandler(deps: ImgHandlerDeps) {
     let bytes: Uint8Array | null
     try {
       bytes = await readBytes(absPath)
-    } catch {
+    } catch (e) {
+      // EBIGFILE：stat.size 超过上限（文件体未读）→ 413；其余 IO 错误仍 500。
+      if ((e as NodeJS.ErrnoException)?.code === 'EBIGFILE') return errorResponse(413)
       return errorResponse(500)
     }
     if (bytes === null) return errorResponse(404)

@@ -28,9 +28,11 @@ import crypto from 'node:crypto'
 import type { AssetStorePort } from '../../../core/kernel/ports/assets'
 import type { AssetSaveRequest, AssetSaveResult } from '../../../types'
 import { normalizeExt, isImageExt, parseImgUri } from '../protocol/img-uri'
+import { MAX_ASSET_BYTES } from './asset-store'
 
-/** 单张图片大小上限：20 MB（方案 §1.3；与 asset-store 一致）。 */
-export const MAX_ASSET_BYTES = 20 * 1024 * 1024
+// 单张图片大小上限：20 MB（方案 §1.3）。单一来源 = asset-store 的 MAX_ASSET_BYTES
+// （协议读取护栏 img-handler 亦复用该常量），此处仅 re-export 保持既有导入面。
+export { MAX_ASSET_BYTES }
 
 /** noteId 合法形态（方案 §1.3）。 */
 const NOTE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/

@@ -7,11 +7,13 @@
 //   - 403：路径穿越（编码变体）、非图片扩展名（note 与 doc）、非法 host
 //   - 404：文件不存在 / 是目录（readBytes 返回 null）
 //   - 500：readBytes 抛非 ENOENT 类错误（如 EACCES）
+//   - 413：文件超过 maxBytes 上限（P2-1 大小护栏；注入小上限 + 小文件触发，
+//     不造真大文件）；恰等于上限放行；超限不读文件体（spy 断言 readFile 未调）
 //   - note 分支交给 readBytes 的绝对路径 = resolve(noteRoot, noteId, fileName)
 //   - fsReadBytes：正常文件 / 不存在 / 目录
 // ============================================================================
 
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import path from 'node:path'
 import os from 'node:os'
 import fsp from 'node:fs/promises'
@@ -162,6 +164,54 @@ describe('img handler — 错误状态码', () => {
     })
     const res = await handler(new Request('oncepad-img://note/n1/a.png'))
     expect(res.status).toBe(500)
+  })
+})
+
+// ============================================================================
+// 413 大小护栏（P2-1）：默认 readBytes（真实 fsReadBytes）+ 注入小 maxBytes，
+// 用 20 字节小文件触发，不造真大文件
+// ============================================================================
+
+describe('img handler — 413 大小护栏（P2-1）', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'oncepad-img-max-'))
+    await fsp.mkdir(path.join(dir, 'n1'))
+  })
+
+  afterEach(async () => {
+    await fsp.rm(dir, { recursive: true, force: true })
+  })
+
+  it('文件超过 maxBytes → 413（错误响应头与现有一致：nosniff / no-store）', async () => {
+    await fsp.writeFile(path.join(dir, 'n1', 'a.png'), new Uint8Array(20))
+    const handler = createImgHandler({ noteRoot: dir, maxBytes: 10 })
+    const res = await handler(new Request('oncepad-img://note/n1/a.png'))
+    expect(res.status).toBe(413)
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+  })
+
+  it('恰等于 maxBytes → 200 放行（上限是 > 拒绝，= 放行）', async () => {
+    await fsp.writeFile(path.join(dir, 'n1', 'a.png'), new Uint8Array(20))
+    const handler = createImgHandler({ noteRoot: dir, maxBytes: 20 })
+    const res = await handler(new Request('oncepad-img://note/n1/a.png'))
+    expect(res.status).toBe(200)
+    expect(new Uint8Array(await res.arrayBuffer())).toHaveLength(20)
+  })
+
+  it('超限不读文件体：EBIGFILE 在 readFile 之前抛出（readFile 未被调用）', async () => {
+    await fsp.writeFile(path.join(dir, 'n1', 'a.png'), new Uint8Array(20))
+    const spy = vi.spyOn(fsp, 'readFile')
+    try {
+      const handler = createImgHandler({ noteRoot: dir, maxBytes: 10 })
+      const res = await handler(new Request('oncepad-img://note/n1/a.png'))
+      expect(res.status).toBe(413)
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 
