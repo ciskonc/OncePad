@@ -535,6 +535,7 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
             prev: () => null,
             replaceCurrent: () => false,
             replaceAll: () => 0,
+            setAnchor: () => {},
             dispose: () => {},
           }
         }

@@ -59,6 +59,14 @@ export interface SearchSession extends Disposable {
   prev(): SearchMatch | null
   replaceCurrent(text: string): boolean
   replaceAll(text: string): number
+  /**
+   * ★ M2-e：设置导航锚点（navAnchor 下沉通道）。
+   * next/prev 以 anchor 为起点查找（next=from>anchor 第一个，prev=from<anchor 最后一个，均回卷）。
+   * UI 侧 useSearchReplace 维护 navAnchor 状态（首次搜索 caret-based 定位、resetNavAnchor 后
+   * 的 caret 回退、U12 换词对齐），必须能把锚点同步给会话，否则会话 next/prev 起点与 UI
+   * 当前定位错位（首次 next 空转 / caret 回退失效）。纯增量方法，不改 next/prev 语义。
+   */
+  setAnchor(pos: number): void
 }
 
 // ---------------------------------------------------------------------------

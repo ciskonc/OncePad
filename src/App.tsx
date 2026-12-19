@@ -724,7 +724,11 @@ function App() {
   })
 
   // v1.1.0：文件是否已修改（dirty 状态检测）
-  const isFileDirty = fileInfo && text !== lastSavedText
+  // ★ M2-e：dirty 真相源 = 内核 kernel.dirty()（EditorHandle.dirty() 透出，当前文本
+  //   !== 保存基线）。保存基线由各保存点 markSaved() 刷新、打开/切换文档由 kernel.open
+  //   重置。编辑器未挂载（首帧 editorRef.current=null）时回退 text!==lastSavedText，
+  //   挂载前语义不变；setLastSavedText 保留用于触发重渲染。
+  const isFileDirty = fileInfo && (editorRef.current?.dirty() ?? (text !== lastSavedText))
 
   // v1.1.3 修复 Bug M-2：state ref 镜像，让 checkUnsavedAndExecute 读取最新 state 而非闭包捕获值
   // 根因：checkUnsavedAndExecute 依赖 [fileInfo, isFileDirty, currentNote, text, saveCurrentNote]，
@@ -1777,6 +1781,9 @@ function App() {
       const result = await window.electronAPI.saveFile(fileInfo.filePath, text, fileMeta ?? undefined)
       if (result.success) {
         setLastSavedText(text)
+        // ★ M2-e：documentId 不变（同一文件），kernel.open 不触发；显式刷新内核保存
+        //   基线，否则 isFileDirty 仍按旧基线判为 dirty
+        editorRef.current?.markSaved()
       } else {
         // v1.1.2 修复 Bug S-3：保存失败时中止后续动作，避免数据丢失
         alert(`保存失败：${result.error || '未知错误'}`)
@@ -1857,6 +1864,9 @@ function App() {
     if (result.success && result.filePath && result.fileName) {
       setFileInfo({ filePath: result.filePath, fileName: result.fileName })
       setLastSavedText(text)
+      // ★ M2-e：另存为后 documentId 变化通常会触发 kernel.open 重置基线；显式
+      //   markSaved 兜底（documentId 不变的边界），确保 isFileDirty 归 false
+      editorRef.current?.markSaved()
       window.electronAPI.setWindowFile(result.filePath)
       // v1.1.1 修复 Bug 2：另存为成功后也显示 toast 反馈
       setToastMessage(t('editor.saved'))
@@ -2021,6 +2031,9 @@ function App() {
       setText(result.text ?? result.content)
       setFileMeta(result.meta ?? fileMeta)
       setLastSavedText(result.content)
+      // ★ M2-e：外部重载 documentId 不变（同一文件），kernel.open 不触发；重载后
+      //   磁盘内容=编辑内容，显式 markSaved 归 false（视为已保存）
+      editorRef.current?.markSaved()
       setExternalChange(null)
       setToastMessage(t('file.externalChange.reloaded'))
       safeTimeout(() => { setToastMessage(null) }, 1500)

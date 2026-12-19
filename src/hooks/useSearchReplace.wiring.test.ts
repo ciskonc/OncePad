@@ -22,6 +22,8 @@ import type { RefObject } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { useSearchReplace } from './useSearchReplace'
 import type { EditorHandle } from '../components/CodeMirrorEditor'
+// ★ M2-e：stub 补 search 契约方法所需 —— useSearchReplace 改经 editor.search 建会话
+import { createSearchSession } from '../core/kernel/cm6/search'
 
 type SearchApi = ReturnType<typeof useSearchReplace>
 
@@ -47,6 +49,21 @@ function makeStubEditor(doc: string, caret: number) {
     focus: () => {
       observed.focusCalls++
     },
+    // ★ M2-e：补 search 契约方法 —— useSearchReplace 改经 editor.search 建会话驱动
+    //   匹配/导航/替换。stub 用 core createSearchSession 提供真实会话语义
+    //   （仅补契约方法，不改动本文件任何断言）。
+    search: (q: string, o: { caseSensitive: boolean; wholeWord: boolean; regex: boolean }) =>
+      createSearchSession(
+        {
+          getText: () => text,
+          replaceRange: (from: number, to: number, txt: string) => {
+            text = text.slice(0, from) + txt + text.slice(to)
+            return true
+          },
+        },
+        q,
+        o,
+      ),
     /** 模拟用户手动移动光标（非 hook 触发，区别于 setSelection 的导航定位） */
     userMoveTo: (pos: number) => {
       sel = { from: pos, to: pos }

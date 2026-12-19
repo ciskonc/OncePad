@@ -19,9 +19,8 @@ import type { EditorHandle } from '../components/CodeMirrorEditor'
 import {
   findMatches as coreFindMatches,
   nextIndexByAnchor,
-  prevIndexByAnchor,
 } from '../core/kernel/cm6/search'
-import type { SearchMatch } from '../core/kernel/contracts'
+import type { SearchMatch, SearchSession } from '../core/kernel/contracts'
 
 /** 搜索选项 */
 export interface SearchOptions {
@@ -103,34 +102,31 @@ export function useSearchReplace(params: {
     return editor.getSelection().from
   }, [params.editorRef])
 
-  /**
-   * 核心匹配（★ P0-2：委托 core/kernel/cm6/search.ts 的 findMatches，
-   * 删除本文件的副本）。仅做形状适配：core SearchMatch{from,to,line} →
-   * hook Match{start,end,text,line}（text 从源文本切片补回）。
-   */
-  const findMatches = useCallback((text: string, query: string, options: SearchOptions): { matches: Match[]; error: string | null } => {
-    const r = coreFindMatches(text, query, {
+  // ★ M2-e：搜索会话句柄（经内核契约 editor.search 创建；query/options/text
+  //   变化时重建，closeSearch 时销毁）。匹配 / 导航 / 替换的唯一真相源 = 会话。
+  const sessionRef = useRef<SearchSession | null>(null)
+
+  /** ★ M2-e：经内核契约 search 创建/重建会话（先 dispose 旧会话） */
+  const createSession = useCallback((query: string, options: SearchOptions): SearchSession | null => {
+    const editor = params.editorRef.current
+    if (!editor || !query) return null
+    sessionRef.current?.dispose()
+    const session = editor.search(query, {
       caseSensitive: options.caseSensitive,
       wholeWord: options.wholeWord,
       regex: options.regex,
     })
-    const matches = r.matches.map((m) => ({ start: m.from, end: m.to, text: text.slice(m.from, m.to), line: m.line }))
-    return { matches, error: r.error }
+    sessionRef.current = session
+    return session
+  }, [params.editorRef])
+
+  /** 形状适配：core SearchMatch{from,to,line} → hook Match{start,end,text,line}（text 从源文本切片补回） */
+  const adaptMatches = useCallback((coreMatches: ReadonlyArray<SearchMatch>, text: string): Match[] => {
+    return coreMatches.map((m) => ({ start: m.from, end: m.to, text: text.slice(m.from, m.to), line: m.line }))
   }, [])
 
-  /** 下一个匹配索引（★ P0-2：委托 core nextIndexByAnchor，navAnchor 回卷语义单一来源） */
-  const findNextByAnchor = useCallback((matches: Match[], anchor: number): { index: number; anchor: number } => {
-    if (matches.length === 0) return { index: -1, anchor: -1 }
-    const idx = nextIndexByAnchor(matches.map((m): SearchMatch => ({ from: m.start, to: m.end, line: m.line })), anchor)
-    return { index: idx, anchor: matches[idx].start }
-  }, [])
-
-  /** 上一个匹配索引（★ P0-2：委托 core prevIndexByAnchor） */
-  const findPrevByAnchor = useCallback((matches: Match[], anchor: number): { index: number; anchor: number } => {
-    if (matches.length === 0) return { index: -1, anchor: -1 }
-    const idx = prevIndexByAnchor(matches.map((m): SearchMatch => ({ from: m.start, to: m.end, line: m.line })), anchor)
-    return { index: idx, anchor: matches[idx].start }
-  }, [])
+  /** 形状适配：hook Match → core SearchMatch（供 core nextIndexByAnchor 复用回卷语义） */
+  const toCoreMatch = useCallback((m: Match): SearchMatch => ({ from: m.start, to: m.end, line: m.line }), [])
 
   /** 打开搜索面板；★ M0b：选中编辑器文本自动填入搜索框 */
   const openSearch = useCallback((showReplace: boolean) => {
@@ -149,6 +145,9 @@ export function useSearchReplace(params: {
   }, [params.editorRef])
 
   const closeSearch = useCallback(() => {
+    // ★ M2-e：关闭面板时销毁搜索会话
+    sessionRef.current?.dispose()
+    sessionRef.current = null
     setState(s => ({ ...s, isActive: false, matches: [], currentIndex: -1, navAnchor: -1 }))
     stateRef.current = { ...stateRef.current, matches: [], currentIndex: -1, navAnchor: -1 }
   }, [])
@@ -169,14 +168,21 @@ export function useSearchReplace(params: {
     setState(s => ({ ...s, options: { ...s.options, [key]: value } }))
   }, [])
 
-  /** 导航到上/下一个匹配（navAnchor 语义，v1.3.2） */
+  /**
+   * 导航到上/下一个匹配
+   * ★ M2-e：会话驱动 —— 锚点下沉到会话（navAnchor 或 caret 回退），会话
+   *   next()/prev() 以之为起点查找（v1.3.2 回卷语义在会话内），同步 currentIndex/navAnchor/选区。
+   */
   const navigateMatch = useCallback((direction: 'next' | 'prev') => {
-    const matches = stateRef.current.matches
-    if (matches.length === 0) return
+    const editor = params.editorRef.current
+    const session = sessionRef.current
+    if (!editor || !session) return
+    const s = stateRef.current
+    if (s.matches.length === 0) return
+    // 锚点选择：navAnchor>=0 用之；否则 caret 回退（preview 用 -1 = 从头）
     let anchor: number
-    const storedAnchor = stateRef.current.navAnchor
-    if (storedAnchor >= 0) {
-      anchor = storedAnchor
+    if (s.navAnchor >= 0) {
+      anchor = s.navAnchor
     } else if (params.editorMode === 'preview') {
       anchor = -1
     } else {
@@ -184,19 +190,20 @@ export function useSearchReplace(params: {
       if (caret === null) return
       anchor = caret
     }
-    const result = direction === 'next'
-      ? findNextByAnchor(matches, anchor)
-      : findPrevByAnchor(matches, anchor)
-    setState(s => ({ ...s, currentIndex: result.index, navTick: s.navTick + 1, navAnchor: result.anchor }))
-    stateRef.current = { ...stateRef.current, currentIndex: result.index, navTick: stateRef.current.navTick + 1, navAnchor: result.anchor }
+    // ★ 会话驱动：锚点下沉，next/prev 以之为起点（回卷语义在会话内保持）
+    session.setAnchor(anchor)
+    const match = direction === 'next' ? session.next() : session.prev()
+    if (!match) return
+    const matches = s.matches
+    const idx = matches.findIndex((m) => m.start === match.from)
+    const newIndex = idx >= 0 ? idx : 0
+    const nextState = { ...s, currentIndex: newIndex, navTick: s.navTick + 1, navAnchor: match.from }
+    setState(nextState)
+    stateRef.current = nextState
     // ★ M0b：导航后把选区移到目标匹配（CM6）
-    const editor = params.editorRef.current
-    const target = matches[result.index]
-    if (editor && target) {
-      editor.setSelection(target.start, target.end)
-      editor.focus()
-    }
-  }, [findNextByAnchor, findPrevByAnchor, params.editorRef, params.editorMode, caretPos])
+    editor.setSelection(match.from, match.to)
+    editor.focus()
+  }, [params.editorRef, params.editorMode, caretPos])
 
   const resetNavAnchor = useCallback(() => {
     stateRef.current = { ...stateRef.current, navAnchor: -1 }
@@ -204,101 +211,135 @@ export function useSearchReplace(params: {
   }, [])
 
   /**
-   * 替换当前匹配（★ M0b：EditorHandle.replaceRange，CM6 单事务可撤销）。
-   * 替换后用 CM6 最新文本重算 matches（P0-2 语义保留）。
+   * 替换当前匹配
+   * ★ M2-e：替换落内核 applyPatch（单事务，undo 天然支持）；替换后经内核会话
+   *   重算 matches（匹配来源 = 会话），并定位到下一个（回卷语义复用 core nextIndexByAnchor）。
    */
   const replaceCurrent = useCallback(() => {
     const s = stateRef.current
-    if (s.currentIndex < 0 || s.currentIndex >= s.matches.length) return
-    const match = s.matches[s.currentIndex]
     const editor = params.editorRef.current
     if (!editor) return
+    if (s.currentIndex < 0 || s.currentIndex >= s.matches.length) return
+    const match = s.matches[s.currentIndex]
     editor.focus()
-    editor.replaceRange(match.start, match.end, s.replace)
-    const newText = editor.getText()
-    setText(newText)
-    const { matches: freshMatches, error } = findMatches(newText, s.query, s.options)
-    const replaceEndPos = match.start + s.replace.length
+    // ★ M2-e：单事务替换落内核 applyPatch（不再 hook 拼字符串 + replaceRange）
+    editor.applyPatch([{ from: match.start, to: match.end, text: s.replace }])
+    // 替换后基于最新文本重建会话（matches 来源 = 会话）
+    const session = createSession(s.query, s.options)
+    const text = editor.getText()
+    const matches = session ? adaptMatches(session.matches, text) : []
+    // 定位下一个：replacedEnd = 原 from + 替换文本长度；找 >= replacedEnd 的第一个（回卷）
+    const replacedEnd = match.start + s.replace.length
     let newCurrentIndex = -1
-    if (freshMatches.length > 0) {
-      const nextIdx = freshMatches.findIndex(m => m.start >= replaceEndPos)
-      newCurrentIndex = nextIdx !== -1 ? nextIdx : 0
+    if (matches.length > 0) {
+      newCurrentIndex = nextIndexByAnchor(matches.map(toCoreMatch), replacedEnd - 1)
     }
-    const newAnchor = newCurrentIndex >= 0 ? freshMatches[newCurrentIndex].start : replaceEndPos
-    const nextState = { ...s, matches: freshMatches, currentIndex: newCurrentIndex, regexError: error, navTick: s.navTick + 1, navAnchor: newAnchor }
+    const newAnchor = newCurrentIndex >= 0 ? matches[newCurrentIndex].start : replacedEnd
+    // 会话锚点对齐到新定位（下次 next/prev 起点）
+    session?.setAnchor(newAnchor)
+    const nextState = { ...s, matches, currentIndex: newCurrentIndex, navTick: s.navTick + 1, navAnchor: newAnchor }
     setState(nextState)
     stateRef.current = nextState
-  }, [params.editorRef, findMatches, setText])
+  }, [params.editorRef, createSession, adaptMatches, toCoreMatch])
 
   /**
-   * 全部替换（★ M0b：EditorHandle.setText 单事务替换，CM6 undo 可整体撤销；
-   * 不再需要 v1 的 execCommand + scrollTop 还原技巧）。
+   * 全部替换
+   * ★ M2-e：全部替换落内核 applyPatch（单事务多 patch，一次 undo 整体撤销）；
+   *   matches 取自基于最新文本重算的会话（避免陈旧偏移），不再 hook 拼字符串 + setText。
    */
-  const replaceAll = useCallback(() => {
+  const replaceAll = useCallback((): number => {
     const s = stateRef.current
-    if (!s.query) return
-    const baseText = currentText()
-    const { matches: freshMatches } = findMatches(baseText, s.query, s.options)
-    if (freshMatches.length === 0) return
-    const sortedMatches = [...freshMatches].sort((a, b) => b.start - a.start)
-    let newText = baseText
-    for (const match of sortedMatches) {
-      newText = newText.slice(0, match.start) + s.replace + newText.slice(match.end)
-    }
     const editor = params.editorRef.current
-    if (editor) {
-      editor.setText(newText)
-    } else {
-      setText(newText)
+    if (!editor || !s.query) return 0
+    // ★ 基于最新文本经会话重算 matches（不信任可能陈旧的 state.matches）
+    const session = createSession(s.query, s.options)
+    if (!session) return 0
+    const coreMatches = session.matches
+    if (coreMatches.length === 0) {
+      const nextState = { ...s, matches: [], currentIndex: -1, navAnchor: -1 }
+      setState(nextState)
+      stateRef.current = nextState
+      return 0
     }
-    const { matches: matchesAfter, error: errorAfter } = findMatches(newText, s.query, s.options)
-    const newIndexAfter = matchesAfter.length > 0 ? 0 : -1
-    const nextState = { ...s, matches: matchesAfter, currentIndex: newIndexAfter, regexError: errorAfter, navAnchor: -1 }
+    const count = coreMatches.length
+    // ★ M2-e：全部替换落内核 applyPatch（单事务，一次 undo 整体撤销）
+    editor.applyPatch(coreMatches.map((m) => ({ from: m.from, to: m.to, text: s.replace })))
+    // 替换后重建会话重算 matches + 重置定位
+    const newSession = createSession(s.query, s.options)
+    const text = editor.getText()
+    const matches = newSession ? adaptMatches(newSession.matches, text) : []
+    const nextState = { ...s, matches, currentIndex: matches.length > 0 ? 0 : -1, navTick: s.navTick + 1, navAnchor: -1 }
     setState(nextState)
     stateRef.current = nextState
-    return freshMatches.length
-  }, [params.editorRef, findMatches, setText, currentText])
+    return count
+  }, [params.editorRef, createSession, adaptMatches])
 
   // 副作用：query/options/text 变化时重新搜索（防抖 200ms）
+  // ★ M2-e：匹配来源 = 内核会话（editor.search）；U12 修复 —— navAnchor 始终
+  //   对齐到当前定位的匹配起点，换词 / 文本变化后不再残留旧锚点。
   useEffect(() => {
     if (!state.isActive || !state.query) {
+      // ★ M2-e：面板关闭或空查询时销毁会话
+      sessionRef.current?.dispose()
+      sessionRef.current = null
       setState(s => (s.matches.length === 0 && s.currentIndex === -1 && s.regexError === null
         ? s
         : { ...s, matches: [], currentIndex: -1, regexError: null }))
       return
     }
     const timer = setTimeout(() => {
-      const { matches, error } = findMatches(currentText(), state.query, state.options)
-      setState(s => {
-        if (matches.length === 0) {
-          return { ...s, matches, currentIndex: -1, regexError: error }
-        }
-        let newIndex: number
+      const editor = params.editorRef.current
+      if (!editor) return
+      // ★ M2-e：经内核会话重算匹配（匹配来源 = 会话）
+      const session = createSession(state.query, state.options)
+      if (!session) return
+      const text = editor.getText()
+      const matches = adaptMatches(session.matches, text)
+      // regexError：会话契约不暴露 error，用 core findMatches 补（同一正则，error 一致）
+      const { error } = coreFindMatches(text, state.query, {
+        caseSensitive: state.options.caseSensitive,
+        wholeWord: state.options.wholeWord,
+        regex: state.options.regex,
+      })
+      const s = stateRef.current
+      let newIndex: number
+      let navTick = s.navTick
+      if (matches.length === 0) {
+        newIndex = -1
+      } else {
         const becameNonEmpty = s.matches.length === 0 && matches.length > 0
         if (becameNonEmpty) {
+          // ★ caret-based 定位（会话驱动）：caret 下沉为锚点，next 找 caret 后第一个（回卷）
           const caret = caretPos()
-          newIndex = caret !== null ? findNextByAnchor(matches, caret).index : 0
+          if (caret !== null) {
+            session.setAnchor(caret)
+            const match = session.next()
+            newIndex = match ? matches.findIndex((m) => m.start === match.from) : 0
+          } else {
+            newIndex = 0
+          }
+          if (newIndex < 0) newIndex = 0
+          navTick = s.navTick + 1
         } else if (s.currentIndex >= 0 && s.currentIndex < matches.length) {
           newIndex = s.currentIndex
         } else {
           newIndex = 0
         }
-        return {
-          ...s,
-          matches,
-          currentIndex: newIndex,
-          regexError: error,
-          navTick: becameNonEmpty ? s.navTick + 1 : s.navTick,
-          // ★ 审查修复（缺陷一）：首次搜索定位后 navAnchor 必须与 currentIndex 对齐到
-          //   同一匹配起点。否则 navAnchor 停留在 initialState 的 -1，第一次 next 会走
-          //   caret 回退路径（caret 停在输入末尾 → findNextByAnchor 找不到 → 回卷到 0 →
-          //   计数空转）。v1 靠「搜索定位时把 caret 移到当前匹配」规避，CM6 迁移丢失。
-          navAnchor: becameNonEmpty && matches[newIndex] ? matches[newIndex].start : s.navAnchor,
-        }
-      })
+      }
+      // ★ U12 修复：navAnchor 对齐到当前定位的匹配起点。修复前 becameNonEmpty=false
+      //   时保留 s.navAnchor，换词（非空→非空）或文本变化后锚点停留在旧集合，导航
+      //   起点与新匹配集合错位。-1 仅在无匹配时出现。
+      const navAnchor = matches.length > 0 && newIndex >= 0 && matches[newIndex]
+        ? matches[newIndex].start
+        : -1
+      // 会话锚点对齐到当前定位（下次 next/prev 起点）
+      session.setAnchor(navAnchor)
+      const nextState = { ...s, matches, currentIndex: newIndex, regexError: error, navTick, navAnchor }
+      setState(nextState)
+      stateRef.current = nextState
     }, 200)
     return () => clearTimeout(timer)
-  }, [state.isActive, state.query, state.options, params.text, findMatches, findNextByAnchor, params.editorRef, caretPos, currentText])
+  }, [state.isActive, state.query, state.options, params.text, createSession, adaptMatches, caretPos, params.editorRef])
 
   return {
     state,

@@ -184,6 +184,12 @@ export function createSearchSession(
       current = -1
       return count
     },
+    // ★ M2-e：navAnchor 下沉通道（契约 setAnchor）。UI 侧 useSearchReplace 把
+    //   navAnchor / caret 回退同步给会话，next/prev 即以该锚点为起点（语义不变）。
+    setAnchor(pos: number): void {
+      if (disposed) return
+      anchor = pos
+    },
     dispose() {
       disposed = true
       matches = []
