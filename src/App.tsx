@@ -210,6 +210,12 @@ function App() {
   )
   // ★ M0b：textarea → CM6 EditorHandle（CodeMirrorEditor 的命令式句柄）
   const editorRef = useRef<EditorHandle | null>(null)
+  // ★ M2 修复（P1-1 保存竞态）：handleSaveAs 记下的「刚保存的文本」（仅当路径确实
+  //   变化才记）。另存为成功后 documentId 变化 → CodeMirrorEditor 的同步 effect 会
+  //   kernel.open 把基线重置为**最新** props.text（若等待落盘期间用户继续输入，该
+  //   文本含未落盘输入 → dirty 误判 false）。下方消费 useEffect 在子组件 effect
+  //   （kernel.open）之后执行，用 markSaved(saved) 把基线拉回落盘文本。
+  const pendingSavedTextRef = useRef<string | null>(null)
   // MD 预览区引用，用于切换模式时同步滚动位置
   const previewRef = useRef<HTMLDivElement>(null)
   // 搜索替换功能 hook（v1.3.0；★ M0b 高亮渲染改 CM6 Decoration，overlayRef 移除）
@@ -1743,7 +1749,11 @@ function App() {
       // v1.1.0：更新 lastSavedText 以清除 dirty 状态
       setLastSavedText(text)
       // ★ M1 ⑤：同步内核保存基线（契约 markSaved → kernel.dirty() 归 false）
-      editorRef.current?.markSaved()
+      // ★ M2 修复（P1-1 保存竞态）：传入发起保存时捕获、实际落盘的文本 —— await
+      //   saveFile 期间用户可能继续输入，无参 markSaved 会把基线设成此刻内核文本
+      //   （含未落盘输入）→ dirty 误判 false → 静默丢数据。text 正是本回调传给
+      //   saveFile 的那个值（useCallback 依赖项，发起保存那一刻的 React 文本）。
+      editorRef.current?.markSaved(text)
       // v1.1.1 修复 Bug 2：保存成功后显示 toast 反馈，避免用户无感知
       setToastMessage(t('editor.saved'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
@@ -1797,7 +1807,9 @@ function App() {
         setLastSavedText(text)
         // ★ M2-e：documentId 不变（同一文件），kernel.open 不触发；显式刷新内核保存
         //   基线，否则 isFileDirty 仍按旧基线判为 dirty
-        editorRef.current?.markSaved()
+        // ★ M2 修复（P1-1 保存竞态）：传入实际落盘文本（text = 发起保存时捕获、
+        //   传给 saveFile 的值），避免等待期间新输入被误判为已保存
+        editorRef.current?.markSaved(text)
       } else {
         // v1.1.2 修复 Bug S-3：保存失败时中止后续动作，避免数据丢失
         alert(`保存失败：${result.error || '未知错误'}`)
@@ -1876,11 +1888,22 @@ function App() {
     // ★ M0b：传入 FileMeta —— 另存为保持原编码/行尾/BOM（§9.3）
     const result = await window.electronAPI.saveFileAs(text, suggestedName, fileMeta ?? undefined)
     if (result.success && result.filePath && result.fileName) {
+      const prevPath = fileInfo?.filePath
       setFileInfo({ filePath: result.filePath, fileName: result.fileName })
       setLastSavedText(text)
       // ★ M2-e：另存为后 documentId 变化通常会触发 kernel.open 重置基线；显式
       //   markSaved 兜底（documentId 不变的边界），确保 isFileDirty 归 false
-      editorRef.current?.markSaved()
+      // ★ M2 修复（P1-1 保存竞态）：传入实际落盘文本（text = 发起保存时捕获、传给
+      //   saveFileAs 的值）。注意：路径变化时 documentId 变化 → CodeMirrorEditor 的
+      //   同步 effect 会 kernel.open({text: props.text}) 把基线重置为**最新**文本 ——
+      //   若等待落盘期间用户继续输入，该文本含未落盘输入 → dirty 误判 false。故额外
+      //   用 pendingSavedTextRef 记住落盘文本（仅当路径确实变化才记），由下方消费
+      //   useEffect 在子组件 effect（kernel.open）之后 markSaved(saved) 把基线拉回
+      //   落盘文本（React 保证同一 commit 内子组件 effect 先于父组件 effect 执行）。
+      if (result.filePath !== prevPath) {
+        pendingSavedTextRef.current = text
+      }
+      editorRef.current?.markSaved(text)
       window.electronAPI.setWindowFile(result.filePath)
       // v1.1.1 修复 Bug 2：另存为成功后也显示 toast 反馈
       setToastMessage(t('editor.saved'))
@@ -2054,7 +2077,9 @@ function App() {
       //   dispatch 整体替换，onChange 同步 React text），再 markSaved 把基线设为重载内容；
       //   随后的同步 effect 因 props.text === view.state.doc.toString() 而跳过。
       editorRef.current?.setText(reloaded)
-      editorRef.current?.markSaved()
+      // ★ M2 修复（P1-1）：显式传入重载内容作为保存基线（比无参调用更安全 ——
+      //   无参版取此刻内核文本，此处等价但意图更明确，且不依赖 setText 的时序）
+      editorRef.current?.markSaved(reloaded)
       setExternalChange(null)
       setToastMessage(t('file.externalChange.reloaded'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
@@ -2565,6 +2590,22 @@ function App() {
   //   「草稿首次保存拿到真实 id」属身份升级，组件据此不重建（保留光标与撤销栈）；
   //   「新建」换新草稿 id，仍触发重建。
   const documentId = fileInfo?.filePath ?? currentNoteId ?? draftDocumentId
+
+  // ★ M2 修复（P1-1 保存竞态）：消费 handleSaveAs 记下的「刚保存的文本」。
+  //   React 保证同一 commit 内子组件 effect 先于父组件 effect：documentId 变化时
+  //   CodeMirrorEditor 的同步 effect 先跑 kernel.open（基线被重置为最新 props.text，
+  //   若等待落盘期间用户继续输入，该文本含未落盘部分 → dirty 会被误判 false），
+  //   本 effect 后跑，用 markSaved(saved) 把基线对齐到**实际落盘文本** —— 未落盘的
+  //   输入保持 dirty，关窗/切换文档时会正常弹「未保存」，不被静默吞掉。
+  //   路径未变（覆盖保存）时 handleSaveAs 不记录，本 effect 直接跳过；documentId
+  //   因其它原因变化（打开/切换文档）时 ref 为 null，同样跳过 —— 不影响 kernel.open
+  //   自身的基线重置语义。
+  useEffect(() => {
+    const saved = pendingSavedTextRef.current
+    if (saved === null) return
+    pendingSavedTextRef.current = null
+    editorRef.current?.markSaved(saved)
+  }, [documentId])
 
   return (
     <div className={`app${wcoVisible ? ' wco' : ''}`} onKeyDown={handleKeyDown}>

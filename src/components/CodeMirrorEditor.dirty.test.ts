@@ -175,3 +175,64 @@ describe('M2-e 时序修复 · 先对齐文本、再 markSaved', () => {
     expect(dirty()).toBe(true)
   })
 })
+
+// ============================================================================
+// P1-1 保存竞态修复回归：markSaved(savedText) 基线 = 实际落盘文本
+// ============================================================================
+// 缺陷（三路对抗审查 P1-1）：旧 markSaved() 无参数，把基线设为内核「此刻」文本。
+// 三个保存路径（handleSaveToFile / handleUnsavedDialogSave / handleSaveAs）都在
+// await saveFile(...) 返回之后才调 markSaved() —— 等待期间用户继续输入时，基线被
+// 设成含未落盘新输入的文本 → dirty() 误判 false → 关窗 / 切换文档不弹「未保存」
+// → 静默丢数据（文件模式无自动保存兜底）。
+// 修复：markSaved(savedText?) —— 传参时基线 = 传参值（发起保存时捕获、实际落盘的
+// 文本）；不传参时基线 = 当前文本（与旧行为完全一致）。
+describe('P1-1 保存竞态修复 · markSaved(savedText) 基线 = 落盘文本', () => {
+  it('保存期间继续输入仍判 dirty（修复前：基线=当前文本 → 误判已保存）', () => {
+    text = 'T1'
+    render('file-a')
+    expect(dirty()).toBe(false)
+    // 模拟保存 await 期间用户继续输入：内核文本变为 NEWT1（React text 经 onChange 同步）
+    act(() => {
+      ref.current!.setText('NEWT1')
+    })
+    render('file-a')
+    expect(doc()).toBe('NEWT1')
+    expect(dirty(), '前置：输入后应为 dirty').toBe(true)
+    // 保存返回：传入实际落盘文本（'T1' = 发起保存时捕获的 React 文本）
+    act(() => {
+      ref.current!.markSaved('T1')
+    })
+    // 修复后：基线='T1' ≠ 当前 'NEWT1' → dirty 保持 true（未落盘部分不被吞掉）
+    // 修复前：markSaved 忽略参数 → 基线='NEWT1' → dirty=false → 静默丢数据
+    expect(dirty()).toBe(true)
+  })
+
+  it('对照：无并发输入时 markSaved(落盘文本) 后 dirty() = false', () => {
+    text = 'T1'
+    render('file-a')
+    act(() => {
+      ref.current!.markSaved('T1')
+    })
+    expect(dirty()).toBe(false)
+  })
+
+  it('EditorHandle.markSaved 透传：传参基线=传参值，不传参基线=当前文本', () => {
+    text = 'cur'
+    render('file-a')
+    act(() => {
+      ref.current!.setText('cur-edited')
+    })
+    render('file-a')
+    expect(dirty()).toBe(true)
+    // 传参：基线='saved' ≠ 当前 'cur-edited' → 仍 dirty
+    act(() => {
+      ref.current!.markSaved('saved')
+    })
+    expect(dirty(), '传参时基线=传参值，与当前文本不同则仍 dirty').toBe(true)
+    // 不传参：基线=当前文本 → dirty 归 false（旧行为）
+    act(() => {
+      ref.current!.markSaved()
+    })
+    expect(dirty(), '不传参时基线=当前文本 → dirty 归 false').toBe(false)
+  })
+})

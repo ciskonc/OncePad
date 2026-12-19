@@ -125,8 +125,13 @@ export interface EditorHandle {
   // ★ M1 ⑤：契约方法暴露（UI 经契约驱动，消除契约空化）
   /** 内核 dirty 状态（与保存基线比较） */
   dirty(): boolean
-  /** 保存成功后刷新基线（dirty 归 false） */
-  markSaved(): void
+  /**
+   * 保存成功后刷新基线（dirty 归 false）。
+   * ★ M2 修复（P1-1 保存竞态）：传入「发起保存时捕获、实际落盘的文本」可消除
+   *   「await saveFile 期间用户继续输入 → 基线误设为含未落盘输入的文本」的竞态；
+   *   不传参时基线=当前文本（旧行为）。透传给 kernel.markSaved。
+   */
+  markSaved(savedText?: string): void
   /** 经内核契约创建搜索会话 */
   search(q: string, o: SearchOptions): SearchSession
   /** 经内核契约批量应用补丁（单事务） */
@@ -522,8 +527,8 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       dispatch: (spec) => viewRef.current?.dispatch(spec),
       // ★ M1 ⑤：契约方法暴露（UI 经 IEditorKernel 驱动，消除契约空化）
       dirty: () => kernelRef.current?.dirty() ?? false,
-      markSaved: () => {
-        kernelRef.current?.markSaved()
+      markSaved: (savedText?: string) => {
+        kernelRef.current?.markSaved(savedText)
       },
       search: (q, o): SearchSession => {
         const k = kernelRef.current

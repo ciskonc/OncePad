@@ -237,7 +237,14 @@ export class CM6EditorKernel implements IEditorKernel {
   private _state: EditorState | null = null
   private _view: EditorView | null = null
   private meta: FileMeta = { ...DEFAULT_META }
-  /** 已保存/打开基线文本 —— dirty() 与之比较；保存成功后由 UI 调 markSaved() 刷新 */
+  /**
+   * 已保存/打开基线文本 —— dirty() 与之比较；保存成功后由 UI 调 markSaved() 刷新。
+   * ★ M2 修复（三路对抗审查 P1-1 保存竞态）：保存路径在 await saveFile(...) 返回
+   *   之后才调 markSaved —— 等待期间用户继续输入时，若基线设为「此刻」内核文本，
+   *   会把含未落盘新输入的文本误判为已保存 → dirty() 误为 false → 关窗/切换文档
+   *   不弹「未保存」→ 静默丢数据。故 markSaved 支持传入「发起保存时捕获、实际落盘
+   *   的文本」；不传参时基线=当前文本（与旧行为完全一致）。
+   */
   private baseline = ''
   private mode: 'source' | 'live' = 'source'
   private commands = new Map<string, CommandEntry>()
@@ -436,8 +443,15 @@ export class CM6EditorKernel implements IEditorKernel {
     return this.getText() !== this.baseline
   }
 
-  markSaved(): void {
-    this.baseline = this.getText()
+  /**
+   * 刷新保存基线（dirty 归 false）。
+   * @param savedText 实际落盘的文本（发起保存时捕获）。传入时基线 = 传参值 ——
+   *   消除「await saveFile 期间用户继续输入 → 基线被设成含未落盘输入的文本」的
+   *   竞态（P1-1）；不传时基线 = 当前文本（旧行为，既有调用与测试不受影响）。
+   *   用 ?? 而非 ||：空串是合法落盘文本（保存空文件后基线应为空），不回退。
+   */
+  markSaved(savedText?: string): void {
+    this.baseline = savedText ?? this.getText()
   }
 
   search(q: string, o: SearchOptions): SearchSession {
