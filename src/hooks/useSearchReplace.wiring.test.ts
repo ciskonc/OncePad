@@ -119,7 +119,6 @@ function setup(doc: string, caret: number) {
   const apiRef: { current: SearchApi | null } = { current: null }
   const params = {
     text: doc,
-    onTextChange: () => {},
     editorRef: { current: editor.handle } as RefObject<EditorHandle | null>,
     editorMode: 'code' as const,
   }

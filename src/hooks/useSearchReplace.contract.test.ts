@@ -49,8 +49,6 @@ function ContractHarness(props: {
   const [text, setText] = useState(props.initialText)
   const api = useSearchReplace({
     text,
-    onTextChange: setText,
-    setText,
     editorRef,
     editorMode: 'code',
   })

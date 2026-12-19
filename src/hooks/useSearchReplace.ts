@@ -76,10 +76,11 @@ const initialState: SearchState = {
  */
 export function useSearchReplace(params: {
   text: string
-  onTextChange: (text: string) => void
   /** ★ M0b：CM6 编辑器句柄（替代 v1 的 textareaRef） */
   editorRef: RefObject<EditorHandle | null>
-  setText?: (text: string) => void
+  // ★ M2 收尾：三路审查 C3 —— 原 `onTextChange` / `setText` 两个入参在 M2-e 之后已无
+  //   任何消费点（匹配 / 导航 / 替换全部经 editor.search() 会话与 editor.applyPatch），
+  //   已删除；App 与测试的调用处同步清理。
   editorMode?: 'code' | 'preview'
 }) {
   const [state, setState] = useState<SearchState>(initialState)

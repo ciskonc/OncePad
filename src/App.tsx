@@ -221,8 +221,6 @@ function App() {
   // 搜索替换功能 hook（v1.3.0；★ M0b 高亮渲染改 CM6 Decoration，overlayRef 移除）
   const searchReplace = useSearchReplace({
     text,
-    onTextChange: setText,
-    setText,
     editorRef,
     // v1.3.2 P1 修复：传入 editorMode 让 hook 在 preview 模式下用 navAnchor 计算 navigate
     editorMode,
