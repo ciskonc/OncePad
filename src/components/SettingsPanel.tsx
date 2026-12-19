@@ -466,9 +466,9 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <div className="settings-item">
               <div className="settings-row">
                 <div>
-                  <div className="settings-label">{t('settings.copyOnHide', '隐藏时自动复制文本')}</div>
+                  <div className="settings-label">{t('settings.copyOnHide')}</div>
                   <div className="setting-description">
-                    {t('settings.copyOnHideDesc', '隐藏窗口时（如按 Alt+Q）自动将编辑区全部文本复制到剪贴板；关闭后隐藏不再覆盖剪贴板内容')}
+                    {t('settings.copyOnHideDesc')}
                   </div>
                 </div>
                 <label className="switch">
