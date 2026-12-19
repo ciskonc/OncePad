@@ -64,6 +64,8 @@ import type {
   KeyBinding,
   Disposable,
 } from '../core/kernel/contracts'
+// ★ M3-c：图片文件判定助手（drop 拦截用；纯逻辑，见 lib/image-insert）
+import { isImageFileLike } from '../lib/image-insert'
 
 // ---------------------------------------------------------------------------
 // 草稿文档标识（★ M1 对抗审查 P1 修复）
@@ -237,6 +239,10 @@ export interface CodeMirrorEditorProps {
   lazyFeatureStates?: LazyFeatureStates
   /** ★ M2-b：懒加载 UI 文案（App 用 i18n t() 生成后注入；core 不含文案字符串） */
   lazyLabels?: LazyLabels
+  /** ★ M3-c：纯图片粘贴回调（剪贴板有 image/* 文件项且无纯文本时触发；App 落盘并插入引用） */
+  onImagePaste?: (file: File) => void
+  /** ★ M3-c：拖入图片文件回调（dataTransfer.files 含图片文件时触发；App 逐张落盘并插入引用） */
+  onImageDrop?: (files: File[]) => void
 }
 
 // ---------------------------------------------------------------------------
@@ -299,6 +305,50 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
           scroll: () => {
             propsRef.current.onScroll?.()
             return false
+          },
+          // ★ M3-c：图片粘贴 / 拖拽拦截（m3-plan §2.1；设计书 §9.2）。
+          //   处理器经 uiCompartment 注册，先于 CM6 内置 paste / drop 执行
+          //   （computeHandlers 把内置 handlers 追加在插件处理器之后）：
+          //   - paste：纯图片粘贴（有 image/* 文件项且无纯文本）→ preventDefault 交
+          //     onImagePaste（App 落盘插入引用）；带纯文本的粘贴放行（文本优先，内置处理）；
+          //   - drop：拖入图片文件 → 必须 preventDefault（否则 Electron 把文件当导航、
+          //     CM6 内置 drop 把文件 readAsText 插入），并 stopPropagation 阻断 App 容器级
+          //     「拖拽打开文件」把图片误当文本文件打开；非图片放行（保留拖拽打开 .md 等）。
+          paste: (event) => {
+            const data = (event as ClipboardEvent).clipboardData
+            if (!data || !data.items) return false
+            // 纯文本优先：剪贴板含纯文本时不接管（交 CM6 内置粘贴，文本粘贴不受影响）
+            if (data.getData('text/plain')) return false
+            let imageItem: DataTransferItem | null = null
+            for (let i = 0; i < data.items.length; i++) {
+              const item = data.items[i]
+              if (item && item.kind === 'file' && item.type.startsWith('image/')) {
+                imageItem = item
+                break
+              }
+            }
+            if (!imageItem) return false
+            const file = imageItem.getAsFile()
+            if (!file) return false
+            event.preventDefault()
+            propsRef.current.onImagePaste?.(file)
+            return true
+          },
+          drop: (event) => {
+            const files = (event as DragEvent).dataTransfer?.files
+            if (!files || files.length === 0) return false
+            let hasImage = false
+            for (let i = 0; i < files.length; i++) {
+              if (isImageFileLike(files[i])) {
+                hasImage = true
+                break
+              }
+            }
+            if (!hasImage) return false
+            event.preventDefault()
+            event.stopPropagation()
+            propsRef.current.onImageDrop?.(Array.from(files))
+            return true
           },
         }),
       )

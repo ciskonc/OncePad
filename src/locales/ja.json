@@ -48,7 +48,9 @@
     "lazyLoading": "読み込み中…",
     "lazyLoadFailed": "読み込みに失敗しました",
     "lightboxClose": "閉じる",
-    "lightboxImage": "画像"
+    "lightboxImage": "画像",
+    "imageSavedToGallery": "画像をノートギャラリーに保存しました（ドキュメントフォルダは読み取り専用）",
+    "imageInsertFailed": "画像を挿入できませんでした"
   },
   "notes": {
     "title": "メモ",

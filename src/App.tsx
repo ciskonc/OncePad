@@ -24,6 +24,8 @@ import { NotesPanel, type NoteFilter } from './components/NotesPanel'
 import { EditorArea, type OutlineItem } from './components/EditorArea'
 import { createDraftDocumentId } from './components/CodeMirrorEditor'
 import type { EditorHandle } from './components/CodeMirrorEditor'
+// ★ M3-c：粘贴 / 拖拽图片落盘并插入引用的纯逻辑（扩展名判定 / 基名清洗 / 单事务插入）
+import { extFromImageFile, baseNameFromImageFile, insertImageRef } from './lib/image-insert'
 import { SearchReplacePanel } from './components/SearchReplacePanel'
 import { useSearchReplace } from './hooks/useSearchReplace'
 // ★ M1 ⑥：静默懒加载入口（探测 → 规划 → 动态 import，§7.1 / §24.4 前置 9）
@@ -2097,6 +2099,53 @@ function App() {
     e.preventDefault()
   }, [])
 
+  // ★ M3-c：粘贴 / 拖拽图片落盘并插入引用（m3-plan §2.3；设计书 §9.2）
+  //   归属规则（同 assets.save IPC 契约）：外部文件（fileInfo.filePath 有值）→
+  //   <文档目录>/assets/；内部便签 / 草稿 → 内部图库（noteId）。草稿期图片存在草稿 key
+  //   下（已知限制：草稿 key 为会话级 id，笔记保存后引用 URI 仍有效，但图库目录名带
+  //   draft 前缀）。成功 → 单事务插入 ![alt](ref)（可撤销）；文档目录只读降级内部图库
+  //   → toast 提示；失败 → toast 提示（code 不直接展示给用户）。多张按顺序逐张处理。
+  const handleImageDrop = useCallback((files: File[]) => {
+    void (async () => {
+      for (const file of files) {
+        const ext = extFromImageFile(file)
+        if (!ext) continue // 白名单外跳过（CM drop 层已过滤，此处双保险）
+        const baseName = baseNameFromImageFile(file)
+        let data: Uint8Array
+        try {
+          data = new Uint8Array(await file.arrayBuffer())
+        } catch {
+          setToastMessage(t('editor.imageInsertFailed'))
+          safeTimeout(() => { setToastMessage(null) }, 3000)
+          continue
+        }
+        // 归属：外部文件 → docPath（assets/ 目录）；内部便签 / 草稿 → noteId（内部图库）
+        const docPath = fileInfo?.filePath ?? null
+        const noteId =
+          docPath === null
+            ? currentNoteId ?? ('draft-' + draftDocumentId.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 40))
+            : null
+        const result = await window.electronAPI.assets.save({ noteId, docPath, data, ext, baseName })
+        if (result.success && result.ref) {
+          insertImageRef(editorRef.current, result.ref, baseName)
+          if (result.fallback === 'READONLY_DIR') {
+            // 文档目录只读 → 已降级存入内部图库，提示用户
+            setToastMessage(t('editor.imageSavedToGallery'))
+            safeTimeout(() => { setToastMessage(null) }, 3000)
+          }
+        } else {
+          setToastMessage(t('editor.imageInsertFailed'))
+          safeTimeout(() => { setToastMessage(null) }, 3000)
+        }
+      }
+    })()
+  }, [fileInfo?.filePath, currentNoteId, draftDocumentId, t, safeTimeout])
+
+  // paste：单图（CodeMirrorEditor 已过滤纯图片粘贴；带文本的粘贴不在此路径）
+  const handleImagePaste = useCallback((file: File) => {
+    handleImageDrop([file])
+  }, [handleImageDrop])
+
   // v1.3.0 需求 2：监听主进程的 file:external-change 事件，弹窗提示用户
   useEffect(() => {
     const off = window.electronAPI.onFileExternalChange(({ filePath }) => {
@@ -2951,6 +3000,8 @@ function App() {
           onCloseOutline={() => setShowOutline(false)}
           onDrop={handleDrop}
           onDragOver={handleDragOver}
+          onImagePaste={handleImagePaste}
+          onImageDrop={handleImageDrop}
           onEditorScroll={handleEditorScroll}
           onUpdateCursorLine={updateCursorLine}
           onToggleEditorMode={toggleEditorMode}

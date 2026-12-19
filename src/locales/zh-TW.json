@@ -48,7 +48,9 @@
     "lazyLoading": "載入中…",
     "lazyLoadFailed": "載入失敗",
     "lightboxClose": "關閉",
-    "lightboxImage": "圖片"
+    "lightboxImage": "圖片",
+    "imageSavedToGallery": "圖片已存入筆記圖庫（文件目錄為唯讀）",
+    "imageInsertFailed": "圖片插入失敗"
   },
   "notes": {
     "title": "筆記",

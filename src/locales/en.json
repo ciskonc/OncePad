@@ -48,7 +48,9 @@
     "lazyLoading": "Loading…",
     "lazyLoadFailed": "Failed to load",
     "lightboxClose": "Close",
-    "lightboxImage": "Image"
+    "lightboxImage": "Image",
+    "imageSavedToGallery": "Image saved to the note gallery (document folder is read-only)",
+    "imageInsertFailed": "Failed to insert image"
   },
   "notes": {
     "title": "Notes",

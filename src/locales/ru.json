@@ -48,7 +48,9 @@
     "lazyLoading": "Загрузка…",
     "lazyLoadFailed": "Не удалось загрузить",
     "lightboxClose": "Закрыть",
-    "lightboxImage": "Изображение"
+    "lightboxImage": "Изображение",
+    "imageSavedToGallery": "Изображение сохранено в галерею заметки (папка документа только для чтения)",
+    "imageInsertFailed": "Не удалось вставить изображение"
   },
   "notes": {
     "title": "Заметки",

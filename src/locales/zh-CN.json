@@ -48,7 +48,9 @@
     "lazyLoading": "加载中…",
     "lazyLoadFailed": "加载失败",
     "lightboxClose": "关闭",
-    "lightboxImage": "图片"
+    "lightboxImage": "图片",
+    "imageSavedToGallery": "图片已存入笔记图库（文档目录为只读）",
+    "imageInsertFailed": "图片插入失败"
   },
   "notes": {
     "title": "笔记",

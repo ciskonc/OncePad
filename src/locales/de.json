@@ -48,7 +48,9 @@
     "lazyLoading": "Wird geladen…",
     "lazyLoadFailed": "Laden fehlgeschlagen",
     "lightboxClose": "Schließen",
-    "lightboxImage": "Bild"
+    "lightboxImage": "Bild",
+    "imageSavedToGallery": "Bild in der Notiz-Galerie gespeichert (Dokumentordner ist schreibgeschützt)",
+    "imageInsertFailed": "Bild konnte nicht eingefügt werden"
   },
   "notes": {
     "title": "Notizen",

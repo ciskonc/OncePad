@@ -88,6 +88,9 @@ interface EditorAreaProps {
   searchMatches: Match[]
   searchCurrentIndex: number
   searchIsActive: boolean
+  // ★ M3-c：图片粘贴 / 拖拽回调（透传 CodeMirrorEditor；App 落盘并插入引用）
+  onImagePaste?: (file: File) => void
+  onImageDrop?: (files: File[]) => void
 }
 
 export function EditorArea(props: EditorAreaProps) {
@@ -134,6 +137,8 @@ export function EditorArea(props: EditorAreaProps) {
     searchMatches,
     searchCurrentIndex,
     searchIsActive,
+    onImagePaste,
+    onImageDrop,
   } = props
 
   // 状态栏统计：字数 / 字符数 / 行数
@@ -208,6 +213,8 @@ export function EditorArea(props: EditorAreaProps) {
           onFeaturesDetected={onFeaturesDetected}
           lazyFeatureStates={lazyFeatureStates}
           lazyLabels={lazyLabels}
+          onImagePaste={onImagePaste}
+          onImageDrop={onImageDrop}
         />
 
         {/* MD 预览区：阅读模式下显示渲染后的 HTML。

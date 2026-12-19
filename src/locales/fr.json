@@ -48,7 +48,9 @@
     "lazyLoading": "Chargement…",
     "lazyLoadFailed": "Échec du chargement",
     "lightboxClose": "Fermer",
-    "lightboxImage": "Image"
+    "lightboxImage": "Image",
+    "imageSavedToGallery": "Image enregistrée dans la galerie de la note (dossier du document en lecture seule)",
+    "imageInsertFailed": "Échec de l'insertion de l'image"
   },
   "notes": {
     "title": "Notes",
