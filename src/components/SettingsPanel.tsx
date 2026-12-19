@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next'
 import type { Workspace, Tag } from '../types'
 import { FontSelect } from './FontSelect'
 import { TAG_COLOR_PRESETS } from '../core/theme/note-colors'
+// ★ M2-c：LazyFeature* 类型的唯一来源在 core/kernel/cm6/live-preview（M2 修复 P2-1）；
+//   components 层沿用与 EditorArea / CodeMirrorEditor 相同的 import 路径。
+import type { LazyFeatureId, LazyFeatureStates, LazyFeatureStatus } from '../core/kernel/cm6/live-preview'
 
 // ===== 设置面板相关的本地类型 =====
 // 这两个类型原本定义在 App.tsx 中，拆分 SettingsPanel 组件时迁移至此处并导出，
@@ -22,6 +25,26 @@ export const COLOR_SCHEMES: string[] = [
   'solarizedLight',
   'vsdark',
 ]
+
+// ★ M2-c：手动加载入口（§7.3）—— 能力行顺序（与 useFeatureLazyLoad 的 INITIAL_STATES 一致）
+const LAZY_FEATURE_ORDER: readonly LazyFeatureId[] = ['mermaid', 'katex', 'image']
+
+// ★ M2-c：能力名 i18n 键（显式映射，不用模板拼接 —— key 为驼峰 lazyFeatureMermaid 等）
+const LAZY_FEATURE_LABEL_KEY: Record<LazyFeatureId, string> = {
+  mermaid: 'settings.lazyFeatureMermaid',
+  katex: 'settings.lazyFeatureKatex',
+  image: 'settings.lazyFeatureImage',
+}
+
+// ★ M2-c：LazyFeatureStatus → 状态文案 i18n 键（手动加载区块的状态文案）
+const LAZY_STATUS_LABEL_KEY: Record<LazyFeatureStatus, string> = {
+  idle: 'settings.lazyStatusIdle',
+  planned: 'settings.lazyStatusPlanned',
+  loading: 'settings.lazyStatusLoading',
+  ready: 'settings.lazyStatusReady',
+  failed: 'settings.lazyStatusFailed',
+  unavailable: 'settings.lazyStatusUnavailable',
+}
 
 /**
  * SettingsPanel 组件 Props 接口
@@ -67,6 +90,11 @@ interface SettingsPanelProps {
   //   不再自动加载，等待手动加载入口 —— M3+）。
   autoLoadHeavy: boolean
   onAutoLoadHeavyChange: (enabled: boolean) => void
+  // ★ M2-c（设计书 §7.3）：手动加载入口 —— autoLoadHeavy 关闭时显示各能力的状态与
+  //   「加载」按钮。状态来源 = useFeatureLazyLoad 的 states 投影（App 注入；面板
+  //   不另起 hook、不另存状态）；onLazyLoad = hook 的 load（显式加载 / 重试入口）。
+  lazyFeatureStates: LazyFeatureStates
+  onLazyLoad: (feature: LazyFeatureId) => void
   showLineNumbers: boolean
   onShowLineNumbersChange: (enabled: boolean) => void
   // 行号模式
@@ -503,6 +531,40 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 </label>
               </div>
             </div>
+
+            {/* ★ M2-c：手动加载入口（§7.3）—— 仅在「自动加载重内容」关闭时显示；
+                打开时不渲染（自动加载已覆盖，不留误导性提示）。M2 不注册 loader，
+                点「加载」后能力经状态机转 unavailable（本构建未提供）；M3/M4/M7
+                注入真实 loader 后，同一入口即有真实渲染效果，无需改动此处。 */}
+            {!props.autoLoadHeavy && (
+              <div className="settings-item settings-lazy-manual">
+                <div className="settings-label">{t('settings.lazyLoadManual')}</div>
+                {LAZY_FEATURE_ORDER.map((id) => {
+                  const state = props.lazyFeatureStates[id]
+                  return (
+                    <div className="settings-row lazy-manual-row" key={id}>
+                      <div className="lazy-manual-info">
+                        <div className="settings-label">{t(LAZY_FEATURE_LABEL_KEY[id])}</div>
+                        <div className="setting-description lazy-feature-status" aria-live="polite">
+                          {state.status === 'failed' && state.reason
+                            ? t('settings.lazyStatusFailedReason', { reason: state.reason })
+                            : t(LAZY_STATUS_LABEL_KEY[state.status])}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-secondary lazy-load-btn"
+                        disabled={state.status === 'loading'}
+                        onClick={() => props.onLazyLoad(id)}
+                        aria-label={`${t(LAZY_FEATURE_LABEL_KEY[id])} · ${t('settings.lazyLoadNow')}`}
+                      >
+                        {t('settings.lazyLoadNow')}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </>
         )}
 

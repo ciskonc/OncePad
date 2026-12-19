@@ -894,6 +894,29 @@ body {
   margin-top: 4px;
 }
 
+/* ★ M2-c：手动加载入口（§7.3）—— 常规 Tab「自动加载重内容」下方的能力行。
+   颜色只用既有 CSS 变量（门禁 ②c 渲染层色值零容忍）。 */
+.settings-lazy-manual .lazy-manual-row {
+  margin-top: 12px;
+}
+
+.lazy-manual-info {
+  min-width: 0;
+}
+
+.lazy-manual-info .settings-label {
+  margin-bottom: 2px;
+}
+
+.lazy-load-btn {
+  flex-shrink: 0;
+}
+
+.lazy-load-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
 /* ============ FontSelect: searchable font picker (v2 port of upstream v1.3.2) ============ */
 /* Colors reuse existing tokens only: the input matches .settings-select
    (bg-primary), the dropdown overlay matches .file-menu (bg-secondary +

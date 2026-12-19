@@ -230,7 +230,8 @@ function App() {
   // ★ M2-c：autoLoad 接设置项 autoLoadHeavy（§7.3）。配置异步读取：首帧默认开，
   //   加载完成后取配置值；已探测过的能力不因 autoLoad 变化被重新触发（hook 语义，
   //   见 useFeatureLazyLoad 的 triggeredRef 去重）。
-  const { onFeaturesDetected, states: lazyFeatureStates } = useFeatureLazyLoad({ autoLoad: autoLoadHeavy })
+  //   load（显式加载 / 重试）透传给 SettingsPanel 作为手动加载入口（§7.3）。
+  const { onFeaturesDetected, load: loadLazyFeature, states: lazyFeatureStates } = useFeatureLazyLoad({ autoLoad: autoLoadHeavy })
   // ★ M2-b：懒加载 UI 文案注入内核（i18n → kernel.setLazyLabels；core 不含文案字符串）
   const lazyLabels = useMemo(
     () => ({ loading: t('editor.lazyLoading'), failed: t('editor.lazyLoadFailed') }),
@@ -3030,6 +3031,9 @@ function App() {
             onCopyOnHideChange={handleCopyOnHideChange}
             autoLoadHeavy={autoLoadHeavy}
             onAutoLoadHeavyChange={handleAutoLoadHeavyChange}
+            // ★ M2-c：手动加载入口（§7.3）—— 状态投影 + 显式加载/重试回调
+            lazyFeatureStates={lazyFeatureStates}
+            onLazyLoad={loadLazyFeature}
             showLineNumbers={showLineNumbers}
             onShowLineNumbersChange={handleShowLineNumbersChange}
             lineNumberMode={lineNumberMode}
