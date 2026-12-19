@@ -16,8 +16,8 @@
 // 安全口径（方案 §1.1）：
 //   - note 两段 decodeURIComponent 后整体匹配 ^[A-Za-z0-9._-]+$ 且不为 . / ..，
 //     禁止 ..、斜杠、反斜杠及其编码变体（%2e%2e%2f 等）；
-//   - doc 解码后必须是绝对路径（Windows 盘符 / UNC / POSIX）、无 NUL、
-//     扩展名在图片白名单。
+//   - doc 解码后必须是绝对路径（Windows 盘符 / POSIX）、无 NUL、扩展名在图片
+//     白名单；UNC（\\ 或 // 开头）一律拒绝（P2-2，见 parseDoc 内注释）。
 // ============================================================================
 
 /** 图片扩展名白名单（大小写不敏感，方案 §1.1）。 */
@@ -82,7 +82,6 @@ const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/
 /** noteId 长度上限（与 IPC 契约 noteId [A-Za-z0-9_-]{1,64} 对齐，协议层加严）。 */
 const NOTE_ID_MAX = 64
 const WIN_ABS = /^[A-Za-z]:[\\/]/
-const UNC_ABS = /^\\\\/
 const POSIX_ABS = /^\//
 
 function invalid(reason: string): ImgUri {
@@ -163,7 +162,12 @@ function parseDoc(pathname: string): ImgUri {
     return invalid('doc-decode')
   }
   if (abs.includes('\0')) return invalid('doc-nul')
-  const isAbsolute = WIN_ABS.test(abs) || UNC_ABS.test(abs) || POSIX_ABS.test(abs)
+  // 拒绝 UNC 网络路径（\\ 或 // 开头）：主进程 fs 访问 UNC 会触发 SMB 客户端向
+  // 目标主机认证（NTLM hash 可被捕获 / 内网探测），便签场景不做内网共享盘用图，
+  // 安全优先（P2-2 裁决）。注意 // 开头是 UNC（拒），单 / 开头是 POSIX 本地
+  // 路径（放行）；Windows 盘符 C:/ 不受影响。
+  if (abs.startsWith('\\\\') || abs.startsWith('//')) return invalid('doc-unc')
+  const isAbsolute = WIN_ABS.test(abs) || POSIX_ABS.test(abs)
   if (!isAbsolute) return invalid('doc-not-absolute')
   if (!isImageExt(extOf(abs))) return invalid('doc-not-image')
   return { kind: 'doc', absPath: abs }

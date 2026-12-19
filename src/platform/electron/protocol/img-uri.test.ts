@@ -6,7 +6,8 @@
 //   - 路径穿越全变体：明文 ..（URL 解析器规范化）、%2e%2e%2f、..%5c、%2f、
 //     绝对路径塞进 fileName、noteId 含 ..、NUL、超长 noteId、空段、段数过多
 //   - 非法 host / 非 oncepad-img scheme / 畸形 URL
-//   - doc：Windows 盘符（正斜杠与反斜杠）、UNC、POSIX、编码的中文与空格路径、
+//   - doc：Windows 盘符（正斜杠与反斜杠）、POSIX、编码的中文与空格路径、UNC 拒绝
+//     （\\ 与 // 两种形态，P2-2：防 SMB 出站认证 NTLM 泄漏）、
 //     非图片扩展名、相对路径、NUL、无扩展名、大写扩展名
 //   - isImageExt / normalizeExt / contentTypeForExt 白名单与 MIME 映射
 // ============================================================================
@@ -188,12 +189,6 @@ describe('parseImgUri — doc 正常形态', () => {
     expect(r).toEqual({ kind: 'doc', absPath: abs })
   })
 
-  it('UNC 路径', () => {
-    const abs = '\\\\server\\share\\pic.webp'
-    const r = parseImgUri(`oncepad-img://doc/${encodeURIComponent(abs)}`)
-    expect(r).toEqual({ kind: 'doc', absPath: abs })
-  })
-
   it('POSIX 绝对路径', () => {
     const abs = '/home/x/pic.gif'
     const r = parseImgUri(`oncepad-img://doc/${encodeURIComponent(abs)}`)
@@ -223,6 +218,26 @@ describe('parseImgUri — doc 正常形态', () => {
 // ============================================================================
 
 describe('parseImgUri — doc 非法形态', () => {
+  // P2-2：UNC 网络路径一律拒绝。主进程 fs 访问 UNC 会触发 SMB 客户端向目标主机
+  // 认证（NTLM hash 可被捕获 / 内网探测），便签场景不做内网共享盘用图。
+  it('UNC 反斜杠形态 \\\\server\\share\\a.png → invalid', () => {
+    const abs = '\\\\server\\share\\a.png'
+    const r = parseImgUri(`oncepad-img://doc/${encodeURIComponent(abs)}`)
+    expect(r.kind).toBe('invalid')
+  })
+
+  it('UNC 正斜杠形态 //server/share/a.png → invalid', () => {
+    const abs = '//server/share/a.png'
+    const r = parseImgUri(`oncepad-img://doc/${encodeURIComponent(abs)}`)
+    expect(r.kind).toBe('invalid')
+  })
+
+  it('单 / 开头的 POSIX 本地路径不受 UNC 拒绝影响（放行）', () => {
+    const abs = '/home/x/a.png'
+    const r = parseImgUri(`oncepad-img://doc/${encodeURIComponent(abs)}`)
+    expect(r).toEqual({ kind: 'doc', absPath: abs })
+  })
+
   it('非图片扩展名 → invalid（403 面）', () => {
     for (const ext of ['exe', 'js', 'html', 'md', 'txt', 'php', 'sh']) {
       const abs = `C:/x/a.${ext}`
