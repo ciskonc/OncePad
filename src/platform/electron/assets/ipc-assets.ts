@@ -63,7 +63,15 @@ export const defaultDocOps: DocWriteOps = {
   async writeFileAtomic(p: string, data: Uint8Array): Promise<void> {
     const tmp = `${p}.oncepad-tmp-${crypto.randomBytes(6).toString('hex')}`
     await fsp.writeFile(tmp, data)
-    await fsp.rename(tmp, p)
+    try {
+      await fsp.rename(tmp, p)
+    } catch (e) {
+      // rename 失败（如目标为已存在目录 → Windows EPERM / Linux EISDIR）：
+      // 先清理临时残留再抛（与 asset-store.saveAsset 的清理口径一致），
+      // 避免失败路径在目标目录堆积 .oncepad-tmp-* 文件（P3-3）。
+      await fsp.rm(tmp, { force: true }).catch(() => {})
+      throw e
+    }
   },
 }
 

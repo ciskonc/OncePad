@@ -13,6 +13,7 @@
 //   - 大小上限 20 MB → TOO_LARGE（不进任何写路径）
 //   - 参数校验：data 类型 / ext 白名单 / noteId 格式；失败一律 success:false + code 不抛
 //   - 通道注册：assets:save / assets:list / assets:delete
+//   - defaultDocOps.writeFileAtomic：rename 失败时清理临时文件残留（P3-3）
 //   - preload 与 types.d.ts 的契约面（源码断言）
 // ============================================================================
 
@@ -28,6 +29,7 @@ import {
   handleAssetSave,
   handleAssetList,
   handleAssetDelete,
+  defaultDocOps,
   MAX_ASSET_BYTES,
   type DocWriteOps,
 } from './ipc-assets'
@@ -302,6 +304,31 @@ describe('handleAssetSave — 只读目录降级', () => {
       { store, docOps },
     )
     expect(r).toEqual({ success: false, code: 'EACCES' })
+  })
+})
+
+// ============================================================================
+// defaultDocOps.writeFileAtomic —— 真实 fs 原子写与残留清理（P3-3）
+// ============================================================================
+
+describe('defaultDocOps.writeFileAtomic — 残留清理（P3-3）', () => {
+  it('rename 失败（目标为已存在目录）→ 抛错且无 .oncepad-tmp-* 残留', async () => {
+    const dir = path.join(tmp, 'atomic')
+    await fsp.mkdir(dir, { recursive: true })
+    const target = path.join(dir, 'a.png')
+    // 目标位置是已存在目录 → rename 必失败（Windows EPERM / Linux EISDIR）。
+    await fsp.mkdir(target)
+    await expect(defaultDocOps.writeFileAtomic(target, PNG_BYTES)).rejects.toThrow()
+    const entries = await fsp.readdir(dir)
+    expect(entries.filter((n) => n.includes('.oncepad-tmp-'))).toEqual([])
+    expect(entries).toEqual(['a.png'])
+  })
+
+  it('正常路径 → 写入成功且无残留', async () => {
+    const target = path.join(tmp, 'ok.png')
+    await defaultDocOps.writeFileAtomic(target, PNG_BYTES)
+    expect(new Uint8Array(await fsp.readFile(target))).toEqual(PNG_BYTES)
+    expect(await fsp.readdir(tmp)).toEqual(['ok.png'])
   })
 })
 

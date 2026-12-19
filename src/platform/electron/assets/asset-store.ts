@@ -19,7 +19,7 @@ import path from 'node:path'
 import fsp from 'node:fs/promises'
 import crypto from 'node:crypto'
 import type { AssetStorePort, AssetSaveResult } from '../../../core/kernel/ports/assets'
-import { parseImgUri, normalizeExt, isImageExt } from '../protocol/img-uri'
+import { parseImgUri, normalizeExt, isImageExt, extOf } from '../protocol/img-uri'
 
 /** 单张图片大小上限：20 MB（方案 §1.3）。 */
 export const MAX_ASSET_BYTES = 20 * 1024 * 1024
@@ -97,7 +97,9 @@ export function createAssetStore(userDataDir: string): AssetStorePort {
       try {
         const entries = await fsp.readdir(dir, { withFileTypes: true })
         return entries
-          .filter((e) => e.isFile())
+          // 只列图片 URI：图库目录内可能出现非图片文件（外部工具 / 误放），
+          // 按扩展名白名单过滤（大小写不敏感），与协议层白名单同源（P3-4）。
+          .filter((e) => e.isFile() && isImageExt(extOf(e.name)))
           .map((e) => `oncepad-img://note/${noteId}/${e.name}`)
           .sort()
       } catch {

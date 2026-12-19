@@ -13,8 +13,8 @@
 // 响应头（方案 §1.1）：
 //   - Content-Type 按扩展名、X-Content-Type-Options: nosniff、Cache-Control: no-store
 //   - SVG 额外 Content-Security-Policy: sandbox（防被顶层导航时执行脚本）
-//   - **不返回** Access-Control-Allow-Origin（corsEnabled 由协议注册提供，
-//     跨源 fetch 场景在 §20.7 已实测；本 handler 不主动开 CORS 头）
+//   - **不返回** Access-Control-Allow-Origin（ACAO）：跨源 fetch 读响应体会被
+//     CORS 拦（当前渲染层无 fetch/canvas 读协议图片，无功能影响）
 //
 // note 分支双保险：parseImgUri 已做字符集 / 穿越校验，这里再 path.resolve +
 // 前缀校验（noteRoot + 分隔符前缀），杜绝任何编码变体逃逸基目录。
@@ -119,7 +119,8 @@ export function createImgHandler(deps: ImgHandlerDeps) {
 
     let absPath: string
     if (parsed.kind === 'note') {
-      // 双保险：resolve 后必须以 noteRoot + 分隔符为前缀（越界 403）。
+      // 纵深防御（P3-1）：parseImgUri 的 safeSegment 已封死越界（字符集排除分隔符
+      // 与 ..），此 path.resolve + 前缀校验当前不可达，保留防未来 parseImgUri 改动。
       absPath = path.resolve(noteRoot, parsed.noteId, parsed.fileName)
       if (!absPath.startsWith(notePrefix)) return errorResponse(403)
     } else {

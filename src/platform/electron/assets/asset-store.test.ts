@@ -7,7 +7,7 @@
 //   - 原子写：save 后目录内不留任何临时文件
 //   - 超限 20 MB → TOO_LARGE；非法 ext → UNSUPPORTED_TYPE；非法 noteId → INVALID_ARG
 //   - ext 规范化（大小写 / 前导点）
-//   - list：全部 URI / 空 / 目录不存在
+//   - list：全部 URI / 空 / 目录不存在 / 非图片文件不列出（P3-4 扩展名过滤）
 //   - delete：成功 / 重复删 / doc URI / 穿越 URI → false
 //   - loadAsset：doc URI / 穿越 URI / 不存在 → null
 // ============================================================================
@@ -167,6 +167,21 @@ describe('listAssets', () => {
     await fsp.mkdir(path.join(userDataDir, 'assets', 'noteM', 'nested-dir'))
     const list = await store.listAssets('noteM')
     expect(list).toHaveLength(1)
+  })
+
+  it('图库内非图片文件不列出（扩展名过滤，P3-4）', async () => {
+    const r = await store.saveAsset('noteX', PNG_BYTES, 'png')
+    const dir = path.join(userDataDir, 'assets', 'noteX')
+    // 外部工具 / 用户误放的非图片文件：list 只应返回图片 URI。
+    await fsp.writeFile(path.join(dir, 'manual.txt'), 'text file')
+    await fsp.writeFile(path.join(dir, 'notes.md'), '# not an image')
+    await fsp.writeFile(path.join(dir, 'photo.JPG'), 'uppercase ext still listed')
+    const list = await store.listAssets('noteX')
+    expect(list).toHaveLength(2)
+    expect(list).toContain(r.uri)
+    expect(list.some((u) => u.endsWith('manual.txt'))).toBe(false)
+    expect(list.some((u) => u.endsWith('notes.md'))).toBe(false)
+    expect(list.some((u) => u.endsWith('photo.JPG'))).toBe(true)
   })
 })
 

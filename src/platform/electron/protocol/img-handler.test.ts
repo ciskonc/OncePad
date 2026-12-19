@@ -6,6 +6,7 @@
 //   - SVG 额外 Content-Security-Policy: sandbox
 //   - 403：路径穿越（编码变体）、非图片扩展名（note 与 doc）、非法 host
 //   - 404：文件不存在 / 是目录（readBytes 返回 null）
+//   - ENOTDIR：noteRoot/<noteId> 是文件（非目录）→ 路径含非目录段 → 404（P3-2）
 //   - 500：readBytes 抛非 ENOENT 类错误（如 EACCES）
 //   - 413：文件超过 maxBytes 上限（P2-1 大小护栏；注入小上限 + 小文件触发，
 //     不造真大文件）；恰等于上限放行；超限不读文件体（spy 断言 readFile 未调）
@@ -212,6 +213,37 @@ describe('img handler — 413 大小护栏（P2-1）', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+// ============================================================================
+// ENOTDIR 覆盖（P3-2）：noteRoot/<noteId> 是文件（非目录）→ 真实 fs 的 stat
+// 抛 ENOTDIR（路径含非目录段）→ fsReadBytes 返回 null → 404。
+// 锚定用例：若把 ENOTDIR 变异为抛错（→ 500），此用例应变红。
+// ============================================================================
+
+describe('img handler — ENOTDIR（noteId 段是文件）', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'oncepad-enotdir-'))
+  })
+
+  afterEach(async () => {
+    await fsp.rm(dir, { recursive: true, force: true })
+  })
+
+  it('noteRoot/<noteId> 是文件 → 请求 note/<noteId>/a.png → 404', async () => {
+    await fsp.writeFile(path.join(dir, 'n1'), 'not-a-directory')
+    const handler = createImgHandler({ noteRoot: dir }) // 默认 fsReadBytes（真实 fs）
+    const res = await handler(new Request('oncepad-img://note/n1/a.png'))
+    expect(res.status).toBe(404)
+  })
+
+  it('fsReadBytes：路径含非目录段（ENOTDIR）→ null', async () => {
+    const file = path.join(dir, 'afile')
+    await fsp.writeFile(file, 'not-a-directory')
+    expect(await fsReadBytes(path.join(file, 'inner.png'))).toBeNull()
   })
 })
 
