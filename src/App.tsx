@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { applyLanguage } from './i18n'
@@ -27,9 +27,25 @@ import type { EditorHandle } from './components/CodeMirrorEditor'
 import { SearchReplacePanel } from './components/SearchReplacePanel'
 import { useSearchReplace } from './hooks/useSearchReplace'
 // ★ M1 ⑥：静默懒加载入口（探测 → 规划 → 动态 import，§7.1 / §24.4 前置 9）
-import { useFeatureLazyLoad } from './hooks/useFeatureLazyLoad'
+import { useFeatureLazyLoad, type LazyFeatureId } from './hooks/useFeatureLazyLoad'
 import { ExternalChangeDialog } from './components/ExternalChangeDialog'
 import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFilesPalette'
+
+// ============================================================================
+// ★ M3-d：Lightbox 懒加载接线（设计书 §4.2 进入懒加载 / §9.2；方案 m3-plan §1.4）
+//
+// - LAZY_LOADERS 为**模块级常量**（引用稳定，满足 hook `loaders` 契约；hook 内部
+//   仅在引用变化时经 effect 重新注册）。image 的 loader = 动态 import Lightbox。
+// - React.lazy 与 loader 指向**同一** `import('./components/Lightbox')`：Rollup 合并
+//   为同一 chunk；useFeatureLazyLoad 探测到图片特征时先经 loader 预取该 chunk，
+//   用户点开图片时 React.lazy 命中已加载模块，不会二次请求。
+// - **首屏关键 chunk 不含 Lightbox**（红线③ / §4.2 首屏 gzip ≤ 450 KB 门禁；
+//   容器 build 后 dist-renderer/assets/ 出现独立 Lightbox chunk 即为此验证点）。
+// ============================================================================
+const LAZY_LOADERS: Partial<Record<LazyFeatureId, () => Promise<unknown>>> = {
+  image: () => import('./components/Lightbox'),
+}
+const Lightbox = lazy(() => import('./components/Lightbox'))
 
 function App() {
   const { t, i18n } = useTranslation()
@@ -231,12 +247,56 @@ function App() {
   //   加载完成后取配置值；已探测过的能力不因 autoLoad 变化被重新触发（hook 语义，
   //   见 useFeatureLazyLoad 的 triggeredRef 去重）。
   //   load（显式加载 / 重试）透传给 SettingsPanel 作为手动加载入口（§7.3）。
-  const { onFeaturesDetected, load: loadLazyFeature, states: lazyFeatureStates } = useFeatureLazyLoad({ autoLoad: autoLoadHeavy })
+  // ★ M3-d：loaders 注入 image 的真实 loader（模块级常量 LAZY_LOADERS，引用稳定）；
+  //   探测到图片特征 → 状态机 ensure → 预取 Lightbox chunk → ready 后方可打开 lightbox。
+  const { onFeaturesDetected, load: loadLazyFeature, states: lazyFeatureStates } = useFeatureLazyLoad({ autoLoad: autoLoadHeavy, loaders: LAZY_LOADERS })
   // ★ M2-b：懒加载 UI 文案注入内核（i18n → kernel.setLazyLabels；core 不含文案字符串）
   const lazyLabels = useMemo(
     () => ({ loading: t('editor.lazyLoading'), failed: t('editor.lazyLoadFailed') }),
     [t],
   )
+  // ★ M3-d：lightbox 状态（点击图片打开；null = 关闭）。src/alt 取自被点的 <img>。
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null)
+  const closeLightbox = useCallback(() => setLightboxImage(null), [])
+  // ★ M3-d：预览区点击委托（方案 §1.4 / 任务书契约 §2；EditorArea 不改）。
+  //   在 previewRef 容器上挂原生 click 监听（冒泡阶段，先于 React 根容器的合成事件）：
+  //   - target.tagName === 'IMG' 且 lazyFeatureStates.image.status === 'ready' → 打开
+  //     lightbox；未 ready 不打开、不弹提示（契约）；
+  //   - target.closest('a') 且 href 以 oncepad-img: / file: 开头 → preventDefault（禁止
+  //     导航到协议 URI）+ stopPropagation（阻止 EditorArea 既有 onClick 对协议 URI 调
+  //     openExternal —— 系统浏览器无法处理该协议，属无效导航）；
+  //   - 其余链接（http/https 等）不拦截，仍走 EditorArea 的 openExternal 链路。
+  //   依赖 editorMode：预览容器仅在 preview 模式渲染，ref 随模式变化挂载/卸载。
+  useEffect(() => {
+    const preview = previewRef.current
+    if (!preview) return
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (!target || typeof target.closest !== 'function') return
+      // 协议 / file: 链接拦截（禁止导航到协议 URI）
+      const anchor = target.closest('a')
+      if (anchor) {
+        const href = anchor.getAttribute('href') ?? ''
+        if (href.startsWith('oncepad-img:') || href.startsWith('file:')) {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+      }
+      // 点击图片 → 打开 lightbox（仅当 image 能力 ready）
+      if (target.tagName === 'IMG' && lazyFeatureStates.image.status === 'ready') {
+        e.preventDefault()
+        e.stopPropagation()
+        const img = target as HTMLImageElement
+        setLightboxImage({
+          src: img.getAttribute('src') ?? '',
+          alt: img.getAttribute('alt') ?? '',
+        })
+      }
+    }
+    preview.addEventListener('click', onClick)
+    return () => preview.removeEventListener('click', onClick)
+  }, [editorMode, lazyFeatureStates.image.status])
   // BUG5 修复：Ctrl+F/Ctrl+H 使用 window 捕获阶段监听，确保任何焦点状态下都能呼出。
   // 根因：React onKeyDown 仅在事件冒泡经过 React 根容器时触发；搜索面板关闭后焦点落到 <body>，
   //       keydown 不经过 React 根，Ctrl+F 无法再触发。捕获阶段监听与焦点位置无关。
@@ -3199,6 +3259,18 @@ function App() {
           </div>
         </>,
         document.body
+      )}
+
+      {/* ★ M3-d：lightbox（懒加载渲染）。loader 已预取 Lightbox chunk，React.lazy
+          命中缓存，Suspense fallback=null 不会闪现占位；不进首屏关键 chunk。 */}
+      {lightboxImage && (
+        <Suspense fallback={null}>
+          <Lightbox
+            src={lightboxImage.src}
+            alt={lightboxImage.alt}
+            onClose={closeLightbox}
+          />
+        </Suspense>
       )}
     </div>
   )

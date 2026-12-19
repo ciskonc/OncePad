@@ -46,7 +46,9 @@
     "linkOpenConfirm": "시스템 기본 브라우저로 이 링크를 여시겠습니까?",
     "pathCopied": "Path copied",
     "lazyLoading": "로드 중…",
-    "lazyLoadFailed": "로드 실패"
+    "lazyLoadFailed": "로드 실패",
+    "lightboxClose": "닫기",
+    "lightboxImage": "이미지"
   },
   "notes": {
     "title": "메모",

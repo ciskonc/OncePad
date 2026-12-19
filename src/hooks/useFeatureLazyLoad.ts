@@ -69,6 +69,14 @@ export interface UseFeatureLazyLoadOptions {
    * false：只规划（planned），等待显式 load(feature)（§7.3 手动加载）。
    */
   autoLoad?: boolean
+  /**
+   * ★ M3-d：各能力的真实 loader（契约 §1.4 / 方案 m3-plan §1.4）。在状态机实例上
+   * register：创建实例时注册初始 loaders；loaders 引用变化时用 effect 重新注册
+   * （register 幂等覆盖，无副作用）。**缺省不注册** —— 不传 loaders 时三能力探测后
+   * 仍为 unavailable（M2 行为不变）。image 的 loader 由 App 接线：
+   * `() => import('./components/Lightbox')`（M4/M7 的 mermaid/katex 同经此注入）。
+   */
+  loaders?: Partial<Record<LazyFeatureId, () => Promise<unknown>>>
 }
 
 export interface FeatureLazyLoadApi {
@@ -101,6 +109,29 @@ export function useFeatureLazyLoad(options: UseFeatureLazyLoadOptions = {}): Fea
   if (registryRef.current === null) {
     registryRef.current = createFeatureLoadRegistry()
   }
+
+  // ★ M3-d：loaders 注册（契约 §1.4）。register 幂等覆盖、无副作用：
+  //   - 创建实例时同步注册初始 loaders（与实例创建同一次渲染完成）；
+  //   - loaders 引用变化时用 effect 重新注册（M4/M7 注入 mermaid/katex 同此路径）。
+  //   缺省不传 loaders → applyLoaders 直接 return → 三能力探测后仍 unavailable
+  //   （M2 行为不变；既有 useFeatureLazyLoad.test.ts 只读且必须仍绿）。
+  const applyLoaders = useCallback(
+    (next: UseFeatureLazyLoadOptions['loaders']) => {
+      const registry = registryRef.current
+      if (!registry || !next) return
+      for (const id of Object.keys(next) as LazyFeatureId[]) {
+        const loader = next[id]
+        if (loader) registry.register(id, loader)
+      }
+    },
+    [],
+  )
+  // 创建时注册（渲染期同步；与上方 registryRef 惰性创建同型，register 幂等）
+  applyLoaders(options.loaders)
+  // 引用变化时重新注册
+  useEffect(() => {
+    applyLoaders(options.loaders)
+  }, [options.loaders, applyLoaders])
 
   // 自动路径去重：同一能力只自动触发一次（failed/unavailable 不自动重试，避免
   // 300ms 防抖探测风暴；显式 load 不受此限）。保持 M1 plannedRef 语义。

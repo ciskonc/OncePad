@@ -46,7 +46,9 @@
     "linkOpenConfirm": "システムのデフォルトブラウザでこのリンクを開きますか？",
     "pathCopied": "Path copied",
     "lazyLoading": "読み込み中…",
-    "lazyLoadFailed": "読み込みに失敗しました"
+    "lazyLoadFailed": "読み込みに失敗しました",
+    "lightboxClose": "閉じる",
+    "lightboxImage": "画像"
   },
   "notes": {
     "title": "メモ",

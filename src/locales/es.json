@@ -46,7 +46,9 @@
     "linkOpenConfirm": "¿Abrir este enlace en el navegador predeterminado del sistema?",
     "pathCopied": "Path copied",
     "lazyLoading": "Cargando…",
-    "lazyLoadFailed": "Error al cargar"
+    "lazyLoadFailed": "Error al cargar",
+    "lightboxClose": "Cerrar",
+    "lightboxImage": "Imagen"
   },
   "notes": {
     "title": "Notas",

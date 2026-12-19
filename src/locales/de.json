@@ -46,7 +46,9 @@
     "linkOpenConfirm": "Diesen Link im Standardbrowser des Systems öffnen?",
     "pathCopied": "Path copied",
     "lazyLoading": "Wird geladen…",
-    "lazyLoadFailed": "Laden fehlgeschlagen"
+    "lazyLoadFailed": "Laden fehlgeschlagen",
+    "lightboxClose": "Schließen",
+    "lightboxImage": "Bild"
   },
   "notes": {
     "title": "Notizen",

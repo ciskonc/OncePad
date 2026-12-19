@@ -46,7 +46,9 @@
     "linkOpenConfirm": "Ouvrir ce lien dans le navigateur par défaut du système ?",
     "pathCopied": "Path copied",
     "lazyLoading": "Chargement…",
-    "lazyLoadFailed": "Échec du chargement"
+    "lazyLoadFailed": "Échec du chargement",
+    "lightboxClose": "Fermer",
+    "lightboxImage": "Image"
   },
   "notes": {
     "title": "Notes",

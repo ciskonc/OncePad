@@ -46,7 +46,9 @@
     "linkOpenConfirm": "Open this link in the system default browser?",
     "pathCopied": "Path copied",
     "lazyLoading": "Loading…",
-    "lazyLoadFailed": "Failed to load"
+    "lazyLoadFailed": "Failed to load",
+    "lightboxClose": "Close",
+    "lightboxImage": "Image"
   },
   "notes": {
     "title": "Notes",

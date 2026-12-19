@@ -3730,3 +3730,50 @@ body {
 /* 配色方案区已迁入文件头部「scheme-css 生成区」：数据源 = core/theme/schemes.ts（单一数据源，
    设计书 §3.3），由 scripts/gen-scheme-css.mjs 生成，npm run check:arch 校验一致性。
    修改配色请改 schemes.ts 后运行 `node scripts/gen-scheme-css.mjs`。 */
+
+/* ===== M3-d：Lightbox 图片放大 overlay（设计书 §9.2 / §4.2 进入懒加载） =====
+   门禁 ②c 对渲染层色值字面量零容忍：背景等只用既有 CSS 变量
+   （参考 .external-change-backdrop { background: var(--shadow-5) } 写法）。 */
+.lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--shadow-5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+}
+
+.lightbox-image {
+  max-width: 92vw;
+  max-height: 92vh;
+  object-fit: contain;
+  /* 滚轮缩放以图片中心为原点（transform: scale 的默认 origin，显式声明以明示意图） */
+  transform-origin: center;
+  cursor: zoom-in;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-primary);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lightbox-close:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}

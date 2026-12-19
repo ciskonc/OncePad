@@ -46,7 +46,9 @@
     "linkOpenConfirm": "Aprire questo link nel browser predefinito del sistema?",
     "pathCopied": "Path copied",
     "lazyLoading": "Caricamento…",
-    "lazyLoadFailed": "Caricamento non riuscito"
+    "lazyLoadFailed": "Caricamento non riuscito",
+    "lightboxClose": "Chiudi",
+    "lightboxImage": "Immagine"
   },
   "notes": {
     "title": "Note",

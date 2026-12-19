@@ -46,7 +46,9 @@
     "linkOpenConfirm": "Открыть эту ссылку в браузере системы по умолчанию?",
     "pathCopied": "Path copied",
     "lazyLoading": "Загрузка…",
-    "lazyLoadFailed": "Не удалось загрузить"
+    "lazyLoadFailed": "Не удалось загрузить",
+    "lightboxClose": "Закрыть",
+    "lightboxImage": "Изображение"
   },
   "notes": {
     "title": "Заметки",
