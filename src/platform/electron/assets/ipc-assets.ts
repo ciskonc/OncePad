@@ -8,9 +8,9 @@
 //   1. noteId 非空 → 内部图库（store.saveAsset），返回 uri 且 ref = uri；
 //   2. 否则 docPath 非空 → 写 <dirname(docPath)>/assets/<baseName>.<ext>，
 //      重名加序号 -1、-2…；返回 relPath = 'assets/<name>' 且 ref = relPath；
-//      mkdir / 写失败且 errno ∈ {EACCES, EPERM, EROFS} → 降级内部图库，
+//      mkdir / exists / 写失败且 errno 非 ENOSPC → 降级内部图库，
 //      内部 key = 'ext-' + sha256(docPath).slice(0,16)，返回 uri + ref + fallback；
-//      其它错误（如 ENOSPC）不降级，直接 success:false + code；
+//      ENOSPC（磁盘满）不降级，直接 success:false + code；
 //   3. 两者都空 → INVALID_ARG。
 //
 // 校验（方案 §1.3）：单张 ≤ 20 MB（TOO_LARGE）；扩展名白名单（UNSUPPORTED_TYPE）；
@@ -34,9 +34,6 @@ export const MAX_ASSET_BYTES = 20 * 1024 * 1024
 
 /** noteId 合法形态（方案 §1.3）。 */
 const NOTE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
-
-/** 触发「降级内部图库」的错误码（目录只读 / 无权限；方案 §1.3）。 */
-const READONLY_ERRNOS: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EROFS'])
 
 /**
  * doc 目录写入操作（依赖注入以便单测）。默认实现见 defaultDocOps（真实 fs）。
@@ -130,8 +127,11 @@ export async function handleAssetSave(req: unknown, deps: AssetSaveDeps): Promis
       return { success: true, relPath, ref: relPath }
     } catch (e) {
       const code = (e as NodeJS.ErrnoException)?.code
-      // 目录只读 / 无权限 → 降级内部图库（方案 §1.3）。
-      if (code && READONLY_ERRNOS.has(code)) {
+      // 目录只读 / 无权限 / 文件系统异常 → 降级内部图库（方案 §1.3）。
+      // Node v24 的 recursive mkdir 在只读文件系统上抛 ENOENT（而非 EROFS），
+      // 故不枚举错误码，按「非 ENOSPC 即降级」处理；ENOSPC（磁盘满）不降级
+      // （内部图库同盘，降级也会失败，直接报错更诚实）。
+      if (code !== 'ENOSPC') {
         const key = `ext-${crypto.createHash('sha256').update(docPath).digest('hex').slice(0, 16)}`
         const res = await deps.store.saveAsset(key, data, normExt)
         if (res.success && res.uri) {
@@ -139,7 +139,6 @@ export async function handleAssetSave(req: unknown, deps: AssetSaveDeps): Promis
         }
         return fail(res.code ?? 'EACCES')
       }
-      // 其它错误（ENOSPC 等）不降级，直接失败。
       return fail(code ?? 'EACCES')
     }
   }

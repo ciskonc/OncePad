@@ -6,8 +6,10 @@
 //   - 归属规则：noteId 优先内部图库；仅 docPath 走 <docDir>/assets/；都空 INVALID_ARG
 //   - 重名加序号（-1、-2…）
 //   - baseName 清洗（去分隔符 / 只留安全字符 / 空则 image）
-//   - 只读目录降级：EACCES/EPERM/EROFS → 内部图库 + fallback:'READONLY_DIR'，
-//     内部 key = 'ext-' + sha256(docPath).slice(0,16)；ENOSPC 等不降级
+//   - 只读目录降级：docOps 抛错且 errno 非 ENOSPC（含 ENOENT——Node v24
+//     recursive mkdir 在只读文件系统上抛 ENOENT 而非 EROFS）→ 内部图库 +
+//     fallback:'READONLY_DIR'，内部 key = 'ext-' + sha256(docPath).slice(0,16)；
+//     ENOSPC（磁盘满）不降级
 //   - 大小上限 20 MB → TOO_LARGE（不进任何写路径）
 //   - 参数校验：data 类型 / ext 白名单 / noteId 格式；失败一律 success:false + code 不抛
 //   - 通道注册：assets:save / assets:list / assets:delete
@@ -245,6 +247,36 @@ describe('handleAssetSave — 只读目录降级', () => {
       { store, docOps },
     )
     expect(r.fallback).toBe('READONLY_DIR')
+  })
+
+  // L2-6 回归：Node v24 的 recursive mkdir 在只读文件系统上抛 ENOENT（而非 EROFS），
+  // 必须同样降级内部图库，不得 fail('ENOENT') 绕过降级分支。
+  it('mkdir ENOENT（recursive mkdir 在只读文件系统上的实测错误码）→ 同样降级', async () => {
+    const docPath = path.join(tmp, 'readonly', 'doc.md')
+    const store = fakeStore()
+    const docOps = throwingDocOps('ENOENT', 'mkdirp')
+    const r = await handleAssetSave(
+      { noteId: null, docPath, data: PNG_BYTES, ext: 'png', baseName: 'x' },
+      { store, docOps },
+    )
+    expect(r.success).toBe(true)
+    expect(r.fallback).toBe('READONLY_DIR')
+    expect(r.uri).toBe('oncepad-img://note/fake/1734612345678-a1b2c3d4.png')
+    expect(r.ref).toBe(r.uri)
+    const expectedKey = 'ext-' + crypto.createHash('sha256').update(docPath).digest('hex').slice(0, 16)
+    expect(store.saveAsset).toHaveBeenCalledWith(expectedKey, PNG_BYTES, 'png')
+  })
+
+  it('writeFile ENOENT → 同样降级', async () => {
+    const docPath = path.join(tmp, 'doc.md')
+    const store = fakeStore()
+    const docOps = throwingDocOps('ENOENT', 'writeFileAtomic')
+    const r = await handleAssetSave(
+      { noteId: null, docPath, data: PNG_BYTES, ext: 'png', baseName: 'x' },
+      { store, docOps },
+    )
+    expect(r.fallback).toBe('READONLY_DIR')
+    expect(r.success).toBe(true)
   })
 
   it('ENOSPC → 不降级，success:false + code，store 未被调', async () => {
