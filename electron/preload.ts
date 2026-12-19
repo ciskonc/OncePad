@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { Note, NoteQuery, FileMeta } from '../src/types'
+import type { Note, NoteQuery, FileMeta, AssetSaveRequest } from '../src/types'
 
 contextBridge.exposeInMainWorld('electronAPI', {
   getHistory: () => ipcRenderer.invoke('get-history'),
@@ -12,6 +12,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (key: string, value: unknown) => ipcRenderer.invoke('settings:set', key, value),
+  },
+  // ★ M3-a：图片资产端口（方案 §1.3）。save 按归属规则落内部图库或文档同级
+  //   assets/（目录只读时主进程降级内部图库并带 fallback:'READONLY_DIR'）；
+  //   list / delete 仅服务内部便签图库。失败一律返回 { success:false, code }，不抛。
+  assets: {
+    save: (req: AssetSaveRequest) => ipcRenderer.invoke('assets:save', req),
+    list: (noteId: string) => ipcRenderer.invoke('assets:list', noteId),
+    delete: (uri: string) => ipcRenderer.invoke('assets:delete', uri),
   },
   getSystemFonts: () => ipcRenderer.invoke('get-system-fonts'),
   hideWindow: () => ipcRenderer.invoke('hide-window'),

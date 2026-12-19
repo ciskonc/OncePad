@@ -78,6 +78,36 @@ export interface SaveAsResult {
   error?: string
 }
 
+// ===== ★ M3-a：图片资产（内部图库 / 文档同级 assets/）IPC 契约（方案 §1.3） =====
+
+// assets.save 的请求：noteId 与 docPath 二选一归属（noteId 优先 → 内部图库；
+// 否则 docPath → <文档目录>/assets/）。data 为图片字节（单张 ≤ 20 MB）。
+export interface AssetSaveRequest {
+  noteId: string | null
+  docPath: string | null
+  data: Uint8Array
+  ext: string
+  baseName: string
+}
+
+// assets.save 的结果：成功带 ref（文档内引用）；内部图库带 uri，外部目录带 relPath；
+// 目录只读降级时 fallback='READONLY_DIR'。失败带 code（不向渲染层抛异常）。
+export interface AssetSaveResult {
+  success: boolean
+  ref?: string
+  uri?: string
+  relPath?: string
+  fallback?: 'READONLY_DIR'
+  code?: 'EACCES' | 'READONLY_DIR' | 'TOO_LARGE' | 'UNSUPPORTED_TYPE' | 'INVALID_ARG' | string
+}
+
+// preload 暴露的 assets 端口（window.electronAPI.assets），与 electron/preload.ts 一一对应。
+export interface AssetsPort {
+  save: (req: AssetSaveRequest) => Promise<AssetSaveResult>
+  list: (noteId: string) => Promise<string[]>
+  delete: (uri: string) => Promise<boolean>
+}
+
 // v1.1.0：应用信息（getAppInfo 的返回值，用于关于对话框）
 export interface AppInfo {
   name: string
@@ -98,6 +128,8 @@ export interface ElectronAPI {
   // ★ M1 收尾：统一设置端口（取代旧 getConfig + 27 个 setXxx 方法）。
   //   设置项名字与类型派生自 core/config/settings-fields（单一真相源）。
   settings: SettingsPort
+  // ★ M3-a：图片资产端口（内部图库 / 文档同级 assets/；方案 §1.3）。
+  assets: AssetsPort
   getSystemFonts: () => Promise<string[]>
   hideWindow: () => Promise<void>
   closeWindow: () => Promise<void>

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, clipboard, dialog, Menu, Tray, nativeImage, screen, shell } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, clipboard, dialog, Menu, Tray, nativeImage, protocol, screen, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
@@ -11,6 +11,12 @@ import { ResultCode } from '../src/core/model/result-codes'
 //   （设计书 §3.1 platform/electron / §9.3 保真保存 / §10.5 CSP / §3.3 schema 校验）
 import { createFsPort } from '../src/platform/electron/fs-port'
 import { installCsp } from '../src/platform/electron/csp'
+// ★ M3-a：oncepad-img:// 特权协议 + 内部图库 + assets IPC（设计书 §9.1 / 方案 §1.1 / §1.3）。
+//   协议注册（registerSchemesAsPrivileged）必须在 app.whenReady() 之前；handler 与图库
+//   在 whenReady 内、窗口创建前接线。详见 src/platform/electron/protocol/ 与 assets/。
+import { createImgHandler, fsReadBytes } from '../src/platform/electron/protocol/img-handler'
+import { createAssetStore } from '../src/platform/electron/assets/asset-store'
+import { registerAssetsIpc } from '../src/platform/electron/assets/ipc-assets'
 // ★ M1 收尾：StorePort 收敛 —— 设置域模块（§3.4 platform/electron 按域分模块）。
 //   配置模型/规范化、StorePort 文件实现、设置类 IPC 注册均落在 settings/ 下。
 import { createConfigStore, type ConfigStore } from '../src/platform/electron/settings/config-store'
@@ -1602,6 +1608,17 @@ app.on('child-process-gone', (_event, details) => {
   writeErrorLog('ERROR', `Child process gone: reason=${details.reason}, exitCode=${details.exitCode}, name=${details.name}`)
 })
 
+// ===== ★ M3-a：oncepad-img:// 特权协议注册（设计书 §9.1 / 方案 §1.1）=====
+// 必须在 app.whenReady() 之前调用（Electron 硬性要求）。privileges 口径逐字对齐
+// 方案 §1.1：standard + secure + supportFetchAPI + corsEnabled（§20.7 已全链路实测）。
+// 不关闭 webSecurity、不用 file://；handler 在 whenReady 内用 protocol.handle 接线。
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'oncepad-img',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+  },
+])
+
 app.whenReady().then(() => {
   // ===== BUG5 修复：移除默认应用菜单 =====
   // 默认菜单的 Edit 子菜单含 role:'find'（绑定 Ctrl+F）与 role:'replace'（绑定 Ctrl+H），
@@ -1626,6 +1643,18 @@ app.whenReady().then(() => {
   //   dev（VITE_DEV_SERVER_URL）放宽内联脚本与 ws HMR；prod（file://）用严格策略。
   //   §20.7 已实测 onHeadersReceived 对 file:// 主文档触发。
   installCsp(!!VITE_DEV_SERVER_URL)
+
+  // ===== ★ M3-a：oncepad-img:// 协议 handler + 内部图库（设计书 §9.1 / 方案 §1.1 / §1.3）=====
+  // 必须在任何窗口加载图片前完成接线。noteRoot 与 asset-store 的图库根一致
+  // （userData/assets）；handler 无状态，只做 parseImgUri 解析 + 读字节（fsReadBytes）。
+  const assetStore = createAssetStore(app.getPath('userData'))
+  protocol.handle(
+    'oncepad-img',
+    createImgHandler({
+      noteRoot: path.join(app.getPath('userData'), 'assets'),
+      readBytes: fsReadBytes,
+    }),
+  )
 
   const config = configStore.readConfig()
   // 如果启动时带有文件路径参数，创建窗口时加载该文件
@@ -1672,6 +1701,16 @@ app.whenReady().then(() => {
     },
     recalcDraftExpiry: (days) => {
       recalcAllDraftExpiry(days)
+    },
+  })
+
+  // ★ M3-a：assets 域 IPC（assets:save / assets:list / assets:delete，方案 §1.3）。
+  //   存储走内部图库 assetStore（userData/assets/<noteId>/）；归属规则与只读降级
+  //   逻辑在 platform/electron/assets/ipc-assets.ts（纯处理函数，已单测）。
+  registerAssetsIpc({
+    store: assetStore,
+    registerIpc: (channel, handler) => {
+      ipcMain.handle(channel, handler)
     },
   })
 
