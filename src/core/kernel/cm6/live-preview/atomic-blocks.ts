@@ -25,7 +25,7 @@ import {
   type EditorState,
 } from '@codemirror/state'
 import { EditorView, Decoration, type DecorationSet, type WidgetType } from '@codemirror/view'
-import { syntaxTree } from '@codemirror/language'
+import { syntaxTree, ensureSyntaxTree } from '@codemirror/language'
 import { livePreviewOptionsField, type LivePreviewOptions, type LazyFeatureId } from './options'
 import {
   TablePreviewWidget,
@@ -34,6 +34,18 @@ import {
   RenderedBlockWidget,
   parsePipeTable,
 } from './widgets'
+
+/**
+ * findAtomicBlocks 强制解析的有界超时（毫秒）。
+ *
+ * 取值理由：
+ * - 与 @codemirror/language `ensureSyntaxTree` 的默认超时一致（源码 `timeout = 50`），
+ *   也是 CM6 生态「同步等解析完成」的惯例上限（forceParsing 用 100，事务工作片用 20）；
+ * - 树已完整时 ensureSyntaxTree 走 isDone 短路（零解析开销），只有树不完整时才可能
+ *   消耗至多 T 毫秒的同步解析 —— 单次 docChanged 最多多阻塞 50ms，用户无感；
+ * - 仍解析不完（超大文档 / 极慢机器）时回退 syntaxTree，行为不劣于修复前。
+ */
+const ENSURE_PARSE_TIMEOUT_MS = 50
 
 /**
  * atomicRanges 的占位 RangeValue（★ 修复探针发现的运行时崩溃）。
@@ -79,7 +91,17 @@ const FENCE_INFO_RE = /^[ \t]*(?:`{3,}|~{3,})[ \t]*([^\s`]+)/
 export function findAtomicBlocks(state: EditorState): AtomicBlock[] {
   const doc = state.doc
   const blocks: AtomicBlock[] = []
-  const tree = syntaxTree(state)
+  // ★ 修复（语法树未解析完漏检，回归见 atomic-blocks.parse-tree.test.ts）：
+  //   syntaxTree(state) 返回「解析到当前为止」的树（LanguageState 构造时快照）——
+  //   CM6 每次事务只给 20ms 解析工作片（Work.Apply），EditorState.create 初始视口
+  //   只覆盖 min(3000, doc.length)（Work.InitViewport，stopAt 硬截断）；headless /
+  //   高负载 / 大文档下树可能长期不完整 → 未解析区域的 Table / FencedCode 节点不存在
+  //   → 漏检原子块。
+  //   改用 ensureSyntaxTree 强制解析到文档尾（有界 T 毫秒）并取其**返回值**（解析
+  //   完成时的最新树；注意它不是 LanguageState.tree 快照，故不能再读 syntaxTree）；
+  //   返回 null（无语言 / T 内解析不完）时回退 syntaxTree —— 不抛错、不死等。
+  //   树已完整时 isDone 短路，返回与 syntaxTree 同一棵树，无额外开销。
+  const tree = ensureSyntaxTree(state, doc.length, ENSURE_PARSE_TIMEOUT_MS) ?? syntaxTree(state)
 
   tree.iterate({
     from: 0,
