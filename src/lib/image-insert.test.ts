@@ -2,11 +2,13 @@
 // lib/image-insert.test.ts —— ★ M3-c 粘贴 / 拖拽图片落盘并插入引用：纯逻辑单测
 //   （m3-plan §2 M3-c；设计书 §9.2）
 //
-// 覆盖 src/lib/image-insert.ts 的四个纯函数：
+// 覆盖 src/lib/image-insert.ts 的五个纯函数：
 //   - extFromImageFile：MIME 优先 → 扩展名兜底；白名单外 null；
 //   - baseNameFromImageFile：去扩展名 / 去路径 / 字符清洗 / 64 截断 / 空兜底；
 //   - buildImageMarkdown：![alt](ref) 与 alt 转义（] ) [ \ 换行）；
-//   - insertImageRef：假 EditorHandle 断言 applyPatch 的 from / to / text 单事务。
+//   - insertImageRef：假 EditorHandle 断言 applyPatch 的 from / to / text 单事务
+//     （薄封装，委托 insertImageRefs 的单张形态）；
+//   - insertImageRefs：批量按输入顺序拼接为单事务插入（P2-1 多张拖拽顺序）。
 // ============================================================================
 
 import { describe, it, expect } from 'vitest'
@@ -15,6 +17,7 @@ import {
   baseNameFromImageFile,
   buildImageMarkdown,
   insertImageRef,
+  insertImageRefs,
 } from './image-insert'
 
 // ---------------------------------------------------------------------------
@@ -177,5 +180,59 @@ describe('insertImageRef · 单事务 applyPatch 插入 / 替换选区', () => {
   it('editor 为 null → false 且不触达 applyPatch', () => {
     expect(insertImageRef(null, 'r', 'a')).toBe(false)
     expect(insertImageRef(undefined, 'r', 'a')).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// insertImageRefs（批量：假 EditorHandle 记录 applyPatch，断言按输入顺序拼接）
+// ---------------------------------------------------------------------------
+
+describe('insertImageRefs · 批量单事务按输入顺序拼接（P2-1 多张拖拽顺序）', () => {
+  function fakeEditor(sel: { from: number; to: number }) {
+    const calls: Array<{ from: number; to: number; text: string }> = []
+    return {
+      calls,
+      getSelection: () => sel,
+      applyPatch: (patches: Array<{ from: number; to: number; text: string }>) => {
+        calls.push(...patches)
+      },
+    }
+  }
+
+  it('3 张引用单事务按输入顺序拼接（后插入不排到前面）', () => {
+    const ed = fakeEditor({ from: 0, to: 0 })
+    const ok = insertImageRefs(ed, [
+      { ref: '1.png', alt: 'a' },
+      { ref: '2.png', alt: 'b' },
+      { ref: '3.png', alt: 'c' },
+    ])
+    expect(ok).toBe(true)
+    // 单事务：仅 1 个 patch，text 按输入顺序拼接（P2-1：拖 3 张顺序不颠倒）
+    expect(ed.calls).toEqual([
+      { from: 0, to: 0, text: '![a](1.png)![b](2.png)![c](3.png)' },
+    ])
+  })
+
+  it('有选区：替换选区为批量拼接文本（单事务）', () => {
+    const ed = fakeEditor({ from: 2, to: 5 })
+    const ok = insertImageRefs(ed, [
+      { ref: 'x.png', alt: 'p' },
+      { ref: 'y.png', alt: 'q' },
+    ])
+    expect(ok).toBe(true)
+    expect(ed.calls).toEqual([
+      { from: 2, to: 5, text: '![p](x.png)![q](y.png)' },
+    ])
+  })
+
+  it('空数组 → false 且不触达 applyPatch', () => {
+    const ed = fakeEditor({ from: 0, to: 0 })
+    expect(insertImageRefs(ed, [])).toBe(false)
+    expect(ed.calls).toHaveLength(0)
+  })
+
+  it('editor 为 null / undefined → false', () => {
+    expect(insertImageRefs(null, [{ ref: 'r', alt: 'a' }])).toBe(false)
+    expect(insertImageRefs(undefined, [{ ref: 'r', alt: 'a' }])).toBe(false)
   })
 })

@@ -2,14 +2,16 @@
 // lib/image-insert.ts —— ★ M3-c 粘贴 / 拖拽图片落盘并插入引用：纯逻辑
 //   （m3-plan §2.2 / §2 M3-c；设计书 §9.2）
 //
-// 四个纯函数 + 一个图片判定助手，全部不依赖 DOM / Electron / node:*，可直接单测
+// 五个纯函数 + 一个图片判定助手，全部不依赖 DOM / Electron / node:*，可直接单测
 // （src/lib/image-insert.test.ts）：
 //   - extFromImageFile：扩展名判定（MIME 优先 → 文件名扩展名兜底；白名单外 null）；
 //   - baseNameFromImageFile：文件名清洗为安全基名（去扩展名 / 去路径 / 字符白名单 /
 //     64 截断 / 空兜底 image）；
 //   - buildImageMarkdown：拼 ![alt](ref)，alt 中 \ [ ] ( ) 转义、换行折成空格；
 //   - isImageFileLike：drop 拦截判定（MIME 以 image/ 开头，或扩展名在白名单）；
-//   - insertImageRef：经 EditorHandle.applyPatch 单事务插入 / 替换选区。
+//   - insertImageRefs：批量按输入顺序拼接为单事务插入 / 替换选区（★ P2-1 多张
+//     一次性插入：顺序天然正确、一次撤销）；
+//   - insertImageRef：单张薄封装，委托 insertImageRefs。
 //
 // 图片扩展名白名单与主进程 oncepad-img 协议 handler / assets IPC 一致
 // （m3-plan §1.1 / §1.3）：png jpg jpeg gif webp bmp avif svg ico。
@@ -101,14 +103,36 @@ export function isImageFileLike(file: ImageFileLike): boolean {
   return extFromImageFile(file) !== null
 }
 
-/** insertImageRef 所需的最小编辑器接口（EditorHandle 结构兼容，避免 lib→components 依赖） */
+/** insertImageRefs 所需的最小编辑器接口（EditorHandle 结构兼容，避免 lib→components 依赖） */
 export interface ImageInsertEditor {
   getSelection(): { from: number; to: number }
   applyPatch(patches: Array<{ from: number; to: number; text: string }>): void
 }
 
 /**
- * 在当前选区单事务插入 / 替换图片引用（EditorHandle.applyPatch，可撤销）。
+ * 批量插入图片引用：按输入顺序拼接为一段文本，单事务插入 / 替换选区
+ * （EditorHandle.applyPatch，可撤销；一次撤销整体回退）。
+ *
+ * ★ P2-1：多张拖拽必须一次性插入。CM6 dispatch({ changes }) 不带 selection 时，
+ * 中性光标经 mapPos 后停在插入点起始位置而非插入文本末尾 —— 若逐张循环插入，
+ * 每次都 getSelection() 拿到同一锚点，后插入的排到前面（顺序颠倒）。批量拼接
+ * 为单事务后顺序天然正确。items 之间不换行（与既有单张连续插入行为一致）。
+ *
+ * editor 为 null / undefined、或 items 为空时返回 false（不触达 applyPatch）。
+ */
+export function insertImageRefs(
+  editor: ImageInsertEditor | null | undefined,
+  items: Array<{ ref: string; alt: string }>,
+): boolean {
+  if (!editor || items.length === 0) return false
+  const sel = editor.getSelection()
+  const text = items.map(({ ref, alt }) => buildImageMarkdown(alt, ref)).join('')
+  editor.applyPatch([{ from: sel.from, to: sel.to, text }])
+  return true
+}
+
+/**
+ * 单张插入（薄封装，委托 insertImageRefs）。保持既有签名与行为：
  * editor 为 null / undefined 时返回 false（编辑器未挂载）。
  */
 export function insertImageRef(
@@ -116,8 +140,5 @@ export function insertImageRef(
   ref: string,
   alt: string,
 ): boolean {
-  if (!editor) return false
-  const sel = editor.getSelection()
-  editor.applyPatch([{ from: sel.from, to: sel.to, text: buildImageMarkdown(alt, ref) }])
-  return true
+  return insertImageRefs(editor, [{ ref, alt }])
 }

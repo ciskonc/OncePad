@@ -25,7 +25,7 @@ import { EditorArea, type OutlineItem } from './components/EditorArea'
 import { createDraftDocumentId } from './components/CodeMirrorEditor'
 import type { EditorHandle } from './components/CodeMirrorEditor'
 // ★ M3-c：粘贴 / 拖拽图片落盘并插入引用的纯逻辑（扩展名判定 / 基名清洗 / 单事务插入）
-import { extFromImageFile, baseNameFromImageFile, insertImageRef } from './lib/image-insert'
+import { extFromImageFile, baseNameFromImageFile, insertImageRefs } from './lib/image-insert'
 import { SearchReplacePanel } from './components/SearchReplacePanel'
 import { useSearchReplace } from './hooks/useSearchReplace'
 // ★ M1 ⑥：静默懒加载入口（探测 → 规划 → 动态 import，§7.1 / §24.4 前置 9）
@@ -2122,9 +2122,12 @@ function App() {
   //   <文档目录>/assets/；内部便签 / 草稿 → 内部图库（noteId）。草稿期图片存在草稿 key
   //   下（已知限制：草稿 key 为会话级 id，笔记保存后引用 URI 仍有效，但图库目录名带
   //   draft 前缀）。成功 → 单事务插入 ![alt](ref)（可撤销）；文档目录只读降级内部图库
-  //   → toast 提示；失败 → toast 提示（code 不直接展示给用户）。多张按顺序逐张处理。
+  //   → toast 提示；失败 → toast 提示（code 不直接展示给用户）。
+  //   ★ P2-1：多张先收集、循环后一次性单事务插入 —— 逐张循环插入会因 CM6 光标停在
+  //   插入点起始位置而全部落在同一锚点、顺序颠倒（详见 lib/image-insert.ts）。
   const handleImageDrop = useCallback((files: File[]) => {
     void (async () => {
+      const inserted: Array<{ ref: string; alt: string }> = []
       for (const file of files) {
         const ext = extFromImageFile(file)
         if (!ext) continue // 白名单外跳过（CM drop 层已过滤，此处双保险）
@@ -2145,7 +2148,8 @@ function App() {
             : null
         const result = await window.electronAPI.assets.save({ noteId, docPath, data, ext, baseName })
         if (result.success && result.ref) {
-          insertImageRef(editorRef.current, result.ref, baseName)
+          // 落盘成功才收集（含 READONLY_DIR 降级情形）；循环结束后一次性插入
+          inserted.push({ ref: result.ref, alt: baseName })
           if (result.fallback === 'READONLY_DIR') {
             // 文档目录只读 → 已降级存入内部图库，提示用户
             setToastMessage(t('editor.imageSavedToGallery'))
@@ -2155,6 +2159,10 @@ function App() {
           setToastMessage(t('editor.imageInsertFailed'))
           safeTimeout(() => { setToastMessage(null) }, 3000)
         }
+      }
+      // ★ P2-1：多张一次性单事务插入（顺序天然正确、一次撤销）；单张即原单事务行为
+      if (inserted.length > 0) {
+        insertImageRefs(editorRef.current, inserted)
       }
     })()
   }, [fileInfo?.filePath, currentNoteId, draftDocumentId, t, safeTimeout])
