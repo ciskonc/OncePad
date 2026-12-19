@@ -8,6 +8,8 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
+    // jsdom 缺失的 Range 几何方法在此补齐（node 环境的测试不受影响）；详见该文件头注释
+    setupFiles: ['src/test-setup.ts'],
     include: ['src/**/*.test.ts'],
     exclude: ['node_modules/**', 'dist-renderer/**', 'dist-electron/**', 'release/**'],
   },
