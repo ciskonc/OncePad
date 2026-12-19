@@ -6,7 +6,8 @@
 // 覆盖：http/https/oncepad-img: 原样；file:// 转换（Windows/POSIX）；
 //       Windows 盘符 / UNC / POSIX 绝对；相对路径 × {有 docPath、无 docPath}；
 //       .. 折叠（含越出根）；my%20pic.png；sub\dir\x.png；空串；
-//       data: 原样返回（交由 DOMPurify）；oncepad-img://doc/... 不二次编码。
+//       data: 原样返回（无论 docPath 有无，交由 DOMPurify；★ P3-1）；
+//       oncepad-img://doc/... 不二次编码。
 // ============================================================================
 
 import { describe, it, expect } from 'vitest'
@@ -104,7 +105,14 @@ describe('规则 6：相对路径 × docPath', () => {
 })
 
 describe('data: 与边界', () => {
-  it('data: 无专门分支，docPath null 时原样返回（交由 DOMPurify；见 resolve.ts 头注释）', () => {
+  it('★ P3-1：data: 有专门分支，docPath 有值也原样返回（不当相对路径拼到文档目录下）', () => {
+    const v = 'data:image/png;base64,iVBORw0KGgo='
+    // 修复前：data: 无专门分支，落入相对路径分支 → docPath 有值时被拼到文档目录下
+    // → oncepad-img://doc/...（无效 doc URI，图片加载失败）。修复后与 docPath 解耦。
+    expect(resolveImageSrc(v, WIN)).toBe(v)
+    expect(resolveImageSrc(v, POSIX)).toBe(v)
+  })
+  it('data: docPath null 时同样原样返回（交由 DOMPurify；与 docPath 有值行为一致）', () => {
     const v = 'data:image/png;base64,iVBORw0KGgo='
     expect(resolveImageSrc(v, NONE)).toBe(v)
   })

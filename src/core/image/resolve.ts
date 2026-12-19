@@ -9,6 +9,8 @@
 //   1. 空串 → 原样。
 //   2. http:// / https:// / oncepad-img: 开头 → 原样（远程图片与内部图库引用
 //      已是最终形态；oncepad-img://doc/... 不会二次编码）。
+//   2b. data: 开头 → 原样（★ P3-1：M3 不支持 data: 图片，原样交给 DOMPurify
+//      决定去留，与 docPath 解耦——消除「docPath 有值被拼接、null 时原样」的不一致）。
 //   3. file:// → 去 scheme（先 decodeURIComponent）→ 走 5。
 //      file:///C:/a.png → C:/a.png；file:///home/x/a.png → /home/x/a.png。
 //   4. Windows 绝对（^[A-Za-z]:[\\/] 或 \\ UNC）或 POSIX 绝对（/ 开头）→ 走 5。
@@ -19,8 +21,11 @@
 //      拼后规范化：折叠 . / .. 段、去重复分隔符）→ 走 5。
 //
 // ★ data: 图片不在 M3 支持范围（m3-plan §0「不在范围：data: 图片」）。
-//   resolveImageSrc 对 data: 无专门分支 —— 它既非 http/https/oncepad-img:/file://，
-//   也非绝对路径，故落入相对路径分支：docPath 为 null 时原样返回。
+//   ★ P3-1 修复：resolveImageSrc 对 data: 有专门分支，原样返回（交给 DOMPurify
+//   决定去留，与 docPath 解耦）。修复前无专门分支 —— data: 既非 http/https/
+//   oncepad-img:/file://，也非绝对路径，落入相对路径分支：docPath 为 null 时
+//   原样返回，docPath 有值时被当作相对路径拼到文档目录下，生成无效 doc URI
+//   （图片加载失败），两种情形行为不一致。
 //   实测注意（DOMPurify 3.4 的 DATA_URI_TAGS 机制，与 ALLOWED_URI_REGEXP 无关）：
 //   <img src="data:image/*"> 会被 DOMPurify 保留（图片类 MIME 放行），而
 //   data:text/html 等可执行载荷仍被剥。即 data:image 实际可能进入 DOM —— 这不构成
@@ -53,6 +58,11 @@ export function resolveImageSrc(src: string, ctx: ImageContext): string {
   ) {
     return src
   }
+
+  // 2b. ★ P3-1：data: 专门分支原样返回（M3 不支持 data: 图片，交给 DOMPurify
+  //   决定去留）。若无此分支，data: 落入相对路径分支：docPath 有值时被拼到文档
+  //   目录下生成无效 doc URI（图片加载失败），与 docPath 为 null 时不一致。
+  if (src.startsWith('data:')) return src
 
   // 3. file:// → 去 scheme（先解码）→ 走 5（绝对路径）
   if (src.startsWith('file://')) {

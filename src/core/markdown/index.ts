@@ -61,9 +61,9 @@ function createMarkdownIt(breaks: boolean): MarkdownIt {
   // imageContext 经 markdown-it env 传入；规则用 resolveImageSrc 重写 src。
   // alt / title 不动。覆盖默认规则前先保存它（rules.image 可能未定义，回退
   // self.renderToken，与上方 data-source-line 规则同构）。
-  // data: 图片不在支持范围：resolveImageSrc 对 data: 原样（docPath null 时），
-  // DOMPurify 白名单不含 data: 可执行形态（data:image/* 经 DATA_URI_TAGS 保留，
-  // 详见 resolve.ts 头注释与交付报告「偏离与待裁决项」）。
+  // data: 图片不在支持范围：resolveImageSrc 对 data: 专门分支原样返回（与 docPath
+  // 解耦，★ P3-1），DOMPurify 白名单不含 data: 可执行形态（data:image/* 经
+  // DATA_URI_TAGS 保留，详见 resolve.ts 头注释与交付报告「偏离与待裁决项」）。
   const originalImageRule = md.renderer.rules.image
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const token = tokens[idx]

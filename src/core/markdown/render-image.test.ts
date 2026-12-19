@@ -122,6 +122,15 @@ describe('M3-b ④ 净化回归（既有契约不变）', () => {
     expect(img?.getAttribute('src') ?? '').toBe('data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==')
   })
 
+  // ★ P3-1：外部文档（docPath 有值）含 data:image 时，src 仍为 data: 原样。
+  //   修复前：data: 无专门分支，落入相对路径分支 + docPath 有值 → 被拼成
+  //   oncepad-img://doc/...（无效 URI，图片加载失败），与 docPath null 时不一致。
+  it('★ P3-1：外部文档（docPath 有值）data:image PNG → src 仍 data: 原样（不被拼接破坏）', () => {
+    const html = renderMarkdown('![i](data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==)', { imageContext: CTX_DOC })
+    const img = toDom(html).querySelector('img')
+    expect(img?.getAttribute('src') ?? '').toBe('data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==')
+  })
+
   it('<script> 仍被剥（html:false + DOMPurify 双保险）', () => {
     const html = renderMarkdown('<script>alert(1)</script>\n\n![a](x.png)', { imageContext: CTX_DOC })
     expect(html).not.toContain('<script>')
