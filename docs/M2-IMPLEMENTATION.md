@@ -1,8 +1,8 @@
 # OncePad v2 · M2 实施记录（静默懒加载）
 
-> 状态：**已实施、自动化与独立 L2 验收通过、三路对抗审查已修，待用户终审**（2026-12-19）
+> 状态：**✅ 已关闭**（用户 2026-12-19 终审确认；「各能力手动加载入口」按用户裁决「全部一起做完」，未推迟到 M3/M4/M7）
 > 规格：设计书 `docs/architecture-v2-design.md`（AOS 项目文档区）§7 静默懒加载、§16 M2 行、§3.2 契约、§18 D26–D29
-> 提交链（均未推送）：`cde21f4` → `8cc93e6` → `9414899` → `4a24a8d` → `2cfe097` → `63955fa` → `36948b6` → `bcb4cde` → `732cfde` → `0df16f2`
+> 提交链：`cde21f4` → `8cc93e6` → `9414899` → `4a24a8d` → `2cfe097` → `63955fa` → `36948b6` → `bcb4cde` → `732cfde` → `0df16f2` → `28c58ff`
 
 ## 一、范围与拆分
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | M2-a | 加载状态机（五态 + `unavailable`）+ hook 接线 | M2 开工前已进主线（`670f0fd` / `adf9eaa`） |
 | M2-b | 原子块三态显示 | `cde21f4` |
-| M2-c | 「自动加载重内容」设置项 | `4a24a8d` |
+| M2-c | 「自动加载重内容」设置项 + 各能力手动加载入口 | `4a24a8d` + `28c58ff` |
 | M2-d | 体积门禁护栏 | **未做**（当前无 mermaid / katex 依赖，护栏空转；体积门禁本身已计 modulepreload 且 fail-closed） |
 | M2-e | `dirty` / `search` / `applyPatch` 契约接线 + U12 | `8cc93e6` + 修补 `9414899` |
 | 收尾 | 语法树漏检两处修复 + 三路审查修复 | `2cfe097` / `63955fa` / `36948b6` / `bcb4cde` / `732cfde` / `0df16f2` |
@@ -21,7 +21,7 @@
 2. **原子块三态显示**（`core/kernel/cm6/live-preview/*`）：core 不 import ui / React / i18n，能力状态、文案、块渲染器经 `LivePreviewOptions`（facet + Compartment）注入——`kernel.setLazyFeatureStates` / `setLazyLabels` / `registerBlockRenderer`。显示规则：`loading` → 一行灰字 + 加载态；`failed` → 源码 + 简短原因；`ready` 且有渲染器 → 真实内容；其余（`unavailable` / `idle` / `planned` / 无渲染器的 `ready`）→ 中性源码占位；U5 光标 reveal 优先。状态变化走 `rebuildForOptions`，复用已扫描的 blocks，不重扫全文档。
 3. **契约接线**：`useSearchReplace` 经 `editor.search()` 的 `SearchSession` 驱动匹配与导航（`setAnchor` + `next` / `prev`），替换落 `editor.applyPatch` 单事务（全部替换一次撤销）；`App.tsx` 的 `isFileDirty` 改读 `editorRef.current?.dirty()`；`setLastSavedText` 11 处调用点审计后补 3 处 `markSaved`；U12（换词后 navAnchor 残留）修复。契约纯增量扩展 `SearchSession.setAnchor(pos)`（设计书 §18 D27）。
 4. **保存基线语义**（三路审查 P1-1 修复）：`markSaved(savedText?)` 以**实际落盘文本**为基线；三个保存路径传发起保存时捕获的 `text`；`handleSaveAs` 路径变化时经 ref + 父组件 effect 在 `kernel.open` 之后把基线拉回落盘文本；`handleExternalReload` 先 `handle.setText(reloaded)` 再 `markSaved(reloaded)`（外部重载时序修补）。
-5. **设置项**：`autoLoadHeavy`（默认开、仅显式 `false` 关），照 `copyOnHide` 样板贯穿 model / schema / settings-fields / normalize / store / ipc / App / SettingsPanel / 11 语言包；`useFeatureLazyLoad({ autoLoad })`。「手动加载入口」推迟（设计书 §18 D26）。
+5. **设置项与手动加载入口**：`autoLoadHeavy`（默认开、仅显式 `false` 关），照 `copyOnHide` 样板贯穿 model / schema / settings-fields / normalize / store / ipc / App / SettingsPanel / 11 语言包；`useFeatureLazyLoad({ autoLoad })`。开关**关闭**时设置面板常规 Tab 显示「手动加载」区块：mermaid / katex / image 三行，各带状态文案（idle 未检测到 / planned 待加载 / loading 加载中 / ready 已加载 / failed 加载失败（附 reason）/ unavailable 本构建未提供）与「加载」按钮（loading 中禁用，`aria-live="polite"`）；状态取 hook 的 `states`，按钮调 hook 的 `load`。开关打开时不渲染该区块。M2 无 loader，点「加载」转 `unavailable`、编辑器显示不变（预期）；M3 / M4 / M7 注册真实 loader 后同一入口即有真实效果（设计书 §18 D26）。
 6. **语法树未解析完漏检**（两处）：CM6 `EditorState.create` 的初始视口只覆盖 `min(3000, doc.length)`、每次事务只给约 20 ms 解析工作片，`syntaxTree(state)` 返回的是「解析到当前为止」的树。`findAtomicBlocks` 与 `extractOutline` 改用 `ensureFullTree(state)`（`ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state)`，公共函数在 `core/kernel/cm6/ensure-tree.ts`）。
 
 ## 三、验证
@@ -31,10 +31,10 @@
 | 项 | 结果 |
 |---|---|
 | `npm run build`（tsc + vite build，含主进程类型门禁） | exit 0 |
-| `npm test` | **53 文件 861 用例**，退出码 0（容器内连跑 2 次） |
-| `check:locales` | 11 份 × **302 key** |
+| `npm test` | **54 文件 868 用例**，退出码 0（容器内连跑 2 次） |
+| `check:locales` | 11 份 × **314 key** |
 | `check:arch` | 通过 |
-| `size:gate` | 首屏 gzip **352.90 KB ≤ 450 KB** |
+| `size:gate` | 首屏 gzip **353.43 KB ≤ 450 KB** |
 
 ### 3.2 独立 L2（容器内真实 Electron 45.7.0）
 
@@ -43,11 +43,14 @@
 | A 无弹窗 / 占位正确 / 稳定（code 模式） | PASS；A-4 三态切换 `UNVERIFIABLE_BY_DESIGN`（M2 无 loader） |
 | B 搜索高亮、导航回卷、替换、全部替换后 Ctrl+Z 一次整体还原、U12、非法正则 | PASS（真实按键） |
 | C 编辑后关闭弹「未保存」/ 保存后不弹 / **外部重载后不弹** / 另存为 | 前三条 PASS；另存为 `UNVERIFIABLE_ENV`（原生 GTK 对话框无法自动化） |
+| C-5 保存发起后立刻继续输入 → 关闭 | PASS（磁盘只有发起时的文本、内核含新输入 → 弹「未保存」；P1-1 修复的运行时验证） |
 | D 既有设置项落盘与重启保持 | PASS |
 | E `autoLoadHeavy` 关 / 开落盘、重启保持、占位不变 | PASS |
+| F 手动加载入口（最终提交） | PASS（关开关 → 区块出现、三行「未检测到」→ 点「加载」→ 「本构建未提供」→ 开开关 → 区块消失；文档占位不受影响、控制台零错误） |
 
 反自证：「外部重载后关闭不弹未保存」在修补前提交 `8cc93e6` 上精确失败。
-脚手架：`run-l2.ps1 -Sha <sha> -Tests L2-A,L2-B,L2-C,L2-D,L2-E`（镜像 `oncepad-l2-electron:latest`）。
+全量轮在 `0df16f2` 上 17 条可验证断言全过；最终提交 `28c58ff` 另做聚焦复跑（L2-E / L2-F / A-1 / C-1/2/3）全过、无回归。
+脚手架：`run-l2.ps1 -Sha <sha> -Tests L2-A,L2-B,L2-C,L2-D,L2-E,L2-F`（镜像 `oncepad-l2-electron:latest`）。
 
 ### 3.3 三路对抗审查（千问、深度、容器探针）
 
@@ -60,6 +63,7 @@
 ## 四、遗留与 M3+ 待办（不阻塞 M2 关闭）
 
 - 三态（loading / failed / ready）在真实应用**无法触发**（M2 无 loader），仅单测覆盖；M3 / M4 / M7 注册真实 loader 时须补 L2。
+- 手动加载入口在 M2 下点「加载」只会转 `unavailable`（无 loader），编辑器显示不变——预期行为，非缺陷。
 - 三态 widget 缺无障碍标注（`role="status"` / `aria-live`）。
 - `failed` / `unavailable` 的 `reason` 是英文诊断串，未本地化。
 - `autoLoadHeavy` 配置异步加载与文档探测的竞态；「关掉再打开」不补加载已 `planned` 的能力（M3+ 须重估）。
@@ -76,3 +80,4 @@
 - `npm test` 必须看退出码；容器内 `gates.arch.test.ts` 的子进程用例要放宽超时。
 - 「把判断改读内核状态」这类真相源切换，要逐条审保存 / 关闭链路的时序（M2-e 因此出了 P1-1）。
 - 测试套件偶发失败时，先查「语法树是否解析完」再谈重试。
+- 子 agent 可能因服务端错误（502）中途退出：接手时先看工作树是否有未提交改动、最后一次编辑是否停在半步状态（本里程碑 `m2c-manual-load` 即如此，主 agent 补完并独立复验先红后绿与变异自检后才拣选）。
