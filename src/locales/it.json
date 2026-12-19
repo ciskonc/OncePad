@@ -263,6 +263,8 @@
     "showSystemWindowDesc": "Applicato immediatamente (la finestra si riapre brevemente): mostra i pulsanti nativi riduci a icona/massimizza/chiudi; disattivato usa i pulsanti integrati in stile WinUI 3",
     "copyOnHide": "Copia testo quando nascondi",
     "copyOnHideDesc": "Copia automaticamente tutto il testo dell'editor negli appunti quando la finestra viene nascosta (es. Alt+Q); disattivato, nascondere non sovrascrive più gli appunti",
+    "autoLoadHeavy": "Caricamento automatico dei contenuti pesanti",
+    "autoLoadHeavyDesc": "Carica automaticamente in background i moduli corrispondenti quando una nota contiene contenuti pesanti come immagini, diagrammi o formule; se disattivato, i blocchi restano segnaposto e non vengono caricati automaticamente",
     "dayScheme": "Schema colori giorno",
     "nightScheme": "Schema colori notte",
     "scheme_default": "Predefinito",

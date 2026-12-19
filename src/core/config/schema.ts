@@ -13,7 +13,7 @@
 //     StorePort 收敛（§3.4）时 validateAppConfig 作为 get/set('config') 的前置闸。
 //
 // ★ M1 收尾加固（第二轮对抗审查）：validateAppConfig 从「约 11 个字段」补全到
-//   全部 35 个持久化字段（类型 / 枚举 / 数值范围 / 嵌套结构），并提供严格模式
+//   全部 36 个持久化字段（类型 / 枚举 / 数值范围 / 嵌套结构；M2-c 加 autoLoadHeavy），并提供严格模式
 //   （options.strict）拒绝未知顶层键与嵌套对象内的未知键。默认模式保持向后
 //   兼容（未知键容忍，schema.test.ts 锁定）。配合 config-store 的
 //   normalizeConfig 先行 + 严格闸，set('config', 整对象) 无法夹带未知键或越界值。
@@ -41,7 +41,7 @@ const NOTE_TYPES: readonly NoteType[] = ['draft', 'pin']
 const NOTE_FORMATS: readonly NoteFormat[] = ['plain', 'md']
 const LANGUAGES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru', 'it'] as const
 
-// ----- AppConfig 全 35 字段校验表（★ M1 收尾加固：闸门覆盖每个持久化字段）-----
+// ----- AppConfig 全 36 字段校验表（★ M1 收尾加固：闸门覆盖每个持久化字段）-----
 // 与 platform/electron/settings/config-normalize.ts 的规范化口径一一对应：
 // normalizeConfig 的输出必然通过本闸（其单元测试 config-normalize.test.ts 锁定）。
 
@@ -51,11 +51,12 @@ const CONFIG_STRING_FIELDS = [
   'fontEn', 'fontCn', 'defaultWorkspaceId',
 ] as const
 
-/** 布尔字段（14 个）。 */
+/** 布尔字段（15 个）。 */
 const CONFIG_BOOL_FIELDS = [
   'alwaysOnTop', 'fontSplit', 'autoLaunch', 'autoLaunchHidden', 'showSystemWindow',
-  'blurToHide', 'copyOnHide', 'showLineNumbers', 'typoraBlankLine', 'showMinimap',
-  'showDebugTab', 'enableSequenceSuggestion', 'seqAcceptOnTab', 'seqAcceptOnEnter',
+  'blurToHide', 'copyOnHide', 'autoLoadHeavy', 'showLineNumbers', 'typoraBlankLine',
+  'showMinimap', 'showDebugTab', 'enableSequenceSuggestion', 'seqAcceptOnTab',
+  'seqAcceptOnEnter',
 ] as const
 
 /** 枚举字段（5 个）。 */
@@ -85,7 +86,7 @@ const NAVBAR_BUTTON_KEYS = [
   'pin', 'color', 'newBtn', 'copy', 'notes', 'settings', 'recentFiles', 'copyPath',
 ] as const
 
-/** 全部 35 个已知顶层键（严格模式的未知键白名单）。 */
+/** 全部 36 个已知顶层键（严格模式的未知键白名单）。 */
 const KNOWN_CONFIG_KEYS: ReadonlySet<string> = new Set<string>([
   ...CONFIG_STRING_FIELDS,
   ...CONFIG_BOOL_FIELDS,
@@ -141,8 +142,8 @@ export interface ValidateAppConfigOptions {
 /**
  * 校验配置对象（config.json 加载 / 落盘的前置闸；不做默认值填充）。
  *
- * ★ M1 收尾加固：覆盖全部 35 个持久化字段 ——
- *   7 字符串 + 14 布尔 + 5 枚举 + 6 数值（2 集合 + 4 范围）+ 3 嵌套
+ * ★ M1 收尾加固：覆盖全部 36 个持久化字段（M2-c 加 autoLoadHeavy）——
+ *   7 字符串 + 15 布尔 + 5 枚举 + 6 数值（2 集合 + 4 范围）+ 3 嵌套
  *   （windowBounds / navbarButtons / fileAssociationGroups）。
  * 所有字段「存在才校验」（undefined 跳过，与历史口径一致）；数值字段沿用
  * Number() 强制转换 + 有限性 + 集合/范围判定（与 normalizeConfig 同口径）。

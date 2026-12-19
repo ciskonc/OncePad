@@ -11,7 +11,7 @@
 // validateAppConfig (core/config/schema) is the read/write gate required by
 // 3.3 ("external input goes through a schema validator"). As of the M1 close
 // hardening round the gate is COMPLETE and STRICT (review issues 1-3):
-//   - writeConfig() validates with { strict: true }: all 34 persisted fields
+//   - writeConfig() validates with { strict: true }: all 36 persisted fields
 //     (type / enum / range / nested structure) plus unknown-key rejection,
 //     and persists ATOMICALLY -- temp file -> fsync -> rename, the same
 //     recipe as M0b's FsPort.writeAtomic. A crash mid-write leaves the
@@ -59,7 +59,8 @@ const CONFIG_FIELDS: ReadonlySet<string> = new Set([
   'shortcut', 'newShortcut', 'copyShortcut', 'recentFilesShortcut', 'alwaysOnTop',
   'indentType', 'indentSize', 'fontEn', 'fontCn', 'fontSize', 'fontSplit', 'uiScale',
   'language', 'windowBounds', 'closeLastWindowBehavior', 'draftTtlDays', 'autoLaunch',
-  'autoLaunchHidden', 'showSystemWindow', 'blurToHide', 'copyOnHide', 'defaultWorkspaceId',
+  'autoLaunchHidden', 'showSystemWindow', 'blurToHide', 'copyOnHide', 'autoLoadHeavy',
+  'defaultWorkspaceId',
   'showLineNumbers', 'lineNumberMode', 'typoraBlankLine', 'editorLineHeight',
   'editorPadding', 'showMinimap', 'navbarButtons', 'showDebugTab',
   'enableSequenceSuggestion', 'seqAcceptOnTab', 'seqAcceptOnEnter',
@@ -80,7 +81,7 @@ export interface ConfigStore extends StorePort {
   readConfig(): AppConfig
   /**
    * Synchronous write: validate the whole config against validateAppConfig in
-   * STRICT mode (all 34 fields + unknown-key rejection), then persist with
+   * STRICT mode (all 36 fields + unknown-key rejection), then persist with
    * JSON.stringify(config, null, 2) atomically (temp file -> fsync -> rename).
    * Throws when the gate rejects -- on the normal path (normalized config +
    * handler-validated field edits) the gate always passes, so this only fires
@@ -143,7 +144,7 @@ export function createConfigStore(options: ConfigStoreOptions): ConfigStore {
   }
 
   function writeConfig(config: AppConfig): void {
-    // 3.3 schema gate (★ hardening: STRICT mode -- all 34 fields + unknown-key
+    // 3.3 schema gate (★ hardening: STRICT mode -- all 36 fields + unknown-key
     // rejection): malformed config never reaches disk; the smuggling surface
     // (unknown keys / out-of-range numbers) is blocked here.
     const result = validateAppConfig(config, { strict: true })

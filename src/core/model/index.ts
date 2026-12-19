@@ -120,6 +120,11 @@ export interface AppConfig {
   // disables it (consumer-side check is `copyOnHide !== false`, so a missing
   // key -- e.g. the default branch -- is treated as enabled).
   copyOnHide?: boolean
+  // ★ M2-c（设计书 §7.3）：自动加载重内容开关。文档命中图片 / 图表 / 公式等
+  //   重内容特征时，是否静默 await import() 对应渲染模块。默认开；仅显式
+  //   `false` 关闭（消费侧 check 是 `autoLoadHeavy !== false`，缺键 = 开）。
+  //   关闭后 useFeatureLazyLoad 只规划（planned），等待手动加载入口（M3+）。
+  autoLoadHeavy?: boolean
   defaultWorkspaceId?: string
   showLineNumbers?: boolean
   lineNumberMode?: 'logical' | 'visual'

@@ -180,6 +180,9 @@ export function normalizeConfig(saved: any): AppConfig {
     // explicit false disables). Lenient `!== false` so a missing key (legacy
     // config / default branch) keeps the feature enabled. See shouldCopyOnHide.
     copyOnHide: saved.copyOnHide !== false,
+    // ★ M2-c（设计书 §7.3）：自动加载重内容开关（默认开，仅显式 false 关）。
+    //   宽口径 `!== false`：缺键（旧 config / 缺省分支）保持开启。见 shouldAutoLoadHeavy。
+    autoLoadHeavy: saved.autoLoadHeavy !== false,
     // Must load defaultWorkspaceId explicitly, otherwise new notes ignore it
     defaultWorkspaceId: typeof saved.defaultWorkspaceId === 'string' ? saved.defaultWorkspaceId : '',
     // Line numbers (default off)
@@ -246,6 +249,18 @@ export function normalizeConfig(saved: any): AppConfig {
  */
 export function shouldCopyOnHide(config: Pick<AppConfig, 'copyOnHide'> | undefined | null): boolean {
   return config?.copyOnHide !== false
+}
+
+/**
+ * Pure decision function for the renderer-side lazy-load wiring (design §7.3,
+ * M2-c): should heavy content (images / diagrams / math) be auto-loaded when a
+ * document is detected to contain it? Enabled by default; disabled ONLY by an
+ * explicit `false`. Same lenient semantics as shouldCopyOnHide -- tolerates
+ * undefined / null config and a missing autoLoadHeavy key (the default branch
+ * of defaultConfig() does not persist the key) -- both mean "on".
+ */
+export function shouldAutoLoadHeavy(config: Pick<AppConfig, 'autoLoadHeavy'> | undefined | null): boolean {
+  return config?.autoLoadHeavy !== false
 }
 
 /**

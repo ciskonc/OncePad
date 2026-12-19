@@ -263,6 +263,8 @@
     "showSystemWindowDesc": "Se aplica al instante (la ventana se reabre brevemente): muestra botones nativos de minimizar/maximizar/cerrar; desactivado usa botones integrados estilo WinUI 3",
     "copyOnHide": "Copiar texto al ocultar",
     "copyOnHideDesc": "Copia automáticamente todo el texto del editor al portapapeles al ocultar la ventana (p. ej., Alt+Q); desactivado, ocultar ya no sobrescribe el portapapeles",
+    "autoLoadHeavy": "Cargar contenido pesado automáticamente",
+    "autoLoadHeavyDesc": "Carga automáticamente en segundo plano los módulos correspondientes cuando una nota contiene contenido pesado como imágenes, diagramas o fórmulas; si se desactiva, los bloques de contenido pesado permanecen como marcadores de posición y no se cargan automáticamente",
     "dayScheme": "Esquema de color día",
     "nightScheme": "Esquema de color noche",
     "scheme_default": "Predeterminado",

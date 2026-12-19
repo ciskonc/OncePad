@@ -63,6 +63,10 @@ interface SettingsPanelProps {
   // the window (default on; only an explicit false disables it).
   copyOnHide: boolean
   onCopyOnHideChange: (enabled: boolean) => void
+  // ★ M2-c（设计书 §7.3）：自动加载重内容开关（默认开；关闭后重内容块
+  //   不再自动加载，等待手动加载入口 —— M3+）。
+  autoLoadHeavy: boolean
+  onAutoLoadHeavyChange: (enabled: boolean) => void
   showLineNumbers: boolean
   onShowLineNumbersChange: (enabled: boolean) => void
   // 行号模式
@@ -476,6 +480,24 @@ export function SettingsPanel(props: SettingsPanelProps) {
                     type="checkbox"
                     checked={props.copyOnHide}
                     onChange={(e) => props.onCopyOnHideChange(e.target.checked)}
+                  />
+                  <span className="switch-slider" />
+                </label>
+              </div>
+            </div>
+            <div className="settings-item">
+              <div className="settings-row">
+                <div>
+                  <div className="settings-label">{t('settings.autoLoadHeavy')}</div>
+                  <div className="setting-description">
+                    {t('settings.autoLoadHeavyDesc')}
+                  </div>
+                </div>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={props.autoLoadHeavy}
+                    onChange={(e) => props.onAutoLoadHeavyChange(e.target.checked)}
                   />
                   <span className="switch-slider" />
                 </label>

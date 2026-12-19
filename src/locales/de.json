@@ -263,6 +263,8 @@
     "showSystemWindowDesc": "Wirkt sofort (das Fenster öffnet sich kurz neu): zeigt native Minimieren-/Maximieren-/Schließen-Schaltflächen; aus = integrierte WinUI-3-Schaltflächen",
     "copyOnHide": "Text beim Ausblenden kopieren",
     "copyOnHideDesc": "Kopiert beim Ausblenden des Fensters (z. B. Alt+Q) automatisch den gesamten Editor-Text in die Zwischenablage; aus = Zwischenablage wird beim Ausblenden nicht mehr überschrieben",
+    "autoLoadHeavy": "Schwere Inhalte automatisch laden",
+    "autoLoadHeavyDesc": "Lädt bei Bildern, Diagrammen oder Formeln die passenden Module automatisch im Hintergrund; wenn aus, bleiben Blöcke als Platzhalter stehen und werden nicht automatisch geladen",
     "dayScheme": "Tag-Farbschema",
     "nightScheme": "Nacht-Farbschema",
     "scheme_default": "Standard",

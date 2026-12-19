@@ -65,12 +65,12 @@ interface SettingContext {
 }
 
 // IPC 入参本质是 unknown，执行器内部按设置项语义收窄；统一用 any 承接以便
-// 28 个异构执行器共享一张分发表（值类型的精确约束在 SettingsPort 泛型层）。
+// 29 个异构执行器共享一张分发表（值类型的精确约束在 SettingsPort 泛型层）。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Applier = (ctx: SettingContext, value: any) => unknown
 
 /**
- * 28 个设置项执行器表：校验 / 回落 / 返回形状 / 副作用顺序逐字搬自 737a506
+ * 29 个设置项执行器表（M2-c 加 autoLoadHeavy）：校验 / 回落 / 返回形状 / 副作用顺序逐字搬自 737a506
  * 的旧 handler。副作用一律在 store.writeConfig 之后执行（先写盘、后副作用）。
  * 键集合 = SettingsKey（core/config/settings-fields 的单一真相源）。
  */
@@ -235,6 +235,18 @@ const APPLIERS: Record<SettingsKey, Applier> = {
   copyOnHide: (ctx, value) => {
     const config = ctx.store.readConfig()
     config.copyOnHide = value === true
+    ctx.store.writeConfig(config)
+    return true
+  },
+
+  // ----- Auto-load heavy content (M2-c, design §7.3) -----
+  // Default ON; only an explicit false disables (see shouldAutoLoadHeavy in
+  // config-normalize). Normalized via `value === true`, the same shape as the
+  // other boolean toggles; no side effects beyond the write (the renderer hook
+  // reads the flag through settings:get, so nothing has to be pushed here).
+  autoLoadHeavy: (ctx, value) => {
+    const config = ctx.store.readConfig()
+    config.autoLoadHeavy = value === true
     ctx.store.writeConfig(config)
     return true
   },

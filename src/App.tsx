@@ -121,6 +121,9 @@ function App() {
   // Ported from upstream v1.3.2: copy all editor text to clipboard when the
   // window is hidden (Alt+Q toggle). Default on; only an explicit false disables.
   const [copyOnHide, setCopyOnHide] = useState(true)
+  // ★ M2-c（设计书 §7.3）：自动加载重内容开关。默认开；仅显式 false 关闭。
+  //   关闭后 useFeatureLazyLoad 只规划重内容特征（planned），不自动加载。
+  const [autoLoadHeavy, setAutoLoadHeavy] = useState(true)
   // 行号显示：在编辑区最左侧显示行号（默认关闭）
   const [showLineNumbers, setShowLineNumbers] = useState(false)
   // 行号模式：logical=逻辑行号（按换行符分割），visual=视觉行号（软换行后每行都编号）
@@ -220,7 +223,10 @@ function App() {
   })
   // ★ M1 ⑥：静默懒加载 hook（onFeaturesDetected 接 CodeMirrorEditor 的 detectFeatures 回调）
   // ★ M2-b：states 投影同时注入编辑内核（原子块三态显示，§7.1）
-  const { onFeaturesDetected, states: lazyFeatureStates } = useFeatureLazyLoad()
+  // ★ M2-c：autoLoad 接设置项 autoLoadHeavy（§7.3）。配置异步读取：首帧默认开，
+  //   加载完成后取配置值；已探测过的能力不因 autoLoad 变化被重新触发（hook 语义，
+  //   见 useFeatureLazyLoad 的 triggeredRef 去重）。
+  const { onFeaturesDetected, states: lazyFeatureStates } = useFeatureLazyLoad({ autoLoad: autoLoadHeavy })
   // ★ M2-b：懒加载 UI 文案注入内核（i18n → kernel.setLazyLabels；core 不含文案字符串）
   const lazyLabels = useMemo(
     () => ({ loading: t('editor.lazyLoading'), failed: t('editor.lazyLoadFailed') }),
@@ -481,6 +487,8 @@ function App() {
       setBlurToHide(config.blurToHide === true)
       // Ported from upstream v1.3.2: copy-on-hide (default on, only explicit false disables)
       setCopyOnHide(config.copyOnHide !== false)
+      // ★ M2-c：自动加载重内容（默认开，仅显式 false 关）
+      setAutoLoadHeavy(config.autoLoadHeavy !== false)
       setShowLineNumbers(config.showLineNumbers === true)
       setLineNumberMode(config.lineNumberMode === 'visual' ? 'visual' : 'logical')
       // ★ M1 ④：Typora 式空行（默认关，D11）
@@ -1463,6 +1471,12 @@ function App() {
   const handleCopyOnHideChange = useCallback((enabled: boolean) => {
     setCopyOnHide(enabled)
     window.electronAPI.settings.set('copyOnHide', enabled)
+  }, [])
+
+  // ★ M2-c：自动加载重内容开关（§7.3；默认开，仅显式 false 关）
+  const handleAutoLoadHeavyChange = useCallback((enabled: boolean) => {
+    setAutoLoadHeavy(enabled)
+    window.electronAPI.settings.set('autoLoadHeavy', enabled)
   }, [])
 
   // v1.4.0：显示系统窗口开关（持久化，重启应用后生效）
@@ -2975,6 +2989,8 @@ function App() {
             onBlurToHideChange={handleBlurToHideChange}
             copyOnHide={copyOnHide}
             onCopyOnHideChange={handleCopyOnHideChange}
+            autoLoadHeavy={autoLoadHeavy}
+            onAutoLoadHeavyChange={handleAutoLoadHeavyChange}
             showLineNumbers={showLineNumbers}
             onShowLineNumbersChange={handleShowLineNumbersChange}
             lineNumberMode={lineNumberMode}
