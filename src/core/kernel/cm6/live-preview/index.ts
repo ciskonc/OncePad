@@ -19,6 +19,16 @@ export {
   livePreviewOptionsField,
   DEFAULT_LIVE_PREVIEW_OPTIONS,
   type LivePreviewOptions,
+  // ★ M2-b：懒加载能力状态类型（core 内自定义；UI 层经 kernel.setLazy* 注入）
+  type LazyFeatureId,
+  type LazyFeatureStatus,
+  type LazyFeatureState,
+  type LazyFeatureStates,
+  type LazyLabels,
+  type LazyBlockKind,
+  type BlockRenderContext,
+  type BlockRenderer,
+  type BlockRendererMap,
 } from './options'
 export {
   findAtomicBlocks,
@@ -32,6 +42,9 @@ export {
   parsePipeTable,
   TablePreviewWidget,
   SourcePlaceholderWidget,
+  // ★ M2-b：loading 占位 + 真实渲染块包装（三态显示）
+  LoadingPlaceholderWidget,
+  RenderedBlockWidget,
   type ParsedTable,
 } from './widgets'
 export {

@@ -24,6 +24,8 @@ import type { FileMeta } from '../core/kernel/ports/fs'
 import type { Match } from '../hooks/useSearchReplace'
 import { CodeMirrorEditor, type EditorHandle } from './CodeMirrorEditor'
 import type { FeatureSet } from '../core/kernel/contracts'
+// ★ M2-b：懒加载能力状态 / 文案类型（App → EditorArea → CodeMirrorEditor → kernel 透传）
+import type { LazyFeatureStates, LazyLabels } from '../core/kernel/cm6/live-preview'
 
 // 大纲项：标题级别 + 文本 + 所在行号（App.tsx 引用此类型）
 export type OutlineItem = { level: number; text: string; line: number }
@@ -75,6 +77,9 @@ interface EditorAreaProps {
   onToggleLivePreview: () => void
   // ★ M1 ⑥：特性探测回调（静默懒加载入口，§7.1）
   onFeaturesDetected: (features: FeatureSet) => void
+  // ★ M2-b：懒加载能力状态 + UI 文案（透传给 CodeMirrorEditor → kernel，§7.1 三态显示）
+  lazyFeatureStates?: LazyFeatureStates
+  lazyLabels?: LazyLabels
   // Toast 反馈
   toastMessage: string | null
   // 链接点击行为（direct=系统浏览器，ask=弹窗询问）
@@ -122,6 +127,8 @@ export function EditorArea(props: EditorAreaProps) {
     onZoom,
     onToggleLivePreview,
     onFeaturesDetected,
+    lazyFeatureStates,
+    lazyLabels,
     toastMessage,
     linkClickBehavior,
     searchMatches,
@@ -199,6 +206,8 @@ export function EditorArea(props: EditorAreaProps) {
           searchCurrentIndex={searchCurrentIndex}
           onToggleLivePreview={onToggleLivePreview}
           onFeaturesDetected={onFeaturesDetected}
+          lazyFeatureStates={lazyFeatureStates}
+          lazyLabels={lazyLabels}
         />
 
         {/* MD 预览区：阅读模式下显示渲染后的 HTML。

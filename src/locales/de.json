@@ -44,7 +44,9 @@
     "lines": "{{count}} Zeilen",
     "outline": "Gliederung",
     "linkOpenConfirm": "Diesen Link im Standardbrowser des Systems öffnen?",
-    "pathCopied": "Path copied"
+    "pathCopied": "Path copied",
+    "lazyLoading": "Wird geladen…",
+    "lazyLoadFailed": "Laden fehlgeschlagen"
   },
   "notes": {
     "title": "Notizen",

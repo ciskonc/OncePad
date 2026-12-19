@@ -44,7 +44,9 @@
     "lines": "{{count}} líneas",
     "outline": "Esquema",
     "linkOpenConfirm": "¿Abrir este enlace en el navegador predeterminado del sistema?",
-    "pathCopied": "Path copied"
+    "pathCopied": "Path copied",
+    "lazyLoading": "Cargando…",
+    "lazyLoadFailed": "Error al cargar"
   },
   "notes": {
     "title": "Notas",

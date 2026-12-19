@@ -44,7 +44,9 @@
     "lines": "{{count}} 行",
     "outline": "アウトライン",
     "linkOpenConfirm": "システムのデフォルトブラウザでこのリンクを開きますか？",
-    "pathCopied": "Path copied"
+    "pathCopied": "Path copied",
+    "lazyLoading": "読み込み中…",
+    "lazyLoadFailed": "読み込みに失敗しました"
   },
   "notes": {
     "title": "メモ",

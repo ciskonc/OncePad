@@ -26,8 +26,14 @@ import {
 } from '@codemirror/state'
 import { EditorView, Decoration, type DecorationSet, type WidgetType } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
-import { livePreviewOptionsField } from './options'
-import { TablePreviewWidget, SourcePlaceholderWidget, parsePipeTable } from './widgets'
+import { livePreviewOptionsField, type LivePreviewOptions, type LazyFeatureId } from './options'
+import {
+  TablePreviewWidget,
+  SourcePlaceholderWidget,
+  LoadingPlaceholderWidget,
+  RenderedBlockWidget,
+  parsePipeTable,
+} from './widgets'
 
 /**
  * atomicRanges 的占位 RangeValue（★ 修复探针发现的运行时崩溃）。
@@ -157,19 +163,68 @@ export interface AtomicFieldState {
   deco: DecorationSet
   /** atomicRanges facet 用（光标约束；仅非 revealed 块）；facet 值类型为 RangeSet<any> */
   ranges: RangeSet<any>
+  /**
+   * ★ M2-b：构建 deco 时的选项快照（引用比较）。懒加载选项（能力状态 / 文案 /
+   * 渲染器注册）变化时走 rebuildForOptions：复用 blocks 只重建装饰，**绝不重新
+   * 扫描全文档**（保持「全文档扫描只发生在 docChanged / mode 变化」的分层）。
+   */
+  opts: LivePreviewOptions
 }
 
-function makeWidget(b: AtomicBlock): WidgetType {
+/** ★ M2-b：块类型 → 懒加载能力 id（math → katex / diagram → mermaid；table 不走懒加载） */
+function featureIdOfBlock(b: AtomicBlock): LazyFeatureId {
+  return b.kind === 'math' ? 'katex' : 'mermaid'
+}
+
+/**
+ * ★ M2-b：块 widget 决策（设计书 §7.1 三态显示）。
+ * - table：不走懒加载，保持 M1 表格 widget 与解析失败兜底不变；
+ * - math / diagram：映射 katex / mermaid 能力状态 ——
+ *   - loading → 一行灰字 + 加载态（LoadingPlaceholderWidget，不显示整块源码）；
+ *   - failed  → 源码 + 简短原因（SourcePlaceholderWidget + failureNote 原因行）；
+ *   - ready 且对应 kind 已注册渲染器 → 渲染器产出的真实内容（RenderedBlockWidget）；
+ *   - unavailable / idle / planned / ready 无渲染器 / 未注入 → 中性源码占位
+ *     （SourcePlaceholderWidget，与 M1 视觉一致）。
+ * 光标 reveal（U5）优先于以上全部规则 —— 由调用方（buildAtomicDecorations）在
+ * revealed 块上跳过本函数实现。
+ */
+function makeWidget(b: AtomicBlock, opts: LivePreviewOptions): WidgetType {
   if (b.kind === 'table') {
     const parsed = parsePipeTable(b.source)
     if (parsed) return new TablePreviewWidget(parsed)
     // 解析失败（非标准管道表）→ 源码占位兜底
     return new SourcePlaceholderWidget(b.source, 'table', 'cm-live-ph-table')
   }
-  if (b.kind === 'math') {
-    return new SourcePlaceholderWidget(b.source, '$$', 'cm-live-ph-math')
+
+  const featureId = featureIdOfBlock(b)
+  const featureState = opts.lazyFeatures?.[featureId]
+  // 未注入状态快照（或键缺失）按 unavailable 处理 → 中性源码占位（M1 行为）
+  const status = featureState?.status ?? 'unavailable'
+  const kindLabel = b.kind === 'math' ? '$$' : (b.info ?? 'diagram')
+  const kindClass = b.kind === 'math' ? 'cm-live-ph-math' : 'cm-live-ph-diagram'
+
+  // loading → 一行灰字 + 加载态（§7.1；文案由 UI 层 i18n 注入，core 不含文案）
+  if (status === 'loading') {
+    return new LoadingPlaceholderWidget(opts.lazyLabels?.loading ?? '')
   }
-  return new SourcePlaceholderWidget(b.source, b.info ?? 'diagram', 'cm-live-ph-diagram')
+
+  // failed → 源码 + 简短原因（§7.1 / §8.1；reason 取状态机快照，单行截断由状态机负责）
+  if (status === 'failed') {
+    const reason = featureState?.reason
+    const label = opts.lazyLabels?.failed
+    // 组合串仅含中性分隔符（": "）；前缀文案与 reason 全部来自注入值
+    const failureNote = reason ? (label ? `${label}: ${reason}` : reason) : label
+    return new SourcePlaceholderWidget(b.source, kindLabel, kindClass, failureNote || undefined)
+  }
+
+  // ready 且已注册渲染器 → 渲染器产出的真实内容（M4/M7 注入真实渲染器后启用）
+  const renderer = opts.lazyRenderers?.[b.kind]
+  if (status === 'ready' && renderer) {
+    return new RenderedBlockWidget(renderer, { source: b.source, kind: b.kind, info: b.info })
+  }
+
+  // 中性源码占位：unavailable / idle / planned / ready 无渲染器（M1 视觉一致）
+  return new SourcePlaceholderWidget(b.source, kindLabel, kindClass)
 }
 
 // ---------------------------------------------------------------------------
@@ -217,20 +272,21 @@ function sameBlockRanges(a: readonly AtomicBlock[], b: readonly AtomicBlock[]): 
 function buildAtomicDecorations(
   blocks: readonly AtomicBlock[],
   revealed: readonly AtomicBlock[],
+  opts: LivePreviewOptions,
 ): { deco: DecorationSet; ranges: RangeSet<any> } {
   const revealedFrom = new Set(revealed.map((b) => b.from))
   const decoBuilder = new RangeSetBuilder<Decoration>()
   const rangeBuilder = new RangeSetBuilder<AtomicMarker>()
   for (const b of blocks) {
     if (revealedFrom.has(b.from)) continue
-    decoBuilder.add(b.from, b.to, Decoration.replace({ widget: makeWidget(b), inclusive: true }))
+    decoBuilder.add(b.from, b.to, Decoration.replace({ widget: makeWidget(b, opts), inclusive: true }))
     rangeBuilder.add(b.from, b.to, ATOMIC_MARKER)
   }
   return { deco: decoBuilder.finish(), ranges: rangeBuilder.finish() }
 }
 
-function emptyAtomicState(mode: 'live' | 'source'): AtomicFieldState {
-  return { mode, blocks: [], revealed: [], deco: Decoration.none, ranges: RangeSet.empty }
+function emptyAtomicState(mode: 'live' | 'source', opts: LivePreviewOptions): AtomicFieldState {
+  return { mode, blocks: [], revealed: [], deco: Decoration.none, ranges: RangeSet.empty, opts }
 }
 
 /**
@@ -246,14 +302,15 @@ function computeAtomic(
   mode: 'live' | 'source',
   useCursor: boolean,
 ): AtomicFieldState {
-  if (mode === 'source') return emptyAtomicState('source')
+  const opts = state.field(livePreviewOptionsField)
+  if (mode === 'source') return emptyAtomicState('source', opts)
   const blocks = findAtomicBlocks(state)
-  if (blocks.length === 0) return emptyAtomicState('live')
+  if (blocks.length === 0) return emptyAtomicState('live', opts)
   const revealed = useCursor
     ? computeRevealedBlocks(blocks, state.selection.main.anchor, state.selection.main.head)
     : []
-  const { deco, ranges } = buildAtomicDecorations(blocks, revealed)
-  return { mode, blocks, revealed, deco, ranges }
+  const { deco, ranges } = buildAtomicDecorations(blocks, revealed, opts)
+  return { mode, blocks, revealed, deco, ranges, opts }
 }
 
 /**
@@ -266,8 +323,30 @@ function rebuildForSelection(value: AtomicFieldState, state: EditorState): Atomi
   const sel = state.selection.main
   const revealed = computeRevealedBlocks(value.blocks, sel.anchor, sel.head)
   if (sameBlockRanges(revealed, value.revealed)) return value
-  const { deco, ranges } = buildAtomicDecorations(value.blocks, revealed)
-  return { mode: 'live', blocks: value.blocks, revealed, deco, ranges }
+  const { deco, ranges } = buildAtomicDecorations(value.blocks, revealed, value.opts)
+  return { mode: 'live', blocks: value.blocks, revealed, deco, ranges, opts: value.opts }
+}
+
+/**
+ * ★ M2-b 轻量重建：懒加载选项（能力状态 / 文案 / 渲染器注册）变化时调用 ——
+ * 复用已扫描的 blocks（**不重新扫描**），按新选项重建装饰与 atomicRanges。
+ * 保持「全文档扫描只发生在 docChanged / mode 变化」的分层（§4.4 / §7.1）。
+ */
+function rebuildForOptions(value: AtomicFieldState, state: EditorState): AtomicFieldState {
+  const opts = state.field(livePreviewOptionsField)
+  // source 模式或无块：装饰恒为空，仅刷新选项快照
+  if (value.mode === 'source' || value.blocks.length === 0) {
+    return { ...value, opts }
+  }
+  const { deco, ranges } = buildAtomicDecorations(value.blocks, value.revealed, opts)
+  return {
+    mode: 'live',
+    blocks: value.blocks,
+    revealed: value.revealed,
+    deco,
+    ranges,
+    opts,
+  }
 }
 
 /**
@@ -276,6 +355,8 @@ function rebuildForSelection(value: AtomicFieldState, state: EditorState): Atomi
  *
  * 重算时机（★ U5 性能分层，§4.4「移动光标不得触发全文档扫描」）：
  *   - mode 变化 / docChanged：computeAtomic 完整重算（含全文档扫描）；
+ *   - ★ M2-b 懒加载选项变化（能力状态/文案/渲染器）：rebuildForOptions 轻量重建
+ *     （复用 blocks，不扫描）—— 状态变化只重建装饰；
  *   - 仅 selectionSet：rebuildForSelection 轻量重建（复用 blocks，不扫描）；
  *   - 其余事务（视口/焦点/几何等）：原值复用。
  * create 为初始基线（useCursor=false，全部块替换）。
@@ -283,9 +364,11 @@ function rebuildForSelection(value: AtomicFieldState, state: EditorState): Atomi
 export const atomicBlockField = StateField.define<AtomicFieldState>({
   create: (state) => computeAtomic(state, state.field(livePreviewOptionsField).mode, false),
   update: (value, tr) => {
-    const nextMode = tr.state.field(livePreviewOptionsField).mode
-    if (nextMode !== value.mode) return computeAtomic(tr.state, nextMode, true)
-    if (tr.docChanged) return computeAtomic(tr.state, nextMode, true)
+    const nextOpts = tr.state.field(livePreviewOptionsField)
+    if (nextOpts.mode !== value.mode) return computeAtomic(tr.state, nextOpts.mode, true)
+    if (tr.docChanged) return computeAtomic(tr.state, nextOpts.mode, true)
+    // ★ M2-b：懒加载选项变化 → 复用 blocks 只重建装饰，绝不重新扫描全文档
+    if (!Object.is(nextOpts, value.opts)) return rebuildForOptions(value, tr.state)
     // ★ U5：Transaction 上**没有** selectionSet 属性（那是 ViewUpdate 的）；
     //   选区是否变化用 startState.selection 与 state.selection 比较。
     if (!tr.startState.selection.eq(tr.state.selection)) return rebuildForSelection(value, tr.state)

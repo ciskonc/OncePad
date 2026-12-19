@@ -44,7 +44,9 @@
     "lines": "{{count}} 行",
     "outline": "大綱",
     "linkOpenConfirm": "是否使用系統瀏覽器開啟此連結？",
-    "pathCopied": "路径已复制"
+    "pathCopied": "路径已复制",
+    "lazyLoading": "載入中…",
+    "lazyLoadFailed": "載入失敗"
   },
   "notes": {
     "title": "筆記",

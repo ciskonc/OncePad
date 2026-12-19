@@ -11,10 +11,18 @@
 // widget 不显示硬编码用户文案（避免 i18n/中文字面量门禁）：类型标签用文档自身的
 // fence info（如 "mermaid"）或符号。
 //
+// ★ M2-b（设计书 §7.1）：数学 / Mermaid 块的显示随懒加载能力状态三态化 ——
+//   - LoadingPlaceholderWidget：loading → 一行灰字 + 加载态（不显示源码）；
+//   - SourcePlaceholderWidget（扩展 failureNote）：failed → 源码 + 简短原因行；
+//   - RenderedBlockWidget：ready 且已注册渲染器 → 渲染器产出的真实内容；
+//   - 中性源码占位（unavailable / idle / planned / ready 无渲染器）仍用本文件的
+//     SourcePlaceholderWidget（M1 视觉一致）。文案经选项注入，core 不含文案字符串。
+//
 // 依赖方向：core/，只 import @codemirror/*，不 import electron / node:* / platform / ui。
 // ============================================================================
 
 import { WidgetType } from '@codemirror/view'
+import type { BlockRenderer, BlockRenderContext } from './options'
 
 // ---------------------------------------------------------------------------
 // 管道表格解析（纯函数）
@@ -110,12 +118,23 @@ export class SourcePlaceholderWidget extends WidgetType {
     private readonly source: string,
     private readonly kindLabel: string,
     private readonly kindClass: string,
+    /**
+     * ★ M2-b：failed 降级的原因行文本（labels.failed 前缀 + 状态机 reason 的
+     * 组合串，由 atomic-blocks 组装传入）。widget 只以字面文本写入（textContent）。
+     * 未提供（中性占位 / 表格兜底）则不显示原因行。
+     */
+    private readonly failureNote?: string,
   ) {
     super()
   }
 
   eq(other: SourcePlaceholderWidget): boolean {
-    return other.source === this.source && other.kindLabel === this.kindLabel && other.kindClass === this.kindClass
+    return (
+      other.source === this.source &&
+      other.kindLabel === this.kindLabel &&
+      other.kindClass === this.kindClass &&
+      other.failureNote === this.failureNote
+    )
   }
 
   toDOM(): HTMLElement {
@@ -129,6 +148,87 @@ export class SourcePlaceholderWidget extends WidgetType {
     pre.className = 'cm-live-placeholder-source'
     pre.textContent = this.source
     box.appendChild(pre)
+    // ★ M2-b：failed 降级原因行（§7.1「源码 + 简短原因」；reason 只以字面文本写入）
+    if (this.failureNote) {
+      const note = document.createElement('div')
+      note.className = 'cm-live-placeholder-failure'
+      note.textContent = this.failureNote
+      box.appendChild(note)
+    }
+    return box
+  }
+
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ★ M2-b：loading 占位 widget（§7.1「一行灰字 + 加载态」）
+// ---------------------------------------------------------------------------
+
+/**
+ * 加载态占位：一行灰字（文案由 UI 层 i18n 经选项注入）+ CSS 加载动画（spinner
+ * 类名；动画与配色在 App.css 手写区，色值只用既有 CSS 变量）。**不显示整块源码**。
+ */
+export class LoadingPlaceholderWidget extends WidgetType {
+  constructor(private readonly label: string) {
+    super()
+  }
+
+  eq(other: LoadingPlaceholderWidget): boolean {
+    return other.label === this.label
+  }
+
+  toDOM(): HTMLElement {
+    const box = document.createElement('div')
+    box.className = 'cm-live-loading'
+    const spinner = document.createElement('span')
+    spinner.className = 'cm-live-loading-spinner'
+    box.appendChild(spinner)
+    const text = document.createElement('span')
+    text.className = 'cm-live-loading-text'
+    text.textContent = this.label
+    box.appendChild(text)
+    return box
+  }
+
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ★ M2-b：真实渲染块 widget（渲染器注册位；M4/M7 注入真实渲染器后启用）
+// ---------------------------------------------------------------------------
+
+/**
+ * 渲染器产出包装：能力 ready 且对应 kind 已注册渲染器时，块显示渲染器的真实内容。
+ * 渲染器由 UI/内核注册（受信任代码，非用户文档），其产物安全边界由渲染器实现负责
+ * （M4 mermaid SVG 需过 DOMPurify，设计书 §8.1）；本 widget 只负责包装与复用判定。
+ * 外层 box（.cm-live-rendered）统一承载块级样式，渲染器元素作为其后代。
+ */
+export class RenderedBlockWidget extends WidgetType {
+  constructor(
+    private readonly render: BlockRenderer,
+    private readonly ctx: BlockRenderContext,
+  ) {
+    super()
+  }
+
+  eq(other: RenderedBlockWidget): boolean {
+    return (
+      other.render === this.render &&
+      other.ctx.source === this.ctx.source &&
+      other.ctx.kind === this.ctx.kind &&
+      other.ctx.info === this.ctx.info
+    )
+  }
+
+  toDOM(): HTMLElement {
+    const box = document.createElement('div')
+    box.className = 'cm-live-rendered'
+    box.appendChild(this.render(this.ctx))
     return box
   }
 

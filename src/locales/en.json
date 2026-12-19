@@ -44,7 +44,9 @@
     "lines": "{{count}} lines",
     "outline": "Outline",
     "linkOpenConfirm": "Open this link in the system default browser?",
-    "pathCopied": "Path copied"
+    "pathCopied": "Path copied",
+    "lazyLoading": "Loading…",
+    "lazyLoadFailed": "Failed to load"
   },
   "notes": {
     "title": "Notes",

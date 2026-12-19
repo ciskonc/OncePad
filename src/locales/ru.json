@@ -44,7 +44,9 @@
     "lines": "{{count}} строк",
     "outline": "Структура",
     "linkOpenConfirm": "Открыть эту ссылку в браузере системы по умолчанию?",
-    "pathCopied": "Path copied"
+    "pathCopied": "Path copied",
+    "lazyLoading": "Загрузка…",
+    "lazyLoadFailed": "Не удалось загрузить"
   },
   "notes": {
     "title": "Заметки",

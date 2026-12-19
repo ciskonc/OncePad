@@ -219,7 +219,13 @@ function App() {
     editorMode,
   })
   // ★ M1 ⑥：静默懒加载 hook（onFeaturesDetected 接 CodeMirrorEditor 的 detectFeatures 回调）
-  const { onFeaturesDetected } = useFeatureLazyLoad()
+  // ★ M2-b：states 投影同时注入编辑内核（原子块三态显示，§7.1）
+  const { onFeaturesDetected, states: lazyFeatureStates } = useFeatureLazyLoad()
+  // ★ M2-b：懒加载 UI 文案注入内核（i18n → kernel.setLazyLabels；core 不含文案字符串）
+  const lazyLabels = useMemo(
+    () => ({ loading: t('editor.lazyLoading'), failed: t('editor.lazyLoadFailed') }),
+    [t],
+  )
   // BUG5 修复：Ctrl+F/Ctrl+H 使用 window 捕获阶段监听，确保任何焦点状态下都能呼出。
   // 根因：React onKeyDown 仅在事件冒泡经过 React 根容器时触发；搜索面板关闭后焦点落到 <body>，
   //       keydown 不经过 React 根，Ctrl+F 无法再触发。捕获阶段监听与焦点位置无关。
@@ -2812,6 +2818,8 @@ function App() {
           onZoom={adjustFontSize}
           onToggleLivePreview={handleToggleLivePreview}
           onFeaturesDetected={onFeaturesDetected}
+          lazyFeatureStates={lazyFeatureStates}
+          lazyLabels={lazyLabels}
           toastMessage={toastMessage}
           showLineNumbers={showLineNumbers}
           lineNumberMode={lineNumberMode}

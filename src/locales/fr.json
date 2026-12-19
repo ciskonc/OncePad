@@ -44,7 +44,9 @@
     "lines": "{{count}} lignes",
     "outline": "Plan",
     "linkOpenConfirm": "Ouvrir ce lien dans le navigateur par défaut du système ?",
-    "pathCopied": "Path copied"
+    "pathCopied": "Path copied",
+    "lazyLoading": "Chargement…",
+    "lazyLoadFailed": "Échec du chargement"
   },
   "notes": {
     "title": "Notes",

@@ -50,6 +50,8 @@ import {
 import { createCM6Kernel, type CM6EditorKernel } from '../core/kernel/cm6/kernel'
 // ★ M1：视觉行号 gutter（§24.4 前置 3）
 import { visualLineNumbersGutter } from '../core/kernel/cm6/visual-line-numbers'
+// ★ M2-b：懒加载能力状态 / 文案类型（core 自定义；App 经 props 注入 → kernel.setLazy*）
+import type { LazyFeatureStates, LazyLabels } from '../core/kernel/cm6/live-preview'
 // ★ M1 ⑤：行首序号建议（契约 onLinePrefixSuggestion 承载 core/feature/sequence 9 模式）
 import { parseListPrefix, nextListPrefix } from '../core/feature/sequence'
 import type { FileMeta } from '../core/kernel/ports/fs'
@@ -222,6 +224,14 @@ export interface CodeMirrorEditorProps {
   onToggleLivePreview?: () => void
   /** ★ M1 ⑥：特性探测回调（静默懒加载入口，§7.1；防抖后触发） */
   onFeaturesDetected?: (features: FeatureSet) => void
+  /**
+   * ★ M2-b：懒加载能力状态快照（App 从 useFeatureLazyLoad 的 states 注入）。
+   * 变化经 kernel.setLazyFeatureStates 进编辑内核 → 原子块三态显示（§7.1）；
+   * 状态变化只重建原子块装饰，不重新扫描全文档。
+   */
+  lazyFeatureStates?: LazyFeatureStates
+  /** ★ M2-b：懒加载 UI 文案（App 用 i18n t() 生成后注入；core 不含文案字符串） */
+  lazyLabels?: LazyLabels
 }
 
 // ---------------------------------------------------------------------------
@@ -412,6 +422,19 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
     useEffect(() => {
       kernelRef.current?.setTyporaBlankLine(props.typoraBlankLine === true)
     }, [props.typoraBlankLine])
+
+    // --- ★ M2-b：懒加载能力状态 / 文案注入（kernel.setLazy* → compartment reconfigure） ---
+    //   未注入时原子块走中性源码占位（M1 行为）；注入后按能力状态三态显示（§7.1）。
+    useEffect(() => {
+      if (props.lazyFeatureStates) {
+        kernelRef.current?.setLazyFeatureStates(props.lazyFeatureStates)
+      }
+    }, [props.lazyFeatureStates])
+    useEffect(() => {
+      if (props.lazyLabels) {
+        kernelRef.current?.setLazyLabels(props.lazyLabels)
+      }
+    }, [props.lazyLabels])
 
     // --- ★ M1 ⑥：文本/文档变化防抖 → kernel.detectFeatures → 静默懒加载入口（§7.1） ---
     //   命中重内容时由 App 的懒加载逻辑决定动态 import 哪个模块（不弹窗、不打断）。

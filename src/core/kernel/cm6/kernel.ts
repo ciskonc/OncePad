@@ -75,6 +75,11 @@ import {
   livePreviewOptionsFacet,
   DEFAULT_LIVE_PREVIEW_OPTIONS,
   type LivePreviewOptions,
+  type LazyFeatureStates,
+  type LazyLabels,
+  type LazyBlockKind,
+  type BlockRenderer,
+  type BlockRendererMap,
 } from './live-preview'
 
 /** buildBaseExtensions 的可选项（kernel 注入 compartment 与初始配置） */
@@ -258,6 +263,10 @@ export class CM6EditorKernel implements IEditorKernel {
   // ★ M1：live preview / Typora 空行配置镜像
   private livePreviewOptions: LivePreviewOptions = { ...DEFAULT_LIVE_PREVIEW_OPTIONS }
   private typoraBlankLine: TyporaBlankLineOptions = { ...DEFAULT_TYPORA_BLANK_LINE }
+  // ★ M2-b：懒加载能力状态 / UI 文案 / 块渲染器镜像（经 livePreviewCompartment 注入）
+  private lazyFeatureStates: LazyFeatureStates | undefined
+  private lazyLabels: LazyLabels | undefined
+  private blockRenderers: BlockRendererMap = {}
 
   constructor(initialText = '') {
     this.baseline = initialText
@@ -596,6 +605,15 @@ export class CM6EditorKernel implements IEditorKernel {
   setMode(mode: 'source' | 'live'): void {
     this.mode = mode
     this.livePreviewOptions = { ...this.livePreviewOptions, mode }
+    this.commitLivePreviewOptions()
+  }
+
+  /**
+   * ★ M2-b：把 live preview 选项镜像（含懒加载字段）经 compartment 注入。
+   * setMode / setLazyFeatureStates / setLazyLabels / registerBlockRenderer 共用 ——
+   * reconfigure 即生效，无需增删扩展、不污染 undo 栈（与 setMode 同模式）。
+   */
+  private commitLivePreviewOptions(): void {
     this.applyTr({
       effects: this.livePreviewCompartment.reconfigure(
         livePreviewOptionsFacet.of(this.livePreviewOptions),
@@ -605,6 +623,56 @@ export class CM6EditorKernel implements IEditorKernel {
 
   getMode(): 'source' | 'live' {
     return this.mode
+  }
+
+  // -------------------------------------------------------------------------
+  // ★ M2-b：静默懒加载能力注入（设计书 §7.1；能力状态与文案经选项进 core，
+  //   core 不 import hooks / ui / i18n）
+  // -------------------------------------------------------------------------
+
+  /**
+   * 注入懒加载能力状态快照（mermaid / katex / image）。UI 层（App.tsx）从
+   * useFeatureLazyLoad 的 states 投影调用；存快照副本防外部变更串扰。
+   * 状态变化只重建原子块装饰，不重新扫描全文档（atomic-blocks.rebuildForOptions）。
+   */
+  setLazyFeatureStates(states: LazyFeatureStates): void {
+    this.lazyFeatureStates = {
+      mermaid: { ...states.mermaid },
+      katex: { ...states.katex },
+      image: { ...states.image },
+    }
+    this.livePreviewOptions = { ...this.livePreviewOptions, lazyFeatures: this.lazyFeatureStates }
+    this.commitLivePreviewOptions()
+  }
+
+  /**
+   * 注入懒加载 UI 文案（UI 层 i18n t() 生成后传入；core 不放任何文案字符串）。
+   * loading：加载态一行灰字；failed：失败原因前缀（与状态机 reason 组合显示）。
+   */
+  setLazyLabels(labels: LazyLabels): void {
+    this.lazyLabels = { ...labels }
+    this.livePreviewOptions = { ...this.livePreviewOptions, lazyLabels: this.lazyLabels }
+    this.commitLivePreviewOptions()
+  }
+
+  /**
+   * 块渲染器注册位 —— render 同步返回 HTMLElement（M2 无真实渲染器，注册位先行；
+   * M4 mermaid / M7 katex 落地后由 UI 注入）。重复注册同 kind 覆盖；
+   * 返回 Disposable 撤销注册（撤销后该 kind 即使 ready 也回中性源码占位）。
+   */
+  registerBlockRenderer(kind: LazyBlockKind, render: BlockRenderer): Disposable {
+    this.blockRenderers = { ...this.blockRenderers, [kind]: render }
+    this.livePreviewOptions = { ...this.livePreviewOptions, lazyRenderers: this.blockRenderers }
+    this.commitLivePreviewOptions()
+    return {
+      dispose: () => {
+        const next = { ...this.blockRenderers }
+        delete next[kind]
+        this.blockRenderers = next
+        this.livePreviewOptions = { ...this.livePreviewOptions, lazyRenderers: this.blockRenderers }
+        this.commitLivePreviewOptions()
+      },
+    }
   }
 
   registerExtension(ext: EditorExtension): Disposable {
@@ -632,6 +700,10 @@ export class CM6EditorKernel implements IEditorKernel {
     this.prefixCallbacks = []
     this.extensions = []
     this.uiExtensions = []
+    // ★ M2-b：懒加载注入位清理
+    this.blockRenderers = {}
+    this.lazyFeatureStates = undefined
+    this.lazyLabels = undefined
     this._view = null
     this._state = null
     this.disposed = true
