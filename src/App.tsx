@@ -2027,12 +2027,19 @@ function App() {
     if (!externalChange) return
     const result = await window.electronAPI.reloadFile(externalChange.filePath)
     if (result.success && result.content !== undefined) {
-      // ★ M0b：LF 已规范化，直接 setText；刷新 FileMeta（外部文件可能改了编码/行尾，§9.3）
-      setText(result.text ?? result.content)
+      // ★ M0b：LF 已规范化；刷新 FileMeta（外部文件可能改了编码/行尾，§9.3）
+      const reloaded = result.text ?? result.content
+      setText(reloaded)
       setFileMeta(result.meta ?? fileMeta)
       setLastSavedText(result.content)
-      // ★ M2-e：外部重载 documentId 不变（同一文件），kernel.open 不触发；重载后
-      //   磁盘内容=编辑内容，显式 markSaved 归 false（视为已保存）
+      // ★ M2-e 时序修复：外部重载 documentId 不变（同一文件），kernel.open 不触发，
+      //   同文档的文本同步在 CodeMirrorEditor 的 effect 里做（view.dispatch 整体替换，
+      //   不重置基线）。若此处直接 markSaved，内核文本仍是重载前的旧文本，基线会被设成
+      //   旧文本，随后 effect 把内核换成重载内容 → dirty() 误为 true（下次重渲染即误报
+      //   未保存）。故先用 handle.setText 把内核文本对齐到重载内容（写 lastTextRef +
+      //   dispatch 整体替换，onChange 同步 React text），再 markSaved 把基线设为重载内容；
+      //   随后的同步 effect 因 props.text === view.state.doc.toString() 而跳过。
+      editorRef.current?.setText(reloaded)
       editorRef.current?.markSaved()
       setExternalChange(null)
       setToastMessage(t('file.externalChange.reloaded'))

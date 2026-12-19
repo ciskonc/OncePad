@@ -132,3 +132,46 @@ describe('dirty 契约接线（真相源 = 内核 kernel.dirty()）', () => {
     expect(dirty(), '打开新文档后基线重置，不得残留上一篇的 dirty').toBe(false)
   })
 })
+
+// ============================================================================
+// M2-e 时序修复回归：handleExternalReload 的 markSaved 必须晚于内核文本对齐
+// ============================================================================
+// 缺陷（主 agent 审阅发现）：外部重载时 documentId 不变，同文档的文本同步在
+// CodeMirrorEditor 的 effect 里做（view.dispatch 整体替换，不重置基线）。若
+// markSaved 在内核文本对齐前同步执行，基线会被设成重载前的旧文本，随后内核换成
+// 重载内容 → dirty() 误为 true（下次重渲染即误报未保存）。修复：先
+// handle.setText(重载内容) 对齐内核，再 markSaved() 刷新基线。下面两例锁定该
+// 顺序契约依赖的 EditorHandle.setText / markSaved 行为。
+describe('M2-e 时序修复 · 先对齐文本、再 markSaved', () => {
+  it('setText 对齐内核后 dirty()=true，紧接着 markSaved() 后 dirty()=false', () => {
+    text = 'hello'
+    render('file-a')
+    expect(dirty()).toBe(false)
+    // 第一步：handle.setText 把内核文本对齐到重载内容（写 lastTextRef + dispatch 整体替换）
+    act(() => {
+      ref.current!.setText('hello world')
+    })
+    expect(doc()).toBe('hello world')
+    expect(dirty(), '文本已对齐但基线未刷新 → dirty=true').toBe(true)
+    // 第二步：markSaved 把基线设为对齐后的内容
+    act(() => {
+      ref.current!.markSaved()
+    })
+    expect(dirty(), '基线刷新到对齐后内容 → dirty=false').toBe(false)
+  })
+
+  it('缺陷对照：markSaved 早于文本对齐（基线=旧文本）→ 内核换内容后 dirty() 误为 true', () => {
+    text = 'old'
+    render('file-a')
+    expect(dirty()).toBe(false)
+    // 缺陷顺序：内核还是 'old' 时就 markSaved（基线=old），随后内核被换成 'new'
+    act(() => {
+      ref.current!.markSaved()
+    })
+    act(() => {
+      ref.current!.setText('new')
+    })
+    // 'new' !== 基线 'old' → dirty 误为 true（这正是修复要消除的误报路径）
+    expect(dirty()).toBe(true)
+  })
+})

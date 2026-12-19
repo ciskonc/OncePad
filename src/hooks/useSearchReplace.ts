@@ -3,14 +3,18 @@
 //
 // ★ M0b：textarea → CM6 EditorHandle（CodeMirrorEditor 命令式句柄）。
 //   - 高亮渲染移交 CodeMirrorEditor 的 CM6 Decoration（EditorArea 传入 matches）；
-//   - 替换走 EditorHandle.replaceRange / setText（CM6 单事务，undo 天然支持，
-//     不再需要 v1 的 document.execCommand('insertText') 技巧）；
 //   - 删除 mark.js 与手写 overlay（EditorArea 已移除）。
 //
-// ★ 对抗审查 P0-2：匹配算法的**单一来源** = core/kernel/cm6/search.ts 的
-//   findMatches（初版此处有一份逐行复制的副本，与 core 漂移风险）。现本 hook
-//   委托 core 的 findMatches / nextIndexByAnchor / prevIndexByAnchor，仅做
-//   Match 形状适配（core SearchMatch{from,to,line} ↔ hook Match{start,end,text,line}）。
+// ★ M2-e：匹配 / 导航 / 替换全面经内核契约接线（消除 M1 §7.4 登记的 UI 零消费）：
+//   - 匹配来源 = editor.search() 创建的 SearchSession（会话 matches），不再 hook 自拼；
+//   - 导航 = session.setAnchor + next()/prev()（navAnchor 语义在会话内，回卷不变）；
+//   - 替换 = editor.applyPatch 单事务（replaceCurrent 单 patch / replaceAll 多 patch，
+//     undo 天然支持、replaceAll 可一次整体撤销），不再走 replaceRange / setText 拼字符串；
+//   - regexError 仍由 core findMatches 补（会话契约不暴露 error，同一正则结果一致）。
+//
+// ★ 对抗审查 P0-2：匹配算法的**单一来源** = core/kernel/cm6/search.ts（会话内部与
+//   findMatches 纯函数同源），仅做 Match 形状适配（SearchMatch{from,to,line} ↔
+//   Match{start,end,text,line}）。
 // ============================================================================
 
 import { useState, useEffect, useRef, useCallback, useLayoutEffect } from 'react'
@@ -89,12 +93,6 @@ export function useSearchReplace(params: {
 
   const setText = params.setText || params.onTextChange
 
-  /** 当前编辑器最新文本（CM6 真相；React state 可能异步滞后） */
-  const currentText = useCallback((): string => {
-    const editor = params.editorRef.current
-    return editor ? editor.getText() : params.text
-  }, [params.editorRef, params.text])
-
   /** 当前 caret 偏移（优先 navAnchor，回退 caret） */
   const caretPos = useCallback((): number | null => {
     const editor = params.editorRef.current
@@ -105,6 +103,15 @@ export function useSearchReplace(params: {
   // ★ M2-e：搜索会话句柄（经内核契约 editor.search 创建；query/options/text
   //   变化时重建，closeSearch 时销毁）。匹配 / 导航 / 替换的唯一真相源 = 会话。
   const sessionRef = useRef<SearchSession | null>(null)
+
+  // ★ M2-e：hook 卸载时销毁搜索会话（防泄漏）。closeSearch / createSession 重建时
+  //   已 dispose 旧会话，此处兜底组件卸载路径。
+  useEffect(() => {
+    return () => {
+      sessionRef.current?.dispose()
+      sessionRef.current = null
+    }
+  }, [])
 
   /** ★ M2-e：经内核契约 search 创建/重建会话（先 dispose 旧会话） */
   const createSession = useCallback((query: string, options: SearchOptions): SearchSession | null => {
