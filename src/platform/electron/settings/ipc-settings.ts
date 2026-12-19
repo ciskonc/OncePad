@@ -240,10 +240,12 @@ const APPLIERS: Record<SettingsKey, Applier> = {
   },
 
   // ----- Auto-load heavy content (M2-c, design §7.3) -----
-  // Default ON; only an explicit false disables (see shouldAutoLoadHeavy in
-  // config-normalize). Normalized via `value === true`, the same shape as the
-  // other boolean toggles; no side effects beyond the write (the renderer hook
-  // reads the flag through settings:get, so nothing has to be pushed here).
+  // Default ON; only an explicit false disables. The renderer reads the flag
+  // with the inline `config.autoLoadHeavy !== false` in App.tsx (M2 修复 C4:
+  // the zero-consumption shouldAutoLoadHeavy helper was removed to keep a
+  // single decision site). Normalized via `value === true`, the same shape as
+  // the other boolean toggles; no side effects beyond the write (the renderer
+  // hook reads the flag through settings:get, so nothing has to be pushed here).
   autoLoadHeavy: (ctx, value) => {
     const config = ctx.store.readConfig()
     config.autoLoadHeavy = value === true

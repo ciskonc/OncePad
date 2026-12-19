@@ -181,7 +181,7 @@ export function normalizeConfig(saved: any): AppConfig {
     // config / default branch) keeps the feature enabled. See shouldCopyOnHide.
     copyOnHide: saved.copyOnHide !== false,
     // ★ M2-c（设计书 §7.3）：自动加载重内容开关（默认开，仅显式 false 关）。
-    //   宽口径 `!== false`：缺键（旧 config / 缺省分支）保持开启。见 shouldAutoLoadHeavy。
+    //   宽口径 `!== false`：缺键（旧 config / 缺省分支）保持开启。
     autoLoadHeavy: saved.autoLoadHeavy !== false,
     // Must load defaultWorkspaceId explicitly, otherwise new notes ignore it
     defaultWorkspaceId: typeof saved.defaultWorkspaceId === 'string' ? saved.defaultWorkspaceId : '',
@@ -251,17 +251,9 @@ export function shouldCopyOnHide(config: Pick<AppConfig, 'copyOnHide'> | undefin
   return config?.copyOnHide !== false
 }
 
-/**
- * Pure decision function for the renderer-side lazy-load wiring (design §7.3,
- * M2-c): should heavy content (images / diagrams / math) be auto-loaded when a
- * document is detected to contain it? Enabled by default; disabled ONLY by an
- * explicit `false`. Same lenient semantics as shouldCopyOnHide -- tolerates
- * undefined / null config and a missing autoLoadHeavy key (the default branch
- * of defaultConfig() does not persist the key) -- both mean "on".
- */
-export function shouldAutoLoadHeavy(config: Pick<AppConfig, 'autoLoadHeavy'> | undefined | null): boolean {
-  return config?.autoLoadHeavy !== false
-}
+// 注：渲染端「自动加载重内容」的判定口径在 App.tsx 内联（config.autoLoadHeavy !== false）。
+// M2 修复 C4 删除了此处曾有的 shouldAutoLoadHeavy 导出 —— 它运行时零消费（App 用内联
+// 口径），保留只会形成第二处判定口径（与 M1 AppConfig 双定义漂移同型）。
 
 /**
  * Full default config used when config.json is missing or unparseable.

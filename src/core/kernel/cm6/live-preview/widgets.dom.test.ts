@@ -18,7 +18,7 @@
 // ============================================================================
 
 import { describe, it, expect } from 'vitest'
-import { TablePreviewWidget, SourcePlaceholderWidget, parsePipeTable } from './widgets'
+import { TablePreviewWidget, SourcePlaceholderWidget, LoadingPlaceholderWidget, parsePipeTable } from './widgets'
 
 /** 可执行、可加载外部资源、或可嵌套文档的元素（CSS 选择器列表） */
 const FORBIDDEN_ELEMENTS =
@@ -116,5 +116,29 @@ describe('SourcePlaceholderWidget.toDOM —— 类型标签与源码只以字面
     const dom = new SourcePlaceholderWidget('x', payload, 'cm-live-ph-diagram').toDOM()
     expect(dom.querySelector('.cm-live-placeholder-tag')).not.toBeNull()
     expectSafeLiteralDom(dom, payload, '类型标签')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// ★ M2 修复（三路对抗审查 C5）：M2 新增的两个 textContent 写入点并入「字面文本
+//   写入」变异守护集 —— SourcePlaceholderWidget.failureNote（failed 原因行）与
+//   LoadingPlaceholderWidget.label（loading 灰字）。若把这两处写入点改成 innerHTML，
+//   本组用例必须变红（与表头 / 数据格 / 占位源码 / 类型标签同一守护口径，
+//   设计书 §26.3 第 9 条：改坏实现而测试不红 = 断言空转）。
+// ---------------------------------------------------------------------------
+
+describe('M2 新增写入点 · failureNote / label 只以字面文本写入', () => {
+  it.each(MALICIOUS)('SourcePlaceholderWidget 失败原因行 div：%s', (payload) => {
+    const dom = new SourcePlaceholderWidget('x', '$$', 'cm-live-ph-math', payload).toDOM()
+    const note = dom.querySelector('.cm-live-placeholder-failure')
+    expect(note, 'failureNote 应渲染原因行（否则向量失效）').not.toBeNull()
+    expectSafeLiteralDom(dom, payload, 'failureNote')
+  })
+
+  it.each(MALICIOUS)('LoadingPlaceholderWidget 加载文案 span：%s', (payload) => {
+    const dom = new LoadingPlaceholderWidget(payload).toDOM()
+    const text = dom.querySelector('.cm-live-loading-text')
+    expect(text, 'label 应渲染文案 span（否则向量失效）').not.toBeNull()
+    expectSafeLiteralDom(dom, payload, 'label')
   })
 })

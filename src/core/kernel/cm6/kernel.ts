@@ -650,6 +650,9 @@ export class CM6EditorKernel implements IEditorKernel {
    * 状态变化只重建原子块装饰，不重新扫描全文档（atomic-blocks.rebuildForOptions）。
    */
   setLazyFeatureStates(states: LazyFeatureStates): void {
+    // ★ M2 修复（C1）：kernel 已 dispose → 静默忽略（避免 applyTr → get state()
+    //   复活幽灵 EditorState）。
+    if (this.disposed) return
     this.lazyFeatureStates = {
       mermaid: { ...states.mermaid },
       katex: { ...states.katex },
@@ -664,6 +667,9 @@ export class CM6EditorKernel implements IEditorKernel {
    * loading：加载态一行灰字；failed：失败原因前缀（与状态机 reason 组合显示）。
    */
   setLazyLabels(labels: LazyLabels): void {
+    // ★ M2 修复（C1）：kernel 已 dispose → 静默忽略（避免 applyTr → get state()
+    //   复活幽灵 EditorState）。
+    if (this.disposed) return
     this.lazyLabels = { ...labels }
     this.livePreviewOptions = { ...this.livePreviewOptions, lazyLabels: this.lazyLabels }
     this.commitLivePreviewOptions()
@@ -675,11 +681,19 @@ export class CM6EditorKernel implements IEditorKernel {
    * 返回 Disposable 撤销注册（撤销后该 kind 即使 ready 也回中性源码占位）。
    */
   registerBlockRenderer(kind: LazyBlockKind, render: BlockRenderer): Disposable {
+    // ★ M2 修复（C1）：kernel 已 dispose → 静默忽略（返回 no-op 句柄，调用方
+    //   dispose 亦安全）。否则 commitLivePreviewOptions → applyTr → get state()
+    //   会把 _state 从 null 复活成幽灵 EditorState，破坏 disposed 语义。
+    if (this.disposed) return { dispose: () => {} }
     this.blockRenderers = { ...this.blockRenderers, [kind]: render }
     this.livePreviewOptions = { ...this.livePreviewOptions, lazyRenderers: this.blockRenderers }
     this.commitLivePreviewOptions()
     return {
       dispose: () => {
+        // ★ M2 修复（C1 句柄对称）：仅当「当前注册者仍是自己」才撤销。重复注册
+        //   同 kind 时，旧句柄的 dispose 不得误删新注册者（校验引用同一性）。
+        if (this.disposed) return
+        if (this.blockRenderers[kind] !== render) return
         const next = { ...this.blockRenderers }
         delete next[kind]
         this.blockRenderers = next

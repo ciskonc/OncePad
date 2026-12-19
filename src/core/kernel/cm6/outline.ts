@@ -7,18 +7,12 @@
 // 契约：OutlineItem { line（0-based 逻辑行号）, level（1-6）, text（纯标题文本） }
 // ============================================================================
 
-import { syntaxTree, ensureSyntaxTree } from '@codemirror/language'
+// ★ M2 修复（C2 DRY）：语法树「强制解析到文档尾」逻辑抽到 ./ensure-tree 共用
+//   （与 live-preview/atomic-blocks.ts 同源，消除两处复制的超时与回退模式）
+import { ensureFullTree } from './ensure-tree'
 import type { EditorState } from '@codemirror/state'
 import type { OutlineItem } from '../contracts'
 import { isHeadingNode, headingLevelFromName } from './nodes'
-
-/**
- * extractOutline 强制解析的有界超时（毫秒）。与 atomic-blocks.ts 的同名常量同值：
- * @codemirror/language `ensureSyntaxTree` 的默认超时（源码 `timeout = 50`）。
- * 树已完整时 isDone 短路（零解析开销）；树不完整时至多同步解析 50ms；仍解析不完回退
- * syntaxTree，行为不劣于修复前。
- */
-const ENSURE_PARSE_TIMEOUT_MS = 50
 
 /** 从标题节点 [from,to] 提取纯文本（去掉 # 标记 / setext 下划线） */
 function headingText(state: EditorState, from: number, to: number): string {
@@ -37,13 +31,13 @@ function headingText(state: EditorState, from: number, to: number): string {
  */
 export function extractOutline(state: EditorState): OutlineItem[] {
   const items: OutlineItem[] = []
-  // ★ 修复（语法树未解析完漏检，回归见 outline.parse-tree.test.ts）：syntaxTree(state)
-  //   返回「解析到当前为止」的树（初始视口只覆盖 min(3000, doc.length)，每次事务只给 20ms
-  //   解析工作片；headless / 高负载 / 大文档下树长期不完整）→ 尾部标题节点不存在 → 漏检，
-  //   且 App 侧按 [text] 缓存大纲结果，解析完成后不会重触发，漏检持续到下次编辑。
-  //   改用 ensureSyntaxTree 强制解析到文档尾（有界 T 毫秒）并取其**返回值**（它不是
-  //   LanguageState.tree 快照，故不能再读 syntaxTree）；返回 null 时回退 syntaxTree。
-  const tree = ensureSyntaxTree(state, state.doc.length, ENSURE_PARSE_TIMEOUT_MS) ?? syntaxTree(state)
+  // ★ 修复（语法树未解析完漏检，回归见 outline.parse-tree.test.ts）：
+  //   syntaxTree(state) 返回「解析到当前为止」的树，headless / 高负载 / 大文档下树
+  //   长期不完整 → 尾部标题节点不存在 → 漏检（且 App 侧按 [text] 缓存结果，解析完成
+  //   不会重触发）。改用 ensureFullTree 强制解析到文档尾（有界 T 毫秒，解析不完回退
+  //   syntaxTree，不抛错不死等；树已完整时 isDone 短路零开销）——根因与取值理由见
+  //   ./ensure-tree。
+  const tree = ensureFullTree(state)
   tree.iterate({
     enter: (node) => {
       if (!isHeadingNode(node.name)) return

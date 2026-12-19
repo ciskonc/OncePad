@@ -13,17 +13,19 @@
 //   1. normalizeConfig: missing key -> true, explicit false -> false,
 //      non-boolean junk -> true (lenient `!== false`, same family as
 //      copyOnHide / seqAcceptOnTab / navbarButtons.pin).
-//   2. The pure decision function (shouldAutoLoadHeavy): no Electron
-//      dependency, unit-testable in isolation.
-//   3. Unified settings endpoint: settings:set('autoLoadHeavy', v) normalizes
+//   2. Unified settings endpoint: settings:set('autoLoadHeavy', v) normalizes
 //      via `v === true` (same shape as other boolean toggles), write only, no
 //      side effects (the renderer hook reads the flag through settings:get).
-//   4. Schema gate: strict mode accepts the new key, still rejects unknown
+//   3. Schema gate: strict mode accepts the new key, still rejects unknown
 //      keys; non-boolean autoLoadHeavy is rejected in both modes.
 //
 // Anti-self-proof: on the unmodified 8cc93e6 tree these tests go red because
 // autoLoadHeavy is absent from normalizeConfig output / APPLIERS /
-// CONFIG_FIELDS / KNOWN_CONFIG_KEYS and shouldAutoLoadHeavy is not exported.
+// CONFIG_FIELDS / KNOWN_CONFIG_KEYS.
+//
+// Note (M2 修复 C4)：纯判定函数 shouldAutoLoadHeavy 已删除 —— 它运行时零消费
+// （App.tsx 用内联 `config.autoLoadHeavy !== false` 读取），保留会形成第二处判定
+// 口径；其对应用例（原第 2 组）随之删除。
 // ============================================================================
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -31,9 +33,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { normalizeConfig } from './config-normalize'
-// Namespace import so the "pure decision function" suite fails granularly
-// (missing export) instead of breaking the whole file at load time.
-import * as configNormalizeNs from './config-normalize'
 import { createConfigStore, type ConfigStore } from './config-store'
 import { registerSettingsIpc, type SettingsHandler } from './ipc-settings'
 import { validateAppConfig } from '../../../core/config/schema'
@@ -110,40 +109,7 @@ describe('normalizeConfig: autoLoadHeavy (M2-c, default on)', () => {
 })
 
 // ============================================================================
-// 2. Pure decision function for the renderer-side lazy-load wiring
-// ============================================================================
-
-describe('shouldAutoLoadHeavy: pure auto-load decision (no Electron)', () => {
-  const fn = () => (configNormalizeNs as { shouldAutoLoadHeavy?: (c: unknown) => boolean }).shouldAutoLoadHeavy
-
-  it('is exported from config-normalize', () => {
-    expect(typeof fn()).toBe('function')
-  })
-
-  it('returns true for undefined / null config (default branch has no key)', () => {
-    expect(fn()?.(undefined)).toBe(true)
-    expect(fn()?.(null)).toBe(true)
-  })
-
-  it('returns true when autoLoadHeavy is undefined (missing key => on)', () => {
-    expect(fn()?.({})).toBe(true)
-    expect(fn()?.({ someOther: 1 })).toBe(true)
-  })
-
-  it('returns true for any non-false value (lenient semantics)', () => {
-    expect(fn()?.({ autoLoadHeavy: true })).toBe(true)
-    expect(fn()?.({ autoLoadHeavy: 'false' })).toBe(true)
-    expect(fn()?.({ autoLoadHeavy: 0 })).toBe(true)
-    expect(fn()?.({ autoLoadHeavy: null })).toBe(true)
-  })
-
-  it('returns false ONLY for an explicit false', () => {
-    expect(fn()?.({ autoLoadHeavy: false })).toBe(false)
-  })
-})
-
-// ============================================================================
-// 3. Unified settings endpoint: settings:set('autoLoadHeavy', v)
+// 2. Unified settings endpoint: settings:set('autoLoadHeavy', v)
 // ============================================================================
 
 describe('settings:set autoLoadHeavy (unified endpoint)', () => {
@@ -176,7 +142,7 @@ describe('settings:set autoLoadHeavy (unified endpoint)', () => {
 })
 
 // ============================================================================
-// 4. Schema gate: strict mode accepts the new key, still rejects unknown keys
+// 3. Schema gate: strict mode accepts the new key, still rejects unknown keys
 // ============================================================================
 
 describe('validateAppConfig: autoLoadHeavy', () => {

@@ -52,7 +52,6 @@ export interface SearchState {
   showReplace: boolean
   regexError: string | null
   focusTick: number
-  navTick: number
   /** 导航锚点：上次定位的字符偏移，作为下次 next/prev 的搜索起点（v1.3.2 语义） */
   navAnchor: number
 }
@@ -67,7 +66,6 @@ const initialState: SearchState = {
   showReplace: false,
   regexError: null,
   focusTick: 0,
-  navTick: 0,
   navAnchor: -1,
 }
 
@@ -90,8 +88,6 @@ export function useSearchReplace(params: {
   useLayoutEffect(() => {
     stateRef.current = state
   }, [state])
-
-  const setText = params.setText || params.onTextChange
 
   /** 当前 caret 偏移（优先 navAnchor，回退 caret） */
   const caretPos = useCallback((): number | null => {
@@ -147,7 +143,7 @@ export function useSearchReplace(params: {
         const sel = editor.getSelection()
         if (sel.from !== sel.to) query = editor.getText().slice(sel.from, sel.to)
       }
-      return { ...s, isActive: true, showReplace, query, focusTick: s.focusTick + 1, navTick: s.navTick + 1 }
+      return { ...s, isActive: true, showReplace, query, focusTick: s.focusTick + 1 }
     })
   }, [params.editorRef])
 
@@ -204,7 +200,7 @@ export function useSearchReplace(params: {
     const matches = s.matches
     const idx = matches.findIndex((m) => m.start === match.from)
     const newIndex = idx >= 0 ? idx : 0
-    const nextState = { ...s, currentIndex: newIndex, navTick: s.navTick + 1, navAnchor: match.from }
+    const nextState = { ...s, currentIndex: newIndex, navAnchor: match.from }
     setState(nextState)
     stateRef.current = nextState
     // ★ M0b：导航后把选区移到目标匹配（CM6）
@@ -244,7 +240,7 @@ export function useSearchReplace(params: {
     const newAnchor = newCurrentIndex >= 0 ? matches[newCurrentIndex].start : replacedEnd
     // 会话锚点对齐到新定位（下次 next/prev 起点）
     session?.setAnchor(newAnchor)
-    const nextState = { ...s, matches, currentIndex: newCurrentIndex, navTick: s.navTick + 1, navAnchor: newAnchor }
+    const nextState = { ...s, matches, currentIndex: newCurrentIndex, navAnchor: newAnchor }
     setState(nextState)
     stateRef.current = nextState
   }, [params.editorRef, createSession, adaptMatches, toCoreMatch])
@@ -275,7 +271,7 @@ export function useSearchReplace(params: {
     const newSession = createSession(s.query, s.options)
     const text = editor.getText()
     const matches = newSession ? adaptMatches(newSession.matches, text) : []
-    const nextState = { ...s, matches, currentIndex: matches.length > 0 ? 0 : -1, navTick: s.navTick + 1, navAnchor: -1 }
+    const nextState = { ...s, matches, currentIndex: matches.length > 0 ? 0 : -1, navAnchor: -1 }
     setState(nextState)
     stateRef.current = nextState
     return count
@@ -310,7 +306,6 @@ export function useSearchReplace(params: {
       })
       const s = stateRef.current
       let newIndex: number
-      let navTick = s.navTick
       if (matches.length === 0) {
         newIndex = -1
       } else {
@@ -326,7 +321,6 @@ export function useSearchReplace(params: {
             newIndex = 0
           }
           if (newIndex < 0) newIndex = 0
-          navTick = s.navTick + 1
         } else if (s.currentIndex >= 0 && s.currentIndex < matches.length) {
           newIndex = s.currentIndex
         } else {
@@ -341,7 +335,7 @@ export function useSearchReplace(params: {
         : -1
       // 会话锚点对齐到当前定位（下次 next/prev 起点）
       session.setAnchor(navAnchor)
-      const nextState = { ...s, matches, currentIndex: newIndex, regexError: error, navTick, navAnchor }
+      const nextState = { ...s, matches, currentIndex: newIndex, regexError: error, navAnchor }
       setState(nextState)
       stateRef.current = nextState
     }, 200)
