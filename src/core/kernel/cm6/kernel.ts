@@ -80,7 +80,11 @@ import {
   type LazyBlockKind,
   type BlockRenderer,
   type BlockRendererMap,
+  // ★ M3-e：图片点击回调类型
+  type ImageOpener,
 } from './live-preview'
+// ★ M3-e：图片解析上下文（单一来源 core/image/resolve.ts；与 live-preview/options 同源）
+import type { ImageContext } from '../../image/resolve'
 
 /** buildBaseExtensions 的可选项（kernel 注入 compartment 与初始配置） */
 export interface BaseExtensionOptions {
@@ -274,6 +278,9 @@ export class CM6EditorKernel implements IEditorKernel {
   private lazyFeatureStates: LazyFeatureStates | undefined
   private lazyLabels: LazyLabels | undefined
   private blockRenderers: BlockRendererMap = {}
+  // ★ M3-e：图片解析上下文 / 点击回调镜像（经 livePreviewCompartment 注入）
+  private imageContext: ImageContext | undefined
+  private imageOpener: ImageOpener | undefined
 
   constructor(initialText = '') {
     this.baseline = initialText
@@ -703,6 +710,38 @@ export class CM6EditorKernel implements IEditorKernel {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // ★ M3-e：live 模式内联图片注入（设计书 §9.1；解析上下文与点击回调经选项进
+  //   core，core 不 import ui / lightbox）
+  // -------------------------------------------------------------------------
+
+  /**
+   * 注入图片解析上下文（UI 层 App.tsx 从 fileInfo / currentNoteId 投影调用，
+   * 与 renderMarkdown 的 imageContext 同源同引用）。存快照副本防外部变更串扰
+   * （与 setLazyFeatureStates 同模式）。
+   * 上下文变化只重建图片装饰（imageBlockField.rebuildForOptions），不重新扫描全文档。
+   */
+  setImageContext(ctx: ImageContext): void {
+    // ★ C1 同口径：kernel 已 dispose → 静默忽略（避免 applyTr → get state()
+    //   复活幽灵 EditorState）。
+    if (this.disposed) return
+    this.imageContext = { ...ctx }
+    this.livePreviewOptions = { ...this.livePreviewOptions, imageContext: this.imageContext }
+    this.commitLivePreviewOptions()
+  }
+
+  /**
+   * 注入图片点击回调（UI 层 App.tsx 接线 lightbox：仅 image 能力 ready 时打开）。
+   * 函数引用直接存（不复制）；回调变化只重建图片装饰，不重新扫描全文档。
+   */
+  setImageOpener(opener: ImageOpener): void {
+    // ★ C1 同口径：kernel 已 dispose → 静默忽略。
+    if (this.disposed) return
+    this.imageOpener = opener
+    this.livePreviewOptions = { ...this.livePreviewOptions, imageOpener: this.imageOpener }
+    this.commitLivePreviewOptions()
+  }
+
   registerExtension(ext: EditorExtension): Disposable {
     this.extensions.push(ext)
     return {
@@ -732,6 +771,9 @@ export class CM6EditorKernel implements IEditorKernel {
     this.blockRenderers = {}
     this.lazyFeatureStates = undefined
     this.lazyLabels = undefined
+    // ★ M3-e：图片注入位清理
+    this.imageContext = undefined
+    this.imageOpener = undefined
     this._view = null
     this._state = null
     this.disposed = true

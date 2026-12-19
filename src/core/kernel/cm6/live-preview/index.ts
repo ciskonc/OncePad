@@ -29,7 +29,23 @@ export {
   type BlockRenderContext,
   type BlockRenderer,
   type BlockRendererMap,
+  // ★ M3-e：图片点击回调类型 + 解析上下文 re-export（options 直接 import type
+  //   core/image/resolve 的 ImageContext，单一来源；UI 层经本出口统一引用）
+  type ImageOpener,
+  type ImageContext,
 } from './options'
+export {
+  // ★ M3-e：live 模式内联图片 widget（Image 节点 → Decoration.replace）
+  ImagePreviewWidget,
+} from './image-widget'
+export {
+  // ★ M3-e：图片节点识别 + 装饰 StateField（U5 同规则；不进 atomicRanges）
+  imageBlockField,
+  findImageNodes,
+  computeRevealedImages,
+  type ImageNode,
+  type ImageFieldState,
+} from './image-deco'
 export {
   findAtomicBlocks,
   computeRevealedBlocks,

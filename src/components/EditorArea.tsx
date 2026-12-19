@@ -25,7 +25,13 @@ import type { Match } from '../hooks/useSearchReplace'
 import { CodeMirrorEditor, type EditorHandle } from './CodeMirrorEditor'
 import type { FeatureSet } from '../core/kernel/contracts'
 // ★ M2-b：懒加载能力状态 / 文案类型（App → EditorArea → CodeMirrorEditor → kernel 透传）
-import type { LazyFeatureStates, LazyLabels } from '../core/kernel/cm6/live-preview'
+// ★ M3-e：图片解析上下文 / 点击回调（同透传链路）
+import type {
+  LazyFeatureStates,
+  LazyLabels,
+  ImageOpener,
+  ImageContext,
+} from '../core/kernel/cm6/live-preview'
 
 // 大纲项：标题级别 + 文本 + 所在行号（App.tsx 引用此类型）
 export type OutlineItem = { level: number; text: string; line: number }
@@ -80,6 +86,9 @@ interface EditorAreaProps {
   // ★ M2-b：懒加载能力状态 + UI 文案（透传给 CodeMirrorEditor → kernel，§7.1 三态显示）
   lazyFeatureStates?: LazyFeatureStates
   lazyLabels?: LazyLabels
+  // ★ M3-e：图片解析上下文 + 点击回调（透传给 CodeMirrorEditor → kernel，§9.1 图片）
+  imageContext?: ImageContext
+  imageOpener?: ImageOpener
   // Toast 反馈
   toastMessage: string | null
   // 链接点击行为（direct=系统浏览器，ask=弹窗询问）
@@ -132,6 +141,8 @@ export function EditorArea(props: EditorAreaProps) {
     onFeaturesDetected,
     lazyFeatureStates,
     lazyLabels,
+    imageContext,
+    imageOpener,
     toastMessage,
     linkClickBehavior,
     searchMatches,
@@ -215,6 +226,8 @@ export function EditorArea(props: EditorAreaProps) {
           lazyLabels={lazyLabels}
           onImagePaste={onImagePaste}
           onImageDrop={onImageDrop}
+          imageContext={imageContext}
+          imageOpener={imageOpener}
         />
 
         {/* MD 预览区：阅读模式下显示渲染后的 HTML。

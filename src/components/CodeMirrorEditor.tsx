@@ -51,7 +51,13 @@ import { createCM6Kernel, type CM6EditorKernel } from '../core/kernel/cm6/kernel
 // ★ M1：视觉行号 gutter（§24.4 前置 3）
 import { visualLineNumbersGutter } from '../core/kernel/cm6/visual-line-numbers'
 // ★ M2-b：懒加载能力状态 / 文案类型（core 自定义；App 经 props 注入 → kernel.setLazy*）
-import type { LazyFeatureStates, LazyLabels } from '../core/kernel/cm6/live-preview'
+// ★ M3-e：图片解析上下文 / 点击回调类型（App 经 props 注入 → kernel.setImage*）
+import type {
+  LazyFeatureStates,
+  LazyLabels,
+  ImageOpener,
+  ImageContext,
+} from '../core/kernel/cm6/live-preview'
 // ★ M1 ⑤：行首序号建议（契约 onLinePrefixSuggestion 承载 core/feature/sequence 9 模式）
 import { parseListPrefix, nextListPrefix } from '../core/feature/sequence'
 import type { FileMeta } from '../core/kernel/ports/fs'
@@ -243,6 +249,17 @@ export interface CodeMirrorEditorProps {
   onImagePaste?: (file: File) => void
   /** ★ M3-c：拖入图片文件回调（dataTransfer.files 含图片文件时触发；App 逐张落盘并插入引用） */
   onImageDrop?: (files: File[]) => void
+  /**
+   * ★ M3-e：图片解析上下文（App 从 fileInfo / currentNoteId 投影，与 renderMarkdown
+   * 的 imageContext 同源同引用）。变化经 kernel.setImageContext 进编辑内核 →
+   * live 模式图片 widget 的 src 按文档目录解析（§9.1）；上下文变化只重建图片装饰。
+   */
+  imageContext?: ImageContext
+  /**
+   * ★ M3-e：图片点击回调（App 接线 lightbox：仅 image 能力 ready 时打开）。
+   * 变化经 kernel.setImageOpener 进编辑内核；缺省时 widget 仍渲染、点击无动作。
+   */
+  imageOpener?: ImageOpener
 }
 
 // ---------------------------------------------------------------------------
@@ -490,6 +507,21 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
         kernelRef.current?.setLazyLabels(props.lazyLabels)
       }
     }, [props.lazyLabels])
+
+    // --- ★ M3-e：图片解析上下文 / 点击回调注入（kernel.setImage* → compartment reconfigure） ---
+    //   与 lazyFeatureStates / lazyLabels 同注入方式：未注入时 widget 按空 context 解析、
+    //   点击无动作；注入后 live 模式图片 src 经 resolveImageSrc 解析、点击调回调。
+    //   引用稳定由 App 侧 useMemo / useCallback 保证（避免每帧重复注入）。
+    useEffect(() => {
+      if (props.imageContext) {
+        kernelRef.current?.setImageContext(props.imageContext)
+      }
+    }, [props.imageContext])
+    useEffect(() => {
+      if (props.imageOpener) {
+        kernelRef.current?.setImageOpener(props.imageOpener)
+      }
+    }, [props.imageOpener])
 
     // --- ★ M1 ⑥：文本/文档变化防抖 → kernel.detectFeatures → 静默懒加载入口（§7.1） ---
     //   命中重内容时由 App 的懒加载逻辑决定动态 import 哪个模块（不弹窗、不打断）。

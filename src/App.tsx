@@ -260,6 +260,24 @@ function App() {
   // ★ M3-d：lightbox 状态（点击图片打开；null = 关闭）。src/alt 取自被点的 <img>。
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null)
   const closeLightbox = useCallback(() => setLightboxImage(null), [])
+  // ★ M3-e：图片解析上下文 —— 与 renderMarkdown 的 imageContext **同源同引用**
+  //   （useMemo 稳定引用，依赖 [fileInfo?.filePath, currentNoteId]）；经 EditorArea →
+  //   CodeMirrorEditor → kernel.setImageContext 注入编辑内核，供 live 模式图片 widget
+  //   的 src 经 resolveImageSrc 解析（§9.1：外部文档相对/绝对路径 → oncepad-img://doc/…）。
+  const imageContext = useMemo(
+    () => ({ docPath: fileInfo?.filePath ?? null, noteId: currentNoteId ?? null }),
+    [fileInfo?.filePath, currentNoteId],
+  )
+  // ★ M3-e：live 模式图片点击 → 打开 lightbox（与预览区点击委托同一契约：仅当
+  //   lazyFeatureStates.image.status === 'ready' 才打开，否则不打开、不弹提示）。
+  //   useCallback 依赖仅状态字符串（与 M3-d 预览委托 effect 的依赖口径一致）。
+  const imageOpener = useCallback(
+    (src: string, alt: string) => {
+      if (lazyFeatureStates.image.status !== 'ready') return
+      setLightboxImage({ src, alt })
+    },
+    [lazyFeatureStates.image.status],
+  )
   // ★ M3-d：预览区点击委托（方案 §1.4 / 任务书契约 §2；EditorArea 不改）。
   //   在 previewRef 容器上挂原生 click 监听（冒泡阶段，先于 React 根容器的合成事件）：
   //   - target.tagName === 'IMG' 且 lazyFeatureStates.image.status === 'ready' → 打开
@@ -2356,7 +2374,10 @@ function App() {
     //   内部图库引用本就是 oncepad-img://note/… 原样透传）。Lightbox 接线属 M3-d。
     return renderMarkdown(text, {
       breaks: !typoraBlankLine,
-      imageContext: { docPath: fileInfo?.filePath ?? null, noteId: currentNoteId ?? null },
+      // ★ M3-e：复用与编辑内核**同一** imageContext 引用（上方 useMemo 稳定；预览渲染
+      //   与 live 模式图片 widget 的解析口径一致）。依赖数组已覆盖其源字段
+      //   fileInfo?.filePath / currentNoteId，imageContext 是它们的纯函数 → 重算时机等价。
+      imageContext,
     })
   }, [editorMode, text, typoraBlankLine, fileInfo?.filePath, currentNoteId])
 
@@ -3011,6 +3032,8 @@ function App() {
           onFeaturesDetected={onFeaturesDetected}
           lazyFeatureStates={lazyFeatureStates}
           lazyLabels={lazyLabels}
+          imageContext={imageContext}
+          imageOpener={imageOpener}
           toastMessage={toastMessage}
           showLineNumbers={showLineNumbers}
           lineNumberMode={lineNumberMode}

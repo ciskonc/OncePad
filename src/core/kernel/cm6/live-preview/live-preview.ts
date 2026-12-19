@@ -27,6 +27,8 @@ import {
 } from './preview-model'
 import { livePreviewOptionsField } from './options'
 import { atomicBlockField, type AtomicBlock } from './atomic-blocks'
+// ★ M3-e：图片节点装饰 StateField（live 模式 Image 节点 → 图片 widget）
+import { imageBlockField } from './image-deco'
 
 // ---------------------------------------------------------------------------
 // 规格 → DecorationSet
@@ -147,14 +149,18 @@ export class LivePreviewPlugin {
 }
 
 /**
- * live preview 装饰层扩展（标记装饰 ViewPlugin + 原子块 StateField + 配置 field）。
- * ★ 顺序契约：livePreviewOptionsField 必须在最前（atomicBlockField / ViewPlugin 经
- *   state.field 读取它）。kernel 另用 Compartment 包裹 livePreviewOptionsFacet 注入初值，
- *   setMode 时 reconfigure（无需增删本扩展，undo 栈不污染）。
+ * live preview 装饰层扩展（标记装饰 ViewPlugin + 原子块 StateField + 图片 StateField
+ * + 配置 field）。
+ * ★ 顺序契约：livePreviewOptionsField 必须在最前（atomicBlockField / imageBlockField /
+ *   ViewPlugin 经 state.field 读取它）。kernel 另用 Compartment 包裹
+ *   livePreviewOptionsFacet 注入初值，setMode 时 reconfigure（无需增删本扩展，undo 栈不污染）。
+ * ★ M3-e：imageBlockField 与 atomicBlockField 并列（同经 provide 挂 EditorView.decorations，
+ *   各自独立 DecorationSet，互不干扰）；不改既有 ViewPlugin / atomicBlockField 的行为。
  */
 export const livePreviewExtension: Extension[] = [
   livePreviewOptionsField,
   atomicBlockField,
+  imageBlockField,
   ViewPlugin.fromClass(LivePreviewPlugin, {
     decorations: (v) => v.deco,
   }),

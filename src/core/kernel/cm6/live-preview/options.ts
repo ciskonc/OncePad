@@ -20,6 +20,14 @@
 // ============================================================================
 
 import { Facet, StateField } from '@codemirror/state'
+// ★ M3-e：图片解析上下文直接引用 core/image/resolve.ts 的 ImageContext（单一来源，
+//   不另定义同构副本 —— 与 M2-b P2-1 消除类型双定义漂移的同款思路）。
+//   依赖方向：core/kernel/cm6/live-preview → core/image，同在 core/ 内，合法。
+import type { ImageContext } from '../../../image/resolve'
+
+// ★ M3-e：re-export ImageContext，供 UI 层（CodeMirrorEditor / EditorArea / App）
+//   经 live-preview 出口统一引用（避免各自深路径 import resolve.ts）。
+export type { ImageContext }
 
 // ---------------------------------------------------------------------------
 // ★ M2-b：静默懒加载能力状态类型 —— **唯一来源**（M2 修复 P2-1 类型双定义）
@@ -88,6 +96,13 @@ export type BlockRenderer = (ctx: BlockRenderContext) => HTMLElement
 /** 块渲染器注册表（kind → render；未注册的 kind 即使 ready 也走中性占位） */
 export type BlockRendererMap = Partial<Record<LazyBlockKind, BlockRenderer>>
 
+/**
+ * ★ M3-e：图片点击回调（UI 层注入；core 不含任何 UI / lightbox 逻辑）。
+ * 入参：resolved src（经 resolveImageSrc 解析后的最终加载形态）+ 图片 alt 文本。
+ * 未注入时 widget 仍渲染，点击不做任何事（与 imageContext 缺省语义一致）。
+ */
+export type ImageOpener = (src: string, alt: string) => void
+
 export interface LivePreviewOptions {
   /** live=装饰渲染（所见即所得）；source=纯源码（装饰层停用） */
   mode: 'live' | 'source'
@@ -102,6 +117,14 @@ export interface LivePreviewOptions {
   lazyLabels?: LazyLabels
   /** ★ M2-b：块渲染器注册表（能力 ready 且对应 kind 已注册才显示渲染内容） */
   lazyRenderers?: BlockRendererMap
+  /**
+   * ★ M3-e：图片解析上下文（与 core/image/resolve.ts 的 ImageContext 同型，直接
+   *   import type）。live 模式图片 widget 用它经 resolveImageSrc 解析 src。
+   *   未注入时 widget 仍渲染（按空 context 解析：相对路径原样、远程 / 内部 URI 透传）。
+   */
+  imageContext?: ImageContext
+  /** ★ M3-e：图片点击回调（未注入时点击不做任何事；见 ImageOpener） */
+  imageOpener?: ImageOpener
 }
 
 export const DEFAULT_LIVE_PREVIEW_OPTIONS: LivePreviewOptions = {
