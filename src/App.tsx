@@ -2242,8 +2242,14 @@ function App() {
     if (editorMode !== 'preview') return ''
     // ★ M1 ④：Typora 式空行 ↔ markdown-it breaks 一致（§5.2）：
     //   空行模式（插 \n\n 分段）→ breaks=false（单换行不断行）；默认（插 \n）→ breaks=true。
-    return renderMarkdown(text, { breaks: !typoraBlankLine })
-  }, [editorMode, text, typoraBlankLine])
+    // ★ M3-b：图片 src 解析上下文（m3-plan §1.4）——外部文档按 docPath 把相对/绝对
+    //   图片路径解析为 oncepad-img://doc/…；内部便签 docPath=null（相对路径原样，
+    //   内部图库引用本就是 oncepad-img://note/… 原样透传）。Lightbox 接线属 M3-d。
+    return renderMarkdown(text, {
+      breaks: !typoraBlankLine,
+      imageContext: { docPath: fileInfo?.filePath ?? null, noteId: currentNoteId ?? null },
+    })
+  }, [editorMode, text, typoraBlankLine, fileInfo?.filePath, currentNoteId])
 
   // ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js）。
   //   v1.3.2 曾在预览态用 mark.js 做高亮 + scrollIntoView，M0b 移除 mark.js 后

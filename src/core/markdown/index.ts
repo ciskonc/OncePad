@@ -1,5 +1,21 @@
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
+import { resolveImageSrc, type ImageContext } from '../image/resolve'
+
+// ★ M3-b：DOMPurify URI 白名单（设计书 §20.5 P6 实测正则；m3-plan §1.4）
+// - 保留 http/https/ftp 与常见协议，新增 oncepad-img:（图片协议，§9.1）；
+// - javascript: / data: 可执行形态 / file: / magnet: 等仍被拒 —— 既有测试
+//   （render.test.ts / render-sanitize.test.ts）锁定的剥离行为不变；
+// - 注意：DOMPurify 对 <img> 的 data:image/* 另经 DATA_URI_TAGS 机制放行（与本
+//   正则无关），data:text/html 等可执行载荷仍被剥 —— 详见 resolve.ts 头注释与
+//   交付报告「偏离与待裁决项」。
+const SANITIZE_URI_REGEXP =
+  /^(?:(?:f|ht)tps?:|mailto:|tel:|callto:|sms:|cid:|xmpp:|oncepad-img:|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i
+
+const SANITIZE_OPTIONS = {
+  ADD_ATTR: ['data-source-line'],
+  ALLOWED_URI_REGEXP: SANITIZE_URI_REGEXP,
+}
 
 // 配置 markdown-it：启用 GFM（GitHub Flavored Markdown）和换行符转 <br>
 // 同时通过自定义 render rule 在每个 HTML 元素上添加 data-source-line 属性
@@ -41,6 +57,28 @@ function createMarkdownIt(breaks: boolean): MarkdownIt {
     }
   })
 
+  // ★ M3-b：image src 解析（m3-plan §1.2 / §1.4；设计书 §9.1）
+  // imageContext 经 markdown-it env 传入；规则用 resolveImageSrc 重写 src。
+  // alt / title 不动。覆盖默认规则前先保存它（rules.image 可能未定义，回退
+  // self.renderToken，与上方 data-source-line 规则同构）。
+  // data: 图片不在支持范围：resolveImageSrc 对 data: 原样（docPath null 时），
+  // DOMPurify 白名单不含 data: 可执行形态（data:image/* 经 DATA_URI_TAGS 保留，
+  // 详见 resolve.ts 头注释与交付报告「偏离与待裁决项」）。
+  const originalImageRule = md.renderer.rules.image
+  md.renderer.rules.image = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]
+    const src = token.attrGet('src')
+    if (src !== null) {
+      const imageEnv = env as { imageContext?: ImageContext } | undefined | null
+      const ctx: ImageContext = imageEnv?.imageContext ?? { docPath: null, noteId: null }
+      token.attrSet('src', resolveImageSrc(src, ctx))
+    }
+    if (originalImageRule) {
+      return originalImageRule(tokens, idx, options, env, self)
+    }
+    return self.renderToken(tokens, idx, options)
+  }
+
   return md
 }
 
@@ -54,14 +92,21 @@ export interface RenderMarkdownOptions {
    * ★ M1 ④：Typora 式空行开启时传 false（仅空行分段，§5.2）。
    */
   breaks?: boolean
+  /**
+   * ★ M3-b：图片 src 解析上下文（m3-plan §1.4）。
+   * 外部文档传 docPath（绝对路径）→ 相对/绝对图片路径解析为 oncepad-img://doc/…；
+   * 内部便签 docPath=null → 相对路径原样（内部图库引用本就是 oncepad-img://note/…，
+   * 经 resolveImageSrc 规则 2 原样透传）。未传时等价 { docPath: null, noteId: null }。
+   */
+  imageContext?: ImageContext
 }
 
 // 渲染 Markdown 为净化后的 HTML（使用 DOMPurify 防 XSS）
 // 每个 HTML 元素都带有 data-source-line 属性，记录对应的源码行号
 export function renderMarkdown(text: string, opts: RenderMarkdownOptions = {}): string {
   const md = (opts.breaks ?? true) ? mdBreaks : mdNoBreaks
-  const html = md.render(text)
-  return DOMPurify.sanitize(html, { ADD_ATTR: ['data-source-line'] })
+  const html = md.render(text, { imageContext: opts.imageContext })
+  return DOMPurify.sanitize(html, SANITIZE_OPTIONS)
 }
 
 // 检测文本是否包含 Markdown 语法特征
