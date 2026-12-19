@@ -2,13 +2,19 @@
 // ============================================================================
 // hooks/useFeatureLazyLoad.test.ts —— M2-a 静默懒加载「接线层」测试（§7.1）
 //
-// 驱动方式参照 useSearchReplace.wiring.test.ts：jsdom + React act + 最小 stub，
-// 不依赖真实 CM6 / DOM 编辑器。loader 通过 vi.mock('../core/markdown') 注入
-// 可控的 mermaid/katex 占位 loader（真实渲染模块 M4/M7 才落地）。
+// ★ M2-a 设计纠正（48b2018 追加）：hook **不注册任何 loader** —— 真实渲染模块
+//   （mermaid M4 / katex M7 / 图片解码 M3）落地时才经 register 注入；占位
+//   createMermaidLoader / createKatexLoader 保持原样（core/markdown 不改），
+//   hook 不调用它们。因此 M2 探测到特征后，三个能力 ensure → **unavailable**
+//   （「本构建未提供该能力」），而非 failed（「加载失败」）。本文件不再 mock
+//   core/markdown（hook 已不动态 import 它）。
 //
-// 覆盖：探测后自动 loading → ready/failed；autoLoad=false 只规划不加载、
-// 显式 load 后才加载；失败后显式重试；重复探测去重；image 无 loader → failed；
-// 组件卸载后进行中的加载完成不再更新状态。
+// 驱动方式参照 useSearchReplace.wiring.test.ts：jsdom + React act + 最小 stub，
+// 不依赖真实 CM6 / DOM 编辑器。
+//
+// 覆盖：初始 idle；autoLoad=true 探测 → 三能力 unavailable（非 failed）+ 原因；
+// autoLoad=false 探测 → planned；显式 load（M2 无 loader）→ unavailable；
+// 重复探测幂等；卸载后进行中的加载完成不再更新状态。
 // ============================================================================
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -16,18 +22,6 @@ import { act, createElement, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { useFeatureLazyLoad, type FeatureLazyLoadApi } from './useFeatureLazyLoad'
 import type { FeatureSet } from '../core/kernel/contracts'
-
-// vi.hoisted：mock 工厂先于模块体执行，被引用的 spy 必须先建立
-const mocks = vi.hoisted(() => ({
-  mermaidLoad: vi.fn(),
-  katexLoad: vi.fn(),
-}))
-
-// hook 内部 `await import('../core/markdown')` 会拿到这里的 stub loader
-vi.mock('../core/markdown', () => ({
-  createMermaidLoader: () => ({ load: mocks.mermaidLoad, isLoaded: () => false }),
-  createKatexLoader: () => ({ load: mocks.katexLoad, isLoaded: () => false }),
-}))
 
 const FEATURES = (over: Partial<FeatureSet> = {}): FeatureSet => ({
   hasImage: false,
@@ -61,8 +55,6 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   renders = []
-  mocks.mermaidLoad.mockReset()
-  mocks.katexLoad.mockReset()
 })
 
 afterEach(() => {
@@ -72,7 +64,6 @@ afterEach(() => {
   root = null
   container?.remove()
   container = null
-  vi.useRealTimers()
 })
 
 function setup(options?: { autoLoad?: boolean }) {
@@ -91,7 +82,7 @@ function setup(options?: { autoLoad?: boolean }) {
   return { api: () => apiRef.current! }
 }
 
-/** flush 微任务队列（进行中的 promise → 状态机终态） */
+/** flush 微任务队列（ensure 的 then 回调 → 状态机终态） */
 async function flush() {
   await act(async () => {
     await Promise.resolve()
@@ -109,159 +100,92 @@ describe('useFeatureLazyLoad · 初始状态', () => {
   })
 })
 
-describe('useFeatureLazyLoad · 默认 autoLoad 自动加载', () => {
-  it('探测 hasDiagram → mermaid 立即 loading，占位 reject 后 failed + 原因', async () => {
-    mocks.mermaidLoad.mockRejectedValue(new Error('[oncepad] mermaid lazy-load is reserved for M4'))
+describe('useFeatureLazyLoad · M2 未注册 loader（autoLoad=true）', () => {
+  it('探测特征后三能力为 unavailable（非 failed）并带简短原因', async () => {
     const { api } = setup()
-
     act(() => {
-      api().onFeaturesDetected(FEATURES({ hasDiagram: true }))
+      api().onFeaturesDetected(FEATURES({ hasDiagram: true, hasMath: true, hasImage: true }))
     })
-    // 探测后同步进入 loading（占位 loader 尚未 settle）
-    expect(api().states.mermaid.status).toBe('loading')
-
     await flush()
-    expect(api().states.mermaid.status).toBe('failed')
-    // loader 在异步 loader 内（动态 import 解析后）才被调用 → flush 后断言计数
-    expect(mocks.mermaidLoad).toHaveBeenCalledTimes(1)
-    expect(api().states.mermaid.reason).toContain('M4')
-    // 失败只留简短原因，不泄漏堆栈对象
+    // ★ 设计纠正：「本构建未提供该能力」（unavailable）≠「加载失败」（failed）
+    expect(api().states.mermaid.status).toBe('unavailable')
+    expect(api().states.katex.status).toBe('unavailable')
+    expect(api().states.image.status).toBe('unavailable')
+    expect(api().states.mermaid.status).not.toBe('failed')
     expect(typeof api().states.mermaid.reason).toBe('string')
+    expect(api().states.mermaid.reason?.length).toBeGreaterThan(0)
   })
 
-  it('loader 成功 → ready（无 reason）', async () => {
-    mocks.mermaidLoad.mockResolvedValue({ rendered: true })
+  it('探测前状态为 idle（不提前触发）', () => {
     const { api } = setup()
-
-    act(() => {
-      api().onFeaturesDetected(FEATURES({ hasDiagram: true }))
-    })
-    expect(api().states.mermaid.status).toBe('loading')
-
-    await flush()
-    expect(api().states.mermaid.status).toBe('ready')
-    expect(api().states.mermaid.reason).toBeUndefined()
+    expect(api().states.mermaid.status).toBe('idle')
+    expect(api().states.katex.status).toBe('idle')
+    expect(api().states.image.status).toBe('idle')
   })
 
-  it('hasMath → katex 走同一链路', async () => {
-    mocks.katexLoad.mockResolvedValue({})
-    const { api } = setup()
-    act(() => {
-      api().onFeaturesDetected(FEATURES({ hasMath: true }))
-    })
-    await flush()
-    expect(api().states.katex.status).toBe('ready')
-    expect(mocks.katexLoad).toHaveBeenCalledTimes(1)
-  })
-
-  it('image 未注册 loader → failed 并给出原因（M3 才落地）', async () => {
-    const { api } = setup()
-    act(() => {
-      api().onFeaturesDetected(FEATURES({ hasImage: true }))
-    })
-    await flush()
-    expect(api().states.image.status).toBe('failed')
-    expect(api().states.image.reason?.toLowerCase()).toContain('image')
-  })
-
-  it('重复探测同一特征不重复触发 loader', async () => {
-    mocks.mermaidLoad.mockResolvedValue({})
+  it('重复探测幂等：仍为 unavailable', async () => {
     const { api } = setup()
     act(() => {
       api().onFeaturesDetected(FEATURES({ hasDiagram: true }))
     })
+    await flush()
     act(() => {
       api().onFeaturesDetected(FEATURES({ hasDiagram: true }))
     })
     await flush()
-    expect(mocks.mermaidLoad).toHaveBeenCalledTimes(1)
-    expect(api().states.mermaid.status).toBe('ready')
+    expect(api().states.mermaid.status).toBe('unavailable')
   })
 })
 
-describe('useFeatureLazyLoad · autoLoad=false 只规划不加载', () => {
-  it('探测后进入 planned，不调用 loader', () => {
+describe('useFeatureLazyLoad · autoLoad=false 只规划', () => {
+  it('探测后三能力为 planned（等待手动加载），不进入 unavailable/failed', () => {
     const { api } = setup({ autoLoad: false })
     act(() => {
-      api().onFeaturesDetected(FEATURES({ hasDiagram: true }))
+      api().onFeaturesDetected(FEATURES({ hasDiagram: true, hasMath: true, hasImage: true }))
     })
-    expect(mocks.mermaidLoad).not.toHaveBeenCalled()
     expect(api().states.mermaid.status).toBe('planned')
+    expect(api().states.katex.status).toBe('planned')
+    expect(api().states.image.status).toBe('planned')
   })
 
-  it('显式 load 后才加载：planned → loading → ready', async () => {
-    mocks.mermaidLoad.mockResolvedValue({})
+  it('显式 load（M2 无 loader）→ unavailable', async () => {
     const { api } = setup({ autoLoad: false })
     act(() => {
       api().onFeaturesDetected(FEATURES({ hasDiagram: true }))
     })
     expect(api().states.mermaid.status).toBe('planned')
-
     act(() => {
       api().load('mermaid')
     })
-    expect(api().states.mermaid.status).toBe('loading')
-
     await flush()
-    expect(api().states.mermaid.status).toBe('ready')
-    // loader 在异步 loader 内（动态 import 解析后）才被调用 → flush 后断言计数
-    expect(mocks.mermaidLoad).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('useFeatureLazyLoad · 失败后显式重试', () => {
-  it('自动加载 failed 后，显式 load（loader 改成功）→ ready，loader 共调用 2 次', async () => {
-    mocks.mermaidLoad.mockRejectedValue(new Error('reserved for M4'))
-    const { api } = setup()
-    act(() => {
-      api().onFeaturesDetected(FEATURES({ hasDiagram: true }))
-    })
-    await flush()
-    expect(api().states.mermaid.status).toBe('failed')
-
-    // 模拟 M4 落地：loader 改为成功；用户显式重试
-    mocks.mermaidLoad.mockResolvedValue({})
-    act(() => {
-      api().load('mermaid')
-    })
-    expect(api().states.mermaid.status).toBe('loading')
-    await flush()
-    expect(api().states.mermaid.status).toBe('ready')
-    expect(mocks.mermaidLoad).toHaveBeenCalledTimes(2)
+    expect(api().states.mermaid.status).toBe('unavailable')
   })
 })
 
 describe('useFeatureLazyLoad · 卸载后不泄漏', () => {
   // 诚实边界（变异自检记录在案）：React 18 对**已卸载**组件的 setState 是静默
   // no-op（官方移除了 React 17 的 "unmounted component" 警告），故「卸载后不再
-  // setState」这一属性无法被黑盒测试直接观测——移除 mountedRef 门控的变异（MUTATION-4）
-  // 在本用例下仍全绿。本测试的契约是「卸载后进行中的加载完成：不抛错、渲染次数不增、
+  // setState」这一属性无法被黑盒测试直接观测——移除 mountedRef 门控的变异在本
+  // 用例下仍全绿。本测试的契约是「卸载后进行中的加载完成：不抛错、渲染次数不增、
   // 无 console.error」，用于防范真正的泄漏（如未清理的副作用持续触发更新）；
   // mountedRef 门控本身的有效性另经代码审查与状态机层测试佐证。
   it('卸载后进行中的加载完成：不抛错、不产生 console.error、渲染次数不增', async () => {
-    let resolveLoad: (v: unknown) => void = () => {}
-    mocks.mermaidLoad.mockReturnValue(
-      new Promise((res) => {
-        resolveLoad = res
-      }),
-    )
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-
     const { api } = setup()
     act(() => {
       api().onFeaturesDetected(FEATURES({ hasDiagram: true }))
     })
-    expect(api().states.mermaid.status).toBe('loading')
+    // M2 下 ensure 同步返回 unavailable，但 then 回调的 setState 仍是微任务——
+    // 卸载门控作用于同一段代码路径
     const rendersBefore = renders.length
 
-    // 卸载组件（加载仍 in-flight）
+    // 卸载组件（then 回调尚未执行）
     act(() => {
       root?.unmount()
       root = null
     })
 
-    // 卸载后让进行中的加载完成（在 act 外触发，若泄漏 setState 会暴露）
-    resolveLoad({})
+    // 卸载后让挂起的 then 回调执行（若泄漏 setState 会暴露）
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
