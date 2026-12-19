@@ -171,6 +171,7 @@
     "fontEn": "Fuente (inglés)",
     "fontCn": "Fuente (chino)",
     "fontCnHint": "Los caracteres en inglés usan la fuente en inglés; los caracteres chinos usan automáticamente la fuente en chino.",
+    "fontNoMatch": "Sin fuentes coincidentes",
     "fontSplit": "Separar fuentes inglés/chino",
     "fontSplitHint": "Al activarlo, los caracteres en inglés usan la fuente en inglés y los caracteres chinos usan la fuente en chino. Al desactivarlo, se usa la fuente en chino para todo el texto.",
     "fontSize": "Tamaño de fuente",

@@ -894,6 +894,77 @@ body {
   margin-top: 4px;
 }
 
+/* ============ FontSelect: searchable font picker (v2 port of upstream v1.3.2) ============ */
+/* Colors reuse existing tokens only: the input matches .settings-select
+   (bg-primary), the dropdown overlay matches .file-menu (bg-secondary +
+   shadow-3) instead of upstream's literal rgba shadow. */
+.font-select {
+  position: relative;
+}
+
+.font-select-input {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  transition: border-color 0.15s;
+}
+
+.font-select-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.font-select-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  z-index: 1000;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px var(--shadow-3);
+}
+
+.font-select-option {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Currently saved font: bold + check mark */
+.font-select-current {
+  font-weight: 600;
+}
+
+.font-select-current::after {
+  content: ' ✓';
+  font-weight: 400;
+}
+
+/* Keyboard / hover highlight (declared after .font-select-current so the
+   highlight colors win) */
+.font-select-active {
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+
+.font-select-empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 /* 字号滑块 */
 .font-size-slider {
   flex: 1;
@@ -2534,9 +2605,12 @@ body {
 
 /* ===== Markdown 预览区样式 ===== */
 /* 覆盖 .editor 的字体，预览模式使用无衬线字体便于阅读 */
+/* v2 (port of upstream v1.3.2): --preview-font is written by the App.tsx font
+   effect from the user-configured CJK font, so the reading mode follows the
+   setting; the original system stack stays as the fallback. */
 .md-preview {
   overflow-y: auto;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, var(--font-cn), 'Helvetica Neue', Arial, sans-serif;
+  font-family: var(--preview-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, var(--font-cn), 'Helvetica Neue', Arial, sans-serif);
   cursor: text;
   padding: 24px 32px;
 }

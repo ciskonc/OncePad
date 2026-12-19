@@ -420,6 +420,15 @@ function App() {
     }
 
     root.style.setProperty('--editor-font-size', `${fontSize}px`)
+
+    // v2 (port of upstream v1.3.2): the preview (reading mode) follows the
+    // user-configured CJK font via --preview-font, falling back to the system
+    // UI stack; previously .md-preview hardcoded the system stack and ignored
+    // the user setting (upstream "preview mode ignored custom fonts" fix).
+    root.style.setProperty(
+      '--preview-font',
+      `'${cnFont}', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`
+    )
   }, [fontEn, fontCn, fontSize, fontSplit])
 
   // 动态应用编辑器行高和内边距（通过 CSS 变量传递给 .editor 和 .editor-gutter）
@@ -1382,14 +1391,18 @@ function App() {
     await window.electronAPI.settings.set('indent', { indentType, indentSize: newSize })
   }, [indentType])
 
-  const handleFontEnChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const font = e.target.value
+  // v2 (port of upstream v1.3.2): the font pickers are now FontSelect
+  // (searchable); the callbacks receive the font name directly instead of a
+  // select change event. Empty strings are rejected (the platform layer also
+  // normalizes empty values back to the defaults).
+  const handleFontEnChange = useCallback(async (font: string) => {
+    if (!font) return
     setFontEn(font)
     await window.electronAPI.settings.set('fontEn', font)
   }, [])
 
-  const handleFontCnChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const font = e.target.value
+  const handleFontCnChange = useCallback(async (font: string) => {
+    if (!font) return
     setFontCn(font)
     await window.electronAPI.settings.set('fontCn', font)
   }, [])

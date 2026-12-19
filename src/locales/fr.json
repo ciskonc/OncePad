@@ -171,6 +171,7 @@
     "fontEn": "Police (Latin)",
     "fontCn": "Police (Chinois)",
     "fontCnHint": "Les caractères latins utilisent la police latin ; les caractères chinois basculent automatiquement vers la police chinoise.",
+    "fontNoMatch": "Aucune police correspondante",
     "fontSplit": "Séparer les polices Latin/Chinois",
     "fontSplitHint": "Si activé, les caractères latins utilisent la police latin et les caractères chinois utilisent la police chinoise. Si désactivé, la police chinoise est utilisée pour tout le texte.",
     "fontSize": "Taille de police",

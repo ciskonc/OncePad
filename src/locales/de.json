@@ -171,6 +171,7 @@
     "fontEn": "Schriftart (Englisch)",
     "fontCn": "Schriftart (Chinesisch)",
     "fontCnHint": "Englische Zeichen verwenden die englische Schriftart; chinesische Zeichen greifen automatisch auf die chinesische Schriftart zurück.",
+    "fontNoMatch": "Keine passende Schriftart",
     "fontSplit": "Englische/Chinesische Schriftart trennen",
     "fontSplitHint": "Wenn aktiviert, verwenden englische Zeichen die englische Schriftart und chinesische Zeichen die chinesische Schriftart. Wenn deaktiviert, wird die chinesische Schriftart für den gesamten Text verwendet.",
     "fontSize": "Schriftgröße",

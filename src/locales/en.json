@@ -171,6 +171,7 @@
     "fontEn": "Font (English)",
     "fontCn": "Font (Chinese)",
     "fontCnHint": "English characters use the English font; Chinese characters automatically fall back to the Chinese font.",
+    "fontNoMatch": "No matching font",
     "fontSplit": "Split English/Chinese Fonts",
     "fontSplitHint": "When enabled, English characters use the English font and Chinese characters use the Chinese font. When disabled, the Chinese font is used for all text.",
     "fontSize": "Font Size",

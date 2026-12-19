@@ -171,6 +171,7 @@
     "fontEn": "Carattere (Inglese)",
     "fontCn": "Carattere (Cinese)",
     "fontCnHint": "I caratteri inglesi usano il carattere inglese; quelli cinesi passano automaticamente al carattere cinese.",
+    "fontNoMatch": "Nessun carattere corrispondente",
     "fontSplit": "Separa caratteri inglesi/cinesi",
     "fontSplitHint": "Quando attivo, i caratteri inglesi usano il carattere inglese e quelli cinesi il carattere cinese. Quando disattivato, il carattere cinese viene usato per tutto il testo.",
     "fontSize": "Dimensione carattere",

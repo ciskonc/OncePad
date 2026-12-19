@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Workspace, Tag } from '../types'
-import { normalizeFontName } from '../lib/format'
+import { FontSelect } from './FontSelect'
 import { TAG_COLOR_PRESETS } from '../core/theme/note-colors'
 
 // ===== 设置面板相关的本地类型 =====
@@ -102,8 +102,10 @@ interface SettingsPanelProps {
   systemFonts: string[]
   uiScale: number
   uiScalePreview: number
-  onFontEnChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
-  onFontCnChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
+  // v2 (port of upstream v1.3.2): the font pickers are FontSelect components;
+  // the callbacks receive the font name directly instead of a select event
+  onFontEnChange: (font: string) => void
+  onFontCnChange: (font: string) => void
   onFontSizeChange: (e: React.ChangeEvent<HTMLInputElement>) => void
   onFontSplitChange: (e: React.ChangeEvent<HTMLInputElement>) => void
   onUiScaleChange: (e: React.ChangeEvent<HTMLInputElement>) => void
@@ -525,31 +527,24 @@ export function SettingsPanel(props: SettingsPanelProps) {
             </div>
             <div className="settings-item">
               <div className="settings-label">{t('settings.fontEn')}</div>
-              <select
-                className="settings-select settings-select-full"
+              {/* v2 (port of upstream v1.3.2): searchable font picker replaces the native select */}
+              <FontSelect
                 value={props.fontEn}
+                fonts={props.systemFonts}
                 onChange={props.onFontEnChange}
-              >
-                {props.systemFonts.map((font) => (
-                  <option key={font} value={font} style={{ fontFamily: `"${normalizeFontName(font)}", monospace` }}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                previewFallback="monospace"
+                noMatchText={t('settings.fontNoMatch')}
+              />
             </div>
             <div className="settings-item">
               <div className="settings-label">{t('settings.fontCn')}</div>
-              <select
-                className="settings-select settings-select-full"
+              <FontSelect
                 value={props.fontCn}
+                fonts={props.systemFonts}
                 onChange={props.onFontCnChange}
-              >
-                {props.systemFonts.map((font) => (
-                  <option key={font} value={font} style={{ fontFamily: `"${normalizeFontName(font)}", sans-serif` }}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                previewFallback="sans-serif"
+                noMatchText={t('settings.fontNoMatch')}
+              />
               <div className="shortcut-hint">
                 {t('settings.fontCnHint')}
               </div>

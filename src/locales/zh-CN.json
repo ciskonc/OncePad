@@ -171,6 +171,7 @@
     "fontEn": "英文字体",
     "fontCn": "中文字体",
     "fontCnHint": "英文字符使用英文字体，中文字符使用中文字体，通过 Unicode 范围精确区分。",
+    "fontNoMatch": "无匹配字体",
     "fontSplit": "中英文字体分离",
     "fontSplitHint": "开启后英文字符使用英文字体，中文字符使用中文字体。关闭时统一使用中文字体。",
     "fontSize": "字号",
