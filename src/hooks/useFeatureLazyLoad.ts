@@ -26,35 +26,24 @@ import {
   createFeatureLoadRegistry,
   type FeatureLoadRegistry,
 } from '../core/feature/loadRegistry'
+// ★ M2 修复（P2-1 类型双定义）：LazyFeature* 类型的唯一来源 =
+// core/kernel/cm6/live-preview/options.ts（hooks → core 方向合法）。本文件仅
+// import type 并经 export type 再导出，保持既有导入方（from './useFeatureLazyLoad'）
+// 不受影响；不再手工维护同构副本（消除与 M1 AppConfig/SettingsConfig 双定义同型的
+// 漂移风险）。各状态语义见 core 定义处注释。
+import type {
+  LazyFeatureId,
+  LazyFeatureStatus,
+  LazyFeatureState,
+  LazyFeatureStates,
+} from '../core/kernel/cm6/live-preview'
 
-export type LazyFeatureId = 'mermaid' | 'katex' | 'image'
-
-/**
- * hook 层状态投影（供 UI「原子块三态显示」消费）：
- *   idle         未探测到该特征（状态机无条目）—— 无需渲染该能力块
- *   planned      已探测/已规划，等待加载（autoLoad=false 时等显式 load）
- *   loading      加载中 —— UI 显示轻量占位（一行灰字 + 加载态，§7.1）
- *   ready        加载完成 —— UI 替换为真实内容
- *   failed       加载失败（已注册 loader 的真实错误）—— UI 显示源码 + 简短原因
- *   unavailable  本构建未提供该能力（未注册 loader；M2 阶段三能力皆如此）——
- *                UI 可显示源码 + 「本构建未提供」提示，**不应**显示为加载失败
- * 除 idle（hook 层投影）外，与状态机五态一一对应。
- */
-export type LazyFeatureStatus =
-  | 'idle'
-  | 'planned'
-  | 'loading'
-  | 'ready'
-  | 'failed'
-  | 'unavailable'
-
-export interface LazyFeatureState {
-  status: LazyFeatureStatus
-  /** failed / unavailable：简短原因（来自状态机，单行、截断、无堆栈）；供 UI 降级显示 */
-  reason?: string
+export type {
+  LazyFeatureId,
+  LazyFeatureStatus,
+  LazyFeatureState,
+  LazyFeatureStates,
 }
-
-export type LazyFeatureStates = Record<LazyFeatureId, LazyFeatureState>
 
 const INITIAL_STATES: LazyFeatureStates = {
   mermaid: { status: 'idle' },

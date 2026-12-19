@@ -12,7 +12,9 @@
 // ★ M2-b：静默懒加载能力状态（设计书 §7.1）经本选项注入 —— 能力状态快照与 UI 文案
 //   与 mode 同一通道（facet / StateField + Compartment）：core 不 import hooks / ui /
 //   i18n，状态由 UI 层（useFeatureLazyLoad 投影）经 kernel.setLazyFeatureStates 注入，
-//   文案经 kernel.setLazyLabels 注入；类型在本文件自定义（与 hook 投影同构）。
+//   文案经 kernel.setLazyLabels 注入；★ M2 修复 P2-1：LazyFeature* 类型以本文件为
+//   **唯一来源**（hooks/useFeatureLazyLoad 经 import type 引用并 re-export，不再手工
+//   维护同构副本 —— 消除与 M1 AppConfig/SettingsConfig 同型的双定义漂移风险）。
 //
 // 依赖方向：core/，只 import @codemirror/state，不 import electron / node:* / platform / ui。
 // ============================================================================
@@ -20,13 +22,28 @@
 import { Facet, StateField } from '@codemirror/state'
 
 // ---------------------------------------------------------------------------
-// ★ M2-b：静默懒加载能力状态类型（core 内自定义，不 import hooks/useFeatureLazyLoad）
+// ★ M2-b：静默懒加载能力状态类型 —— **唯一来源**（M2 修复 P2-1 类型双定义）
+//
+// hooks/useFeatureLazyLoad.ts 经 `import type` 引用本处定义并 `export type` 再导出
+// （保持既有导入方 `from './useFeatureLazyLoad'` 不受影响），不再手工维护同构副本。
+// 依赖方向：hooks → core 合法；core 不 import hooks / ui / i18n。
 // ---------------------------------------------------------------------------
 
-/** 懒加载能力 id（与 hooks/useFeatureLazyLoad 的 LazyFeatureId 同构） */
+/** 懒加载能力 id */
 export type LazyFeatureId = 'mermaid' | 'katex' | 'image'
 
-/** 能力状态（loadRegistry 五态 + hook 层投影 idle；语义见 §7.1 / useFeatureLazyLoad） */
+/**
+ * 能力状态（loadRegistry 五态 + hook 层投影 idle）。
+ * 各态语义（供 UI「原子块三态显示」消费）：
+ *   idle         未探测到该特征（状态机无条目）—— 无需渲染该能力块
+ *   planned      已探测/已规划，等待加载（autoLoad=false 时等显式 load）
+ *   loading      加载中 —— UI 显示轻量占位（一行灰字 + 加载态，§7.1）
+ *   ready        加载完成 —— UI 替换为真实内容
+ *   failed       加载失败（已注册 loader 的真实错误）—— UI 显示源码 + 简短原因
+ *   unavailable  本构建未提供该能力（未注册 loader；M2 阶段三能力皆如此）——
+ *                UI 可显示源码 + 「本构建未提供」提示，**不应**显示为加载失败
+ * 除 idle（hook 层投影）外，与状态机五态一一对应。
+ */
 export type LazyFeatureStatus =
   | 'idle'
   | 'planned'
@@ -38,6 +55,7 @@ export type LazyFeatureStatus =
 /** 单能力状态快照（failed / unavailable 带简短原因；单行截断由状态机负责） */
 export interface LazyFeatureState {
   status: LazyFeatureStatus
+  /** failed / unavailable：简短原因（来自状态机，单行、截断、无堆栈）；供 UI 降级显示 */
   reason?: string
 }
 
