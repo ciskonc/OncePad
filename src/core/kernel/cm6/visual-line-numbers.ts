@@ -11,9 +11,12 @@
 //   - 自定义 GutterMarker.toDOM 在一个 gutter 元素内渲染 visualCount 个编号 div
 //     （每个高度 = lineHeight，与 .cm-line 的显示行对齐）。
 //
-// ★ 诚实边界：CM6 对视口外未渲染行的 lineBlockAt().height 是估算值（高度映射缓存），
-//   滚动到该区域后 CM6 实测真实行高会触发重绘修正编号 —— 短暂跳动后准确（便签场景可接受；
-//   大文档的 markers 全量测量成本留 M2+ 优化）。logical 模式保持 CM6 原生 lineNumbers()。
+// ★ 诚实边界：折行高度只对视口内行实测；视口外行用缓存的上次实测高度（无缓存按
+//   单显示行估算）。滚动到该区域后该行进入视口被实测修正编号 —— 短暂跳动后准确
+//   （便签场景可接受）。★ U8（Batch 5 路 U8）：此前对全文档每逻辑行调
+//   view.lineBlockAt 测量（大文档每次 gutter 重建 O(lines)），现视口化 + 高度缓存，
+//   把每重建的 lineBlockAt 测量量从 O(全文档行) 降为 O(视口行)。logical 模式保持
+//   CM6 原生 lineNumbers()。
 //
 // 依赖方向：core/，只 import @codemirror/*，不 import electron / node:* / platform / ui。
 // ============================================================================
@@ -100,16 +103,43 @@ class VisualLineMarker extends GutterMarker {
   }
 }
 
-/** 构建视觉行号 markers（每个逻辑行一个 marker，含折行数 + 起始编号） */
-function buildVisualMarkers(view: EditorView): RangeSet<GutterMarker> {
+/**
+ * 构建视觉行号 markers（每个逻辑行一个 marker，含折行数 + 起始编号）。
+ *
+ * ★ U8 性能：折行高度只对视口内行实测（view.lineBlockAt），视口外行用 heightCache
+ * 中上次实测的高度（无缓存则按单显示行 lineHeight 估算，折行数 = 1）—— 避免每次
+ * gutter 重建对全文档每行调 lineBlockAt（大文档 O(lines) 测量）。编号仍按全文档
+ * 累加（computeVisualNumbers 语义不变），视口外估算高度在滚动到该区域、进入视口后
+ * 由实测修正（诚实边界，见文件头注释）。
+ *
+ * @param heightCache lineFrom -> 上次实测折行高度；视口内行实测后刷新，视口外行命中
+ *   即复用。条目数上界 = 曾进入视口的行数（便签场景有限）；文档编辑后旧 lineFrom
+ *   自然失配（miss → 估算），对应行重新进入视口时刷新。
+ */
+function buildVisualMarkers(view: EditorView, heightCache: Map<number, number>): RangeSet<GutterMarker> {
   const doc = view.state.doc
   const total = doc.lines
   if (total === 0) return RangeSet.empty
   const lineHeight = getLineHeightPx(view)
+  const visible = view.visibleRanges
   const heights: number[] = []
   for (let i = 1; i <= total; i++) {
     const line = doc.line(i)
-    heights.push(view.lineBlockAt(line.from).height)
+    let inViewport = false
+    for (const r of visible) {
+      if (line.from >= r.from && line.from <= r.to) {
+        inViewport = true
+        break
+      }
+    }
+    if (inViewport) {
+      const h = view.lineBlockAt(line.from).height
+      heightCache.set(line.from, h)
+      heights.push(h)
+    } else {
+      // 视口外：优先复用缓存的实测高度；无缓存按单显示行估算
+      heights.push(heightCache.get(line.from) ?? lineHeight)
+    }
   }
   const counts = computeVisualCounts(heights, lineHeight)
   const starts = computeVisualNumbers(counts)
@@ -125,10 +155,13 @@ function buildVisualMarkers(view: EditorView): RangeSet<GutterMarker> {
  * 视觉行号 gutter 扩展。替代 CM6 原生 lineNumbers()（后者按逻辑行计数）。
  * class 复用 cm-lineNumbers 以继承 App.css 的行号栏基础样式，另加 cm-visual-line-numbers
  * 调整多行编号布局（App.css）。
+ *
+ * ★ U8：heightCache 闭包持有（每个 gutter 实例一份），跨重建复用视口内实测高度。
  */
 export function visualLineNumbersGutter(): Extension {
+  const heightCache = new Map<number, number>()
   return gutter({
     class: 'cm-lineNumbers cm-visual-line-numbers',
-    markers: (view) => buildVisualMarkers(view),
+    markers: (view) => buildVisualMarkers(view, heightCache),
   })
 }

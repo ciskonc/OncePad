@@ -32,7 +32,9 @@ import {
 } from '@codemirror/state'
 import { EditorView, Decoration, type DecorationSet } from '@codemirror/view'
 // 语法树「强制解析到文档尾」公共工具（与 atomic-blocks / outline 同源，C2 DRY）
-import { ensureFullTree } from '../ensure-tree'
+// ★ U8：computeImage 的 docChanged 路径改用 ensureTreeForScan（树完整短路 + 超大文档
+//   降超时），避免每次按键全文档强制解析；findImageNodes（oracle）保持 ensureFullTree。
+import { ensureFullTree, ensureTreeForScan } from '../ensure-tree'
 import { livePreviewOptionsField, type LivePreviewOptions } from './options'
 import { ImagePreviewWidget } from './image-widget'
 
@@ -98,12 +100,11 @@ export function stripAngleBrackets(url: string): string {
 }
 
 /**
- * 扫描全文档，识别所有 Image 节点（按文档序）。
- * ★ 与 findAtomicBlocks 同一方法论：ensureFullTree 强制解析到文档尾（有界超时 +
- *   回退 syntaxTree），杜绝 headless / 大文档下树不完整漏检。
+ * ★ U8：遍历给定语法树收集 Image 节点（按文档序）。tree 由调用方传入 ——
+ * findImageNodes（oracle / 全量）用 ensureFullTree，computeImage（docChanged）用
+ * ensureTreeForScan（树完整短路 + 超大文档降超时）；本函数只负责遍历与字段提取。
  */
-export function findImageNodes(state: EditorState): ImageNode[] {
-  const tree = ensureFullTree(state)
+function scanImageNodes(state: EditorState, tree: ReturnType<typeof ensureFullTree>): ImageNode[] {
   const doc = state.doc
   const out: ImageNode[] = []
   tree.iterate({
@@ -138,6 +139,15 @@ export function findImageNodes(state: EditorState): ImageNode[] {
     },
   })
   return out
+}
+
+/**
+ * 扫描全文档，识别所有 Image 节点（按文档序）。
+ * ★ 与 findAtomicBlocks 同一方法论：ensureFullTree 强制解析到文档尾（有界超时 +
+ *   回退 syntaxTree），杜绝 headless / 大文档下树不完整漏检。
+ */
+export function findImageNodes(state: EditorState): ImageNode[] {
+  return scanImageNodes(state, ensureFullTree(state))
 }
 
 // ---------------------------------------------------------------------------
@@ -218,8 +228,12 @@ function emptyImageState(mode: 'live' | 'source', opts: LivePreviewOptions): Ima
 }
 
 /**
- * 完整重算：扫描文档得图片列表（findImageNodes），useCursor=true 时再按当前光标
- * 算 revealed。★ 性能（§4.4）：全文档扫描**只**发生在这里（docChanged / mode 变化）。
+ * 完整重算：扫描文档得图片列表，useCursor=true 时再按当前光标算 revealed。
+ * ★ 性能（§4.4）：全文档扫描**只**发生在这里（docChanged / mode 变化）。
+ *
+ * ★ U8：树获取改用 ensureTreeForScan（树完整短路 + 超大文档 >100KB 降每事务超时），
+ * 避免每次按键全文档强制解析（M2 #7）；Image 节点遍历保持 O(nodes)（实测便宜，
+ * 200KB 树完整亚毫秒级；块级 mapPos 复用的正确性风险大于收益，权衡见提交报告）。
  *
  * useCursor=false 仅用于 create：初始基线全部替换、不依赖光标（避免文档初始光标
  * 恰落在首个图片上时把首图误 reveal；交互后由 selectionSet/docChanged 接管）。
@@ -231,7 +245,7 @@ function computeImage(
 ): ImageFieldState {
   const opts = state.field(livePreviewOptionsField)
   if (mode === 'source') return emptyImageState('source', opts)
-  const images = findImageNodes(state)
+  const images = scanImageNodes(state, ensureTreeForScan(state))
   if (images.length === 0) return emptyImageState('live', opts)
   const revealed = useCursor
     ? computeRevealedImages(images, state.selection.main.anchor, state.selection.main.head)

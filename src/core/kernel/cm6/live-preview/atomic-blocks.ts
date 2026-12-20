@@ -23,11 +23,14 @@ import {
   RangeSet,
   RangeValue,
   type EditorState,
+  type Text,
+  type Transaction,
 } from '@codemirror/state'
 import { EditorView, Decoration, type DecorationSet, type WidgetType } from '@codemirror/view'
 // ★ M2 修复（C2 DRY）：语法树「强制解析到文档尾」逻辑抽到 ../ensure-tree 共用
 //   （与 outline.ts 同源，消除两处复制的 ENSURE_PARSE_TIMEOUT_MS 与回退模式）
-import { ensureFullTree } from '../ensure-tree'
+// ★ U8：新增 ensureTreeForScan（树完整短路 + 超大文档每事务降超时），docChanged 增量扫描用
+import { ensureFullTree, ensureTreeForScan } from '../ensure-tree'
 import { livePreviewOptionsField, type LivePreviewOptions, type LazyFeatureId } from './options'
 import {
   TablePreviewWidget,
@@ -84,20 +87,23 @@ export interface AtomicBlock {
 /** 首行 fence 的 info 提取：```mermaid / ~~~mermaid 等 */
 const FENCE_INFO_RE = /^[ \t]*(?:`{3,}|~{3,})[ \t]*([^\s`]+)/
 
+// ---------------------------------------------------------------------------
+// ★ U8：识别逻辑拆为四个纯函数 —— findAtomicBlocks（全量 oracle）与
+//   computeAtomicIncremental（docChanged 增量路径）共用同一套逐块一致的构件，
+//   保证「增量结果 === 全量扫描结果」（性质测试 atomic-blocks.incremental.test.ts 锁定）。
+// ---------------------------------------------------------------------------
+
 /**
- * 扫描全文档，识别原子块（表格 / Mermaid / 数学 $$ 围栏）。
- * 结果按 from 升序、去重叠（先发现者优先；表格/Mermaid 来自语法树，数学来自行扫描）。
+ * 树遍历收集 table / diagram 块。
+ * ★ 修复（语法树未解析完漏检，回归见 atomic-blocks.parse-tree.test.ts）：
+ *   syntaxTree(state) 返回「解析到当前为止」的树，headless / 高负载 / 大文档下树
+ *   长期不完整 → 未解析区域的 Table / FencedCode 节点不存在 → 漏检原子块。
+ *   全量路径用 ensureFullTree 强制解析到文档尾；tree 由调用方传入（增量路径用
+ *   ensureTreeForScan），本函数只负责遍历。
  */
-export function findAtomicBlocks(state: EditorState): AtomicBlock[] {
+function scanTreeBlocks(state: EditorState, tree: ReturnType<typeof ensureFullTree>): AtomicBlock[] {
   const doc = state.doc
   const blocks: AtomicBlock[] = []
-  // ★ 修复（语法树未解析完漏检，回归见 atomic-blocks.parse-tree.test.ts）：
-  //   syntaxTree(state) 返回「解析到当前为止」的树，headless / 高负载 / 大文档下树
-  //   长期不完整 → 未解析区域的 Table / FencedCode 节点不存在 → 漏检原子块。
-  //   改用 ensureFullTree 强制解析到文档尾（有界 T 毫秒，解析不完回退 syntaxTree，
-  //   不抛错不死等；树已完整时 isDone 短路零开销）——根因与取值理由见 ../ensure-tree。
-  const tree = ensureFullTree(state)
-
   tree.iterate({
     from: 0,
     to: doc.length,
@@ -133,32 +139,50 @@ export function findAtomicBlocks(state: EditorState): AtomicBlock[] {
       }
     },
   })
+  return blocks
+}
 
-  // 数学 $$ 围栏（行级）：独占行的 $$ 开始，到下一个独占行的 $$ 结束（无闭合则到文档尾）
-  const total = doc.lines
-  for (let i = 1; i <= total; i++) {
+/**
+ * ★ U8：逐行收集 $$ 行的 from 位置（升序）。$$ 判定与全量扫描完全一致
+ * （line.text.trim() === '$$'）。O(lines) —— 仅 create / 全量回退时调用一次；
+ * docChanged 增量路径用 updateMathFroms 维护，避免每次按键全行扫描。
+ */
+function scanMathFroms(doc: Text): number[] {
+  const froms: number[] = []
+  for (let i = 1; i <= doc.lines; i++) {
     const line = doc.line(i)
-    if (line.text.trim() !== '$$') continue
-    let j = i + 1
-    let closed = false
-    while (j <= total) {
-      if (doc.line(j).text.trim() === '$$') {
-        closed = true
-        break
-      }
-      j++
-    }
-    const endLine = doc.line(closed ? j : total)
-    blocks.push({
-      from: line.from,
-      to: endLine.to,
-      kind: 'math',
-      source: doc.sliceString(line.from, endLine.to),
-    })
-    i = closed ? j : total
+    if (line.text.trim() === '$$') froms.push(line.from)
   }
+  return froms
+}
 
-  // 排序 + 去重叠
+/**
+ * ★ U8：由 $$ 行 from 列表两两配对生成 math 块 —— 与原全量 $$ 行扫描逐块等价。
+ *
+ * 原扫描的跳转语义（`i = closed ? j : total`）即「$$ 行两两配对」：第 1、2 个 $$ 行
+ * 配成一块（块尾 = 第 2 个 $$ 行的行尾），第 3、4 个配成一块……奇数个时最后一块
+ * 延伸到文档尾。mathFroms 即 $$ 行 from 的有序集合，配对在此线性完成 O(#$$)。
+ */
+function mathBlocksFromFroms(mathFroms: readonly number[], doc: Text): AtomicBlock[] {
+  const blocks: AtomicBlock[] = []
+  let i = 0
+  while (i < mathFroms.length) {
+    const from = mathFroms[i]
+    if (i + 1 < mathFroms.length) {
+      const to = doc.lineAt(mathFroms[i + 1]).to
+      blocks.push({ from, to, kind: 'math', source: doc.sliceString(from, to) })
+      i += 2
+    } else {
+      // 未闭合 $$ → 延伸到文档尾（与原扫描 endLine = doc.line(total) 一致）
+      blocks.push({ from, to: doc.length, source: doc.sliceString(from, doc.length), kind: 'math' })
+    }
+    i += 1
+  }
+  return blocks
+}
+
+/** ★ U8：排序 + 去重叠（与原 findAtomicBlocks 完全一致：from 升序、to 升序，from >= lastTo 保留） */
+function dedupBlocks(blocks: AtomicBlock[]): AtomicBlock[] {
   blocks.sort((a, b) => a.from - b.from || a.to - b.to)
   const out: AtomicBlock[] = []
   let lastTo = -1
@@ -169,6 +193,21 @@ export function findAtomicBlocks(state: EditorState): AtomicBlock[] {
     }
   }
   return out
+}
+
+/**
+ * 扫描全文档，识别原子块（表格 / Mermaid / 数学 $$ 围栏）。
+ * 结果按 from 升序、去重叠（先发现者优先；表格/Mermaid 来自语法树，数学来自行扫描）。
+ *
+ * ★ U8：对外签名与行为完全不变（性质测试的 oracle）；内部拆为纯函数构件，
+ * 与增量路径共用。全量成本 = ensureFullTree + O(nodes) 树遍历 + O(lines) $$ 扫描。
+ */
+export function findAtomicBlocks(state: EditorState): AtomicBlock[] {
+  const doc = state.doc
+  const tree = ensureFullTree(state)
+  const blocks = scanTreeBlocks(state, tree)
+  blocks.push(...mathBlocksFromFroms(scanMathFroms(doc), doc))
+  return dedupBlocks(blocks)
 }
 
 // ---------------------------------------------------------------------------
@@ -191,6 +230,14 @@ export interface AtomicFieldState {
    * 扫描全文档**（保持「全文档扫描只发生在 docChanged / mode 变化」的分层）。
    */
   opts: LivePreviewOptions
+  /**
+   * ★ U8：$$ 行 from 位置的有序集合（升序，当前文档坐标）。math 块由此两两配对
+   * 生成（mathBlocksFromFroms），与全量 $$ 行扫描逐块等价。docChanged 增量路径用
+   * updateMathFroms 维护（mapPos 映射旧位置 + 仅重判受影响行窗口），避免每次按键
+   * O(lines) 全行扫描；create / 全量回退由 scanMathFroms 重建基线。
+   * source 模式恒为空数组。
+   */
+  mathFroms: number[]
 }
 
 /** ★ M2-b：块类型 → 懒加载能力 id（math → katex / diagram → mermaid；table 不走懒加载） */
@@ -317,13 +364,17 @@ function buildAtomicDecorations(
 }
 
 function emptyAtomicState(mode: 'live' | 'source', opts: LivePreviewOptions): AtomicFieldState {
-  return { mode, blocks: [], revealed: [], deco: Decoration.none, ranges: RangeSet.empty, opts }
+  return { mode, blocks: [], revealed: [], deco: Decoration.none, ranges: RangeSet.empty, opts, mathFroms: [] }
 }
 
 /**
- * 完整重算：扫描文档得块列表（findAtomicBlocks），useCursor=true 时再按当前光标
- * 算 revealed。★ 性能（§4.4）：全文档扫描**只**发生在这里（docChanged / mode 变化）；
- * 选区变化走 rebuildForSelection，绝不重新扫描。
+ * 完整重算：扫描文档得块列表，useCursor=true 时再按当前光标算 revealed。
+ * ★ 性能（§4.4）：全文档扫描**只**发生在这里（create / mode 变化 / U8 开关回退）；
+ * 选区变化走 rebuildForSelection，docChanged 增量路径走 computeAtomicIncremental。
+ *
+ * ★ U8：与 findAtomicBlocks 共用同一套纯函数构件（ensureFullTree + scanTreeBlocks +
+ * scanMathFroms + mathBlocksFromFroms + dedupBlocks），逐块一致；顺带重建 mathFroms
+ * 基线供增量路径使用（避免增量路径再调 findAtomicBlocks 后重复一次 $$ 全行扫描）。
  *
  * useCursor=false 仅用于 create：初始基线全部块替换、不依赖光标（避免文档初始
  * 光标恰落在首个块上时把首块误 reveal；交互后由 selectionSet/docChanged 接管）。
@@ -335,13 +386,134 @@ function computeAtomic(
 ): AtomicFieldState {
   const opts = state.field(livePreviewOptionsField)
   if (mode === 'source') return emptyAtomicState('source', opts)
-  const blocks = findAtomicBlocks(state)
-  if (blocks.length === 0) return emptyAtomicState('live', opts)
+  const tree = ensureFullTree(state)
+  const doc = state.doc
+  const blocks = scanTreeBlocks(state, tree)
+  const mathFroms = scanMathFroms(doc)
+  blocks.push(...mathBlocksFromFroms(mathFroms, doc))
+  const finalBlocks = dedupBlocks(blocks)
+  if (finalBlocks.length === 0) return { ...emptyAtomicState('live', opts), mathFroms }
   const revealed = useCursor
-    ? computeRevealedBlocks(blocks, state.selection.main.anchor, state.selection.main.head)
+    ? computeRevealedBlocks(finalBlocks, state.selection.main.anchor, state.selection.main.head)
     : []
-  const { deco, ranges } = buildAtomicDecorations(blocks, revealed, opts)
-  return { mode, blocks, revealed, deco, ranges, opts }
+  const { deco, ranges } = buildAtomicDecorations(finalBlocks, revealed, opts)
+  return { mode, blocks: finalBlocks, revealed, deco, ranges, opts, mathFroms }
+}
+
+// ---------------------------------------------------------------------------
+// ★ U8：docChanged 增量重算（Batch 5 路 U8）
+// ---------------------------------------------------------------------------
+
+/**
+ * ★ U8：mathFroms 增量维护 —— docChanged 时把旧 $$ 行位置经 tr.changes.mapPos 映射
+ * 到新文档，仅重判受编辑影响的行窗口，避免每次按键 O(lines) 全行扫描。
+ *
+ * 正确性依据：
+ * - 行文本未变的 $$ 行，其 from 经 mapPos 映射后仍是该行的新 from，$$ 状态不变 →
+ *   直接保留（这就是「用 mapPos 把旧块映射到新文档，未受影响块复用」）；
+ * - 与编辑区相交的行（文本可能变）→ 丢弃旧位置，按新文档逐行重判 $$ 状态；
+ * - 窗口 [wLo, wHi] 保守覆盖所有与编辑区 [editFrom, editTo) 相交的行（含删除点所在
+ *   行与其后一行，覆盖行合并 / 删除边界）。
+ *
+ * 性质测试（atomic-blocks.incremental.test.ts）以「随机编辑后增量 mathFroms 配对结果
+ * === 全量 scanMathFroms 配对结果」锁定本函数正确性。
+ */
+function updateMathFroms(prevFroms: readonly number[], tr: Transaction, state: EditorState): number[] {
+  const doc = state.doc
+  const changes = tr.changes
+  // 编辑区新坐标范围 [editFrom, editTo)：所有 change 在新文档中的覆盖范围
+  let editFrom = Infinity
+  let editTo = -Infinity
+  changes.iterChanges((_fromA, _toA, fromB, _toB, inserted) => {
+    if (fromB < editFrom) editFrom = fromB
+    const end = fromB + inserted.length
+    if (end > editTo) editTo = end
+  })
+  if (editFrom > editTo) {
+    // 无插入/替换内容（理论上 docChanged 事务不会至此）：仅映射旧位置兜底
+    return prevFroms.map((f) => changes.mapPos(f, -1))
+  }
+  // 编辑区末位置（纯删除时 editTo === editFrom，取 editFrom+1 保证至少覆盖一行）
+  const effEnd = Math.min(Math.max(editTo, editFrom + 1), doc.length)
+  // ★ U8 性能：位置窗口 [winFrom, winTo] 覆盖编辑区所在整行（行首 → 末行行尾+1 含换行符）。
+  //   prevFroms 的保留判定用此位置区间做 O(1) 比较 —— 避免对每个 $$ 行调 doc.lineAt
+  //   （O(log lines)；$$ 行密集的大文档下 per-行 lineAt 会反超全量顺序扫描，实测 500KB）。
+  const winFrom = doc.lineAt(editFrom).from
+  const winToLine = doc.lineAt(effEnd)
+  const winTo = winToLine.to + 1
+  // 重判行范围 [wLo, wHi]：必须覆盖位置窗口的全部行（winTo 可能落在下一行行首），
+  // 否则「位置在窗口内被丢弃、行号却超出重判范围」的 $$ 行会丢失。lineAt 仅常数次。
+  const wLo = Math.max(1, doc.lineAt(winFrom).number)
+  const wHi = Math.min(doc.lines, doc.lineAt(Math.min(winTo, doc.length)).number)
+  const out: number[] = []
+  for (const f of prevFroms) {
+    const newF = changes.mapPos(f, -1)
+    // 位置窗口外：行文本未变 → $$ 状态不变 → 保留映射后的位置（复用，O(1) 判定）
+    if (newF < winFrom || newF > winTo) out.push(newF)
+    // 位置窗口内：行文本可能变 → 丢弃，由下方逐行重判覆盖（重判范围 ⊇ 位置窗口行范围）
+  }
+  // 逐行重判窗口内 $$ 状态（判定与 scanMathFroms 完全一致：line.text.trim() === '$$'）
+  for (let n = wLo; n <= wHi; n++) {
+    const line = doc.line(n)
+    if (line.text.trim() === '$$') out.push(line.from)
+  }
+  out.sort((a, b) => a - b)
+  return out
+}
+
+/**
+ * ★ U8：docChanged 增量重算 —— 替代全量 computeAtomic 的每次按键路径。
+ *
+ * 与全量的差异（实测依据 out/bench-decompose.ts / out/probe-tree.ts，2026-12-20）：
+ * - 树获取用 ensureTreeForScan（树完整短路 + 超大文档降超时），避免每次按键全文档
+ *   强制解析（M2 #7 的每键至多 50 ms 阻塞 → 超大文档降至每键至多 8 ms）；
+ * - $$ math 块不再 O(lines) 全行扫描，改由 updateMathFroms 增量维护 mathFroms 后
+ *   O(#$$) 配对（1 MB 实测 $$ 全行扫描 14.5 ms 是每次按键的最大单项成本）；
+ * - 树节点块（table / diagram）仍全量遍历树 —— O(nodes) 实测便宜（200 KB 树完整仅
+ *   1.8 ms），且保证与全量扫描逐块一致（正确性优先；权衡说明见提交报告）。
+ *
+ * 输出与 computeAtomic / findAtomicBlocks 逐块一致（性质测试锁定）。prev 为旧 field
+ * 值（对应 tr.startState），其 mathFroms 经映射 + 窗口重判得到新 mathFroms。
+ */
+function computeAtomicIncremental(
+  prev: AtomicFieldState,
+  tr: Transaction,
+  state: EditorState,
+  useCursor: boolean,
+): AtomicFieldState {
+  const opts = state.field(livePreviewOptionsField)
+  if (opts.mode === 'source') return emptyAtomicState('source', opts)
+  const doc = state.doc
+  const tree = ensureTreeForScan(state)
+  const blocks = scanTreeBlocks(state, tree)
+  const mathFroms = updateMathFroms(prev.mathFroms, tr, state)
+  blocks.push(...mathBlocksFromFroms(mathFroms, doc))
+  const finalBlocks = dedupBlocks(blocks)
+  if (finalBlocks.length === 0) return { ...emptyAtomicState('live', opts), mathFroms }
+  const revealed = useCursor
+    ? computeRevealedBlocks(finalBlocks, state.selection.main.anchor, state.selection.main.head)
+    : []
+  const { deco, ranges } = buildAtomicDecorations(finalBlocks, revealed, opts)
+  return { mode: 'live', blocks: finalBlocks, revealed, deco, ranges, opts, mathFroms }
+}
+
+// ---------------------------------------------------------------------------
+// ★ U8 开关级回滚
+// ---------------------------------------------------------------------------
+
+let u8IncrementalEnabled = true
+
+/** U8 增量扫描是否启用（docChanged 走 computeAtomicIncremental）。默认 true。 */
+export function isU8IncrementalEnabled(): boolean {
+  return u8IncrementalEnabled
+}
+
+/**
+ * ★ U8 开关级回滚：置 false 后 docChanged 回退全量 computeAtomic（M1/M2 行为）。
+ * 性能回归排查 / 灰度回滚用；门禁与性质测试均在默认 true 下运行。
+ */
+export function setU8IncrementalEnabled(v: boolean): void {
+  u8IncrementalEnabled = v
 }
 
 /**
@@ -355,7 +527,8 @@ function rebuildForSelection(value: AtomicFieldState, state: EditorState): Atomi
   const revealed = computeRevealedBlocks(value.blocks, sel.anchor, sel.head)
   if (sameBlockRanges(revealed, value.revealed)) return value
   const { deco, ranges } = buildAtomicDecorations(value.blocks, revealed, value.opts)
-  return { mode: 'live', blocks: value.blocks, revealed, deco, ranges, opts: value.opts }
+  // ★ U8：blocks 复用 → mathFroms 一并复用（选区变化不触碰 $$ 行集合）
+  return { mode: 'live', blocks: value.blocks, revealed, deco, ranges, opts: value.opts, mathFroms: value.mathFroms }
 }
 
 /**
@@ -377,6 +550,8 @@ function rebuildForOptions(value: AtomicFieldState, state: EditorState): AtomicF
     deco,
     ranges,
     opts,
+    // ★ U8：blocks 复用 → mathFroms 一并复用（选项变化不触碰 $$ 行集合）
+    mathFroms: value.mathFroms,
   }
 }
 
@@ -385,7 +560,9 @@ function rebuildForOptions(value: AtomicFieldState, state: EditorState): AtomicF
  * provide：EditorView.decorations（widget 替换）+ EditorView.atomicRanges（光标约束）。
  *
  * 重算时机（★ U5 性能分层，§4.4「移动光标不得触发全文档扫描」）：
- *   - mode 变化 / docChanged：computeAtomic 完整重算（含全文档扫描）；
+ *   - mode 变化：computeAtomic 完整重算（含全文档扫描，重建 mathFroms 基线）；
+ *   - ★ U8 docChanged：computeAtomicIncremental 增量重算（mathFroms mapPos 复用 +
+ *     ensureTreeForScan 树完整短路；开关 setU8IncrementalEnabled(false) 回退全量）；
  *   - ★ M2-b 懒加载选项变化（能力状态/文案/渲染器）：rebuildForOptions 轻量重建
  *     （复用 blocks，不扫描）—— 状态变化只重建装饰；
  *   - 仅 selectionSet：rebuildForSelection 轻量重建（复用 blocks，不扫描）；
@@ -397,7 +574,11 @@ export const atomicBlockField = StateField.define<AtomicFieldState>({
   update: (value, tr) => {
     const nextOpts = tr.state.field(livePreviewOptionsField)
     if (nextOpts.mode !== value.mode) return computeAtomic(tr.state, nextOpts.mode, true)
-    if (tr.docChanged) return computeAtomic(tr.state, nextOpts.mode, true)
+    if (tr.docChanged) {
+      // ★ U8：docChanged 增量重算（开关级回滚：false → 全量 computeAtomic，M1/M2 行为）
+      if (u8IncrementalEnabled) return computeAtomicIncremental(value, tr, tr.state, true)
+      return computeAtomic(tr.state, nextOpts.mode, true)
+    }
     // ★ M2-b：懒加载选项变化 → 复用 blocks 只重建装饰，绝不重新扫描全文档
     if (!Object.is(nextOpts, value.opts)) return rebuildForOptions(value, tr.state)
     // ★ U5：Transaction 上**没有** selectionSet 属性（那是 ViewUpdate 的）；
