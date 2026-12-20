@@ -15,10 +15,12 @@
 // ============================================================================
 
 import { describe, it, expect } from 'vitest'
+import { EditorView } from '@codemirror/view'
 import { atomicBlockField, type AtomicBlock } from './atomic-blocks'
 import { livePreviewOptionsFacet, type BlockRenderContext } from './options'
 import { RenderedBlockWidget } from './widgets'
 import { createCM6Kernel } from '../kernel'
+import { createMermaidRenderer, type MermaidLike } from '../../../../lib/mermaid-renderer'
 import type { EditorState } from '@codemirror/state'
 import type { LazyFeatureState, LazyFeatureStates } from './options'
 
@@ -170,5 +172,70 @@ describe('M4-c · kernel.setBlockTheme', () => {
     expect(() => k.setBlockTheme('dark')).not.toThrow()
     const opts = k.state.facet(livePreviewOptionsFacet)
     expect(opts.blockTheme, 'dispose 后不得注入 blockTheme').toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// (4) ★ D3 回归（L2 D3 / P1，2026-12-20）：端到端主题切换
+//     真实 EditorView + kernel + mermaid 渲染器接线，按 CodeMirrorEditor.tsx 的
+//     effect 声明顺序模拟主题切换（先 kernel.setBlockTheme 触发装饰重建 →
+//     render() 创建新主题任务；后 renderer.setTheme 递增 epoch）。
+//     修复前：canWrite 的 epoch 比对拦截新主题任务 → 容器永久空（无 SVG 无降级，
+//     75s 不恢复）；修复后：任务主题与当前主题一致 → 放行 → 新主题 SVG 写入。
+//     变异自检锚点：canWrite 还原为仅 epoch 比对 → 本用例红（waitUntil 超时）。
+// ---------------------------------------------------------------------------
+
+/** 轮询等待条件成立（与 mermaid-renderer.test.ts 同款） */
+async function waitUntil(cond: () => boolean, timeoutMs = 2000): Promise<void> {
+  const start = Date.now()
+  while (!cond()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitUntil timeout')
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
+/** 构造合法 mermaid 风格 SVG（能通过 sanitizeMermaidSvg 校验） */
+function svgFor(id: string): string {
+  return `<svg id="${id}" xmlns="http://www.w3.org/2000/svg"><g class="node"><text>x</text></g></svg>`
+}
+
+describe('D3 回归 · 端到端主题切换（真实 EditorView + kernel + 渲染器接线）', () => {
+  it('setBlockTheme → setTheme（CodeMirrorEditor effect 顺序）后 mermaid 容器渲染新主题 SVG', async () => {
+    const k = kernelWith(MERMAID_DOC)
+    k.setLazyFeatureStates(lazyStates({ mermaid: { status: 'ready' } }))
+    const fake: MermaidLike = {
+      initialize: () => {},
+      render: (id) => Promise.resolve({ svg: svgFor(id) }),
+    }
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, theme: 'dark' })
+    k.registerBlockRenderer('diagram', (ctx) => r.render(ctx))
+    k.setBlockTheme('dark')
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const view = new EditorView({ state: k.state, parent: host })
+    k.attachView(view)
+    // 初始 dark 渲染（L2 A4 基线态：容器有 SVG、data-theme=dark）
+    await waitUntil(() => host.querySelector('.cm-live-rendered-mermaid svg') !== null)
+    const baseline = host.querySelector('.cm-live-rendered-mermaid')!
+    expect(baseline.getAttribute('data-theme')).toBe('dark')
+    // 模拟主题切换（CodeMirrorEditor.tsx effect 声明顺序）：
+    // effect A：kernel.setBlockTheme → compartment reconfigure → 装饰重建 →
+    //   RenderedBlockWidget.toDOM → render({theme:'default'}) 新任务（epoch 取旧值）
+    //   + CM6 同步插入新容器；effect B：renderer.setTheme → epoch 递增（只取消旧主题 pending）
+    k.setBlockTheme('default')
+    r.setTheme('default')
+    // 修复前：canWrite 拦截（epoch 旧 ≠ 新）→ 容器空 → waitUntil 超时红
+    await waitUntil(() => {
+      const el = host.querySelector('.cm-live-rendered-mermaid')
+      return el !== null && el.getAttribute('data-theme') === 'default' && el.querySelector('svg') !== null
+    })
+    const el = host.querySelector('.cm-live-rendered-mermaid')!
+    expect(el.getAttribute('data-theme')).toBe('default')
+    expect(el.querySelector('svg')).not.toBeNull()
+    // 清理（顺序：先 dispose 渲染器，再 destroy view，最后 dispose kernel）
+    r.dispose()
+    view.destroy()
+    k.dispose()
+    host.remove()
   })
 })

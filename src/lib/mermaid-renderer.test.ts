@@ -559,3 +559,62 @@ describe('setLabels 更新降级文案（P2-③）', () => {
     expect(() => r.setLabels({ queueFull: 'X' })).not.toThrow()
   })
 })
+
+// ★ D3 回归（L2 D3 / P1，2026-12-20）：主题切换后新主题渲染任务不被 stale guard 误拦
+//
+// 根因（canWrite 的 epoch 竞态）：UI 层主题切换常为先 reconfigure 装饰（触发
+// render() 创建新主题任务，epoch 取旧值）再调用 setTheme（epoch 递增）的顺序 ——
+// 若 stale guard 仅按 epoch 比对，新主题任务创建后 epoch 立即过期，pump 出队执行
+// 时被 canWrite 拦截 → 容器永久空（无 SVG 无降级，75s 不恢复，L2 A4/A10 FAIL）。
+// 修复：canWrite 放宽为「epoch 未过期 或 任务主题与当前主题一致」。
+// 变异自检锚点：把 canWrite 还原为仅 epoch 比对 → 本组用例红。
+// ---------------------------------------------------------------------------
+
+describe('D3 回归 · 主题切换后新主题任务不被误拦', () => {
+  it('先 render 新主题任务再 setTheme（UI 层顺序）→ 新容器最终渲染新主题 SVG', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, theme: 'dark' })
+    // 基线：dark 主题渲染成功（L2 A4 基线态）
+    const el1 = r.render(ctx('graph TD;A-->B'))
+    mount(el1)
+    await waitUntil(() => el1.querySelector('svg') !== null)
+    expect(el1.getAttribute('data-theme')).toBe('dark')
+    // 模拟主题切换 effect 顺序（CodeMirrorEditor.tsx 声明顺序：先 setBlockTheme 触发
+    // 装饰重建 → render() 创建新主题任务，epoch 取旧值 0；后 renderer.setTheme 递增 epoch）
+    // effect A：render 新主题任务（theme='default'，epoch=0）
+    const el2 = r.render(ctx('graph TD;A-->B', 'default'))
+    mount(el2)
+    // effect B：setTheme('default') → epoch 0→1；只取消旧主题 pending（el2 保留）
+    r.setTheme('default')
+    // 微任务 pump → 任务出队执行 → 修复前 canWrite 拦截（epoch 0 ≠ 1）→ 容器空
+    await waitUntil(() => el2.querySelector('svg') !== null)
+    expect(el2.querySelector('svg')).not.toBeNull()
+    expect(el2.getAttribute('data-theme')).toBe('default')
+    // 旧容器不受影响（仍是 dark 渲染结果，无旧主题残留）
+    expect(el1.getAttribute('data-theme')).toBe('dark')
+    expect(el1.querySelector('svg')).not.toBeNull()
+    r.dispose()
+  })
+
+  it('运行中任务（ctx 显式覆盖新主题）在 setTheme 后仍写回新主题 SVG', async () => {
+    let release: (() => void) | undefined
+    const fake = makeFakeMermaid(
+      (id, text) =>
+        new Promise<{ svg: string }>((res) => {
+          release = () => res({ svg: makeSvg(id, text) })
+        }),
+    )
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, theme: 'dark' })
+    // 任务进入运行位：currentTheme='dark'，ctx 显式 'default' → 运行中任务 theme='default'
+    const el1 = r.render(ctx('graph TD;A-->B', 'default'))
+    mount(el1)
+    await waitUntil(() => fake.renderCalls.length === 1) // 已进入 executeTask（挂起等 release）
+    // setTheme('default')：epoch++，currentTheme='default'（运行中任务主题与新主题一致）
+    r.setTheme('default')
+    release?.() // 释放渲染
+    await waitUntil(() => el1.querySelector('svg') !== null)
+    expect(el1.getAttribute('data-theme')).toBe('default')
+    expect(el1.querySelector('svg')).not.toBeNull()
+    r.dispose()
+  })
+})

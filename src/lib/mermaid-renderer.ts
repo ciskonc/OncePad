@@ -259,9 +259,22 @@ export function createMermaidRenderer(options: MermaidRendererOptions): MermaidR
 
   /** stale guard：disposed / 取消 / 容器断开 / 主题过期 → 不得写回 */
   function canWrite(task: QueueTask): boolean {
-    // 主题守卫用 epoch 比对（而非 task.theme === currentTheme）：避免 ctx.theme 显式
-    // 覆盖与渲染器级 currentTheme 不一致时被误拦；主题切换由 setTheme 递增 epoch 作废旧任务。
-    return !disposed && !task.cancelled && task.el.isConnected && task.epoch === themeEpoch
+    // 主题守卫 = epoch 比对 或 任务主题与当前主题一致（二者满足其一即可写回）：
+    // - epoch 比对拦截「主题切换后旧版本任务」（含运行中）—— 旧任务按旧主题渲染，
+    //   结果不得写入新主题容器；
+    // - task.theme === currentTheme 放行「按新主题创建、但创建时 epoch 已过时」的任务：
+    //   UI 层主题切换常为先 reconfigure 装饰（触发 render() 创建新任务，epoch 取旧值）
+    //   再调用 setTheme（epoch 递增）的顺序，若仅按 epoch 比对，新主题渲染任务会被
+    //   stale guard 误拦 → 容器永久空（无 SVG 无降级，D3）。任务主题与当前主题一致时
+    //   写回即按当前主题渲染，语义安全。
+    // - 不用纯 task.theme === currentTheme 替代 epoch：ctx.theme 显式覆盖与渲染器级
+    //   currentTheme 不一致时（未切换主题），任务仍需按 epoch 放行。
+    return (
+      !disposed &&
+      !task.cancelled &&
+      task.el.isConnected &&
+      (task.epoch === themeEpoch || task.theme === currentTheme)
+    )
   }
 
   /** 冗余保险：清理 mermaid 可能残留的容器外同 id 临时 DOM（路 B 实测无残留） */
