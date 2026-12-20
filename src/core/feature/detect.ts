@@ -17,8 +17,10 @@ import type { FeatureSet } from '../kernel/contracts'
  * 从文档文本探测特性集合（§7.1 六项）。
  * 落点迁移自 M0b 初版 kernel.detectFeatures；★ Batch 4 路 F2 收紧 hasDiagram（见下）：
  *   - hasImage：![...](...) 或 <img>
- *   - hasDiagram：```mermaid 围栏（★ 路 F2：M4 仅落地 mermaid 一个图表能力，
- *     plantuml/ditaa/graphviz/dot 不再触发，避免误启 mermaid 懒加载）
+ *   - hasDiagram：mermaid 围栏（★ 路 F2：M4 仅落地 mermaid 一个图表能力，
+ *     plantuml/ditaa/graphviz/dot 不再触发，避免误启 mermaid 懒加载。★ P2-②：
+ *     围栏定界符与 atomic-blocks FENCE_INFO_RE 对齐 —— ``` 与 ~~~（各 ≥3 个）均认，
+ *     避免 ~~~mermaid 文档漏判 hasDiagram 致 mermaid 懒加载不触发）
  *   - hasMath：$$...$$ 或 $...$（排除转义 \$）
  *   - hasTable：管道表格（表头 + 分隔行）
  *   - hasPluginSyntax：M0b 无已装载语法包，恒 false（M5 接缝）
@@ -27,7 +29,7 @@ import type { FeatureSet } from '../kernel/contracts'
 export function detectFeaturesFromText(text: string): FeatureSet {
   return {
     hasImage: /!\[[^\]]*\]\([^)]*\)|<img\s/i.test(text),
-    hasDiagram: /^\s*```\s*mermaid\b/im.test(text),
+    hasDiagram: /^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid\b/im.test(text),
     hasMath: /\$\$[\s\S]+?\$\$|(?<!\\)\$[^$\n]+\$(?!\$)/.test(text),
     hasTable: /^\s*\|?[^\n]*\|[^\n]*\n\s*\|?[\s:-]+\|/m.test(text),
     hasPluginSyntax: false, // M0b 无已装载语法包（M5 声明式语法包接缝）

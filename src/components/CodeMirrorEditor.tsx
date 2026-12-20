@@ -581,6 +581,14 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
       }
     }, [props.blockTheme])
 
+    // --- ★ P2-③：语言切换 → 已创建 mermaid 渲染器 setLabels（降级文案随新语言刷新） ---
+    //   渲染器在 mermaid ready 后异步创建（见下方 mermaidReady effect），创建时以
+    //   propsRef.current.mermaidLabels（最新值）为初始文案 —— 创建前的文案变化无竞态窗口；
+    //   创建后的文案变化经 setLabels 更新（其后派发的降级用新语言文案）。
+    useEffect(() => {
+      mermaidRendererRef.current?.setLabels(props.mermaidLabels)
+    }, [props.mermaidLabels])
+
     // --- ★ M4：mermaid 能力 ready 时创建并注册块渲染器（M4-b 渲染器接线） ---
     //   动态 import 路 D 渲染器模块：命中 App LAZY_LOADERS.mermaid 已预取的 chunk
     //   （不把 mermaid-renderer / mermaid 静态打进入口）；mermaid 实体再经

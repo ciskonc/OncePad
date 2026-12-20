@@ -272,12 +272,19 @@ describe('队列容量上限（P1-1）', () => {
       mount(el)
       els.push(el)
     }
-    // el1 占运行位；el2/el3 入队（maxPending=2）；el4/el5 队列满同步降级
+    // ★ 同步语义：render() 只把任务入队，pump 经 queueMicrotask 延迟到本轮同步代码
+    //   执行完毕后才调度（见 render() 尾部注释）。故 for 循环期间 pending 不被取走：
+    //   els[0]/els[1] 入队占满 maxPending=2；从 els[2] 起 pending.length >= maxPending，
+    //   render() 内同步降级（queueFull），不排队、不抛异常。
+    //   （原注释误以为 els[1] 先占运行位、els[2]/els[3] 入队 —— 那是 pump 已调度后的
+    //    稳态；同步循环内尚未 pump，边界实为 els[2] 起降级。）
     await waitUntil(() => els[4]!.querySelector(FALLBACK_SOURCE) !== null)
+    // 队列满边界断言：els[2]（第 3 个，索引 = maxPending）起同步降级
+    expect(els[2]!.querySelector(FALLBACK_SOURCE)).not.toBeNull()
     expect(els[3]!.querySelector(FALLBACK_SOURCE)).not.toBeNull()
     expect(els[4]!.querySelector(FALLBACK_SOURCE)).not.toBeNull()
     expect(els[4]!.textContent).toContain('队列繁忙')
-    // 运行位与排队中的容器未被降级（仍在等待/排队）
+    // 入队中的容器（占满队列的两个）未被降级（仍在排队，等待 pump 调度）
     expect(els[0]!.querySelector(FALLBACK_SOURCE)).toBeNull()
     expect(els[1]!.querySelector(FALLBACK_SOURCE)).toBeNull()
     r.dispose()
@@ -518,5 +525,37 @@ describe('dispose 清理', () => {
     await delay(50)
     expect(fake.renderCalls.length).toBe(1) // el2 已随 dispose 清除
     expect(el2.querySelector('svg')).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// ★ P2-③：setLabels 更新降级文案（语言切换）
+// ---------------------------------------------------------------------------
+
+describe('setLabels 更新降级文案（P2-③）', () => {
+  it('setLabels 后新降级用新文案（maxPending=0 同步触发 queueFull）', () => {
+    const fake = makeFakeMermaid(() => new Promise<{ svg: string }>(() => {})) // 永不 resolve
+    const r = createMermaidRenderer({
+      loadMermaid: async () => fake,
+      maxPending: 0, // 队列容量 0 → render() 同步降级（queueFull），无异步时序
+      labels: { queueFull: 'OLD-QUEUE-FULL' },
+    })
+    const el1 = r.render(ctx('graph TD;A-->B'))
+    mount(el1)
+    expect(el1.textContent).toContain('OLD-QUEUE-FULL')
+    // 语言切换：注入新文案；其后派发的降级用新文案（旧文案不再出现）
+    r.setLabels({ queueFull: 'NEW-QUEUE-FULL' })
+    const el2 = r.render(ctx('graph TD;C-->D'))
+    mount(el2)
+    expect(el2.textContent).toContain('NEW-QUEUE-FULL')
+    expect(el2.textContent).not.toContain('OLD-QUEUE-FULL')
+    r.dispose()
+  })
+
+  it('dispose 后 setLabels 为 no-op（不抛异常）', () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    r.dispose()
+    expect(() => r.setLabels({ queueFull: 'X' })).not.toThrow()
   })
 })

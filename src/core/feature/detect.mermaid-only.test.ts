@@ -9,7 +9,7 @@
 //
 // 既有 detect.test.ts 的「内核委托」用例原用 plantuml 文本断言 hasDiagram=true，
 // 已随本收紧同步改为 mermaid（见该文件；lead 预授权）。本文件锁定新口径：
-//   - mermaid 围栏（含大小写 / 前导空白 / 围栏信息后边界）→ true
+//   - mermaid 围栏（``` 与 ~~~ 两种定界符；含大小写 / 前导空白 / 围栏信息后边界）→ true
 //   - plantuml / ditaa / graphviz / dot 围栏 → false（不再触发图表能力）
 // ============================================================================
 
@@ -41,5 +41,17 @@ describe('hasDiagram 收紧 —— 只认 mermaid 围栏', () => {
 
   it('纯文本 / 其他围栏 → false', () => {
     expect(detectFeaturesFromText('plain text\n```js\nconsole.log(1)\n```\n').hasDiagram).toBe(false)
+  })
+
+  it('~~~mermaid 波浪线围栏 → true（★ P2-②：与 atomic-blocks FENCE_INFO_RE 口径对齐）', () => {
+    // atomic-blocks FENCE_INFO_RE 同时认 ``` 与 ~~~；此前 detect 只认反引号，
+    // ~~~mermaid 文档漏判 hasDiagram=false → mermaid 懒加载不触发 → 块无法渲染。
+    expect(detectFeaturesFromText('~~~mermaid\ngraph TD;\nA-->B\n~~~\n').hasDiagram).toBe(true)
+  })
+
+  it('围栏定界符 ≥3 个均识别（{3,} 口径）+ 波浪线负例', () => {
+    expect(detectFeaturesFromText('````mermaid\nx\n````\n').hasDiagram).toBe(true)
+    expect(detectFeaturesFromText('~~~~mermaid\nx\n~~~~\n').hasDiagram).toBe(true)
+    expect(detectFeaturesFromText('~~~mermaidx\nx\n~~~\n').hasDiagram).toBe(false)
   })
 })

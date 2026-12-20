@@ -78,6 +78,9 @@ export interface MermaidRenderer {
   render(ctx: MermaidRenderContext): HTMLElement
   /** 主题切换：取消旧主题未开始 pending 任务；运行中任务由 stale guard 拦截写回 */
   setTheme(theme: MermaidTheme): void
+  /** ★ P2-③：更新降级文案（语言切换时由 CodeMirrorEditor 注入新 i18n 文案；
+   *  其后派发的降级用新文案；dispose 后 no-op） */
+  setLabels(labels?: MermaidRendererLabels): void
   /** 清理队列与缓存（disposed 后写回一律拦截） */
   dispose(): void
 }
@@ -170,8 +173,12 @@ export function createMermaidRenderer(options: MermaidRendererOptions): MermaidR
   /** 结果缓存 LRU（Map 保序：命中移到末尾，超限删最旧） */
   const cache = new Map<string, string>()
 
+  /** ★ P2-③：降级文案可变 —— 创建时以 options.labels 为初始值；语言切换时由
+   *  CodeMirrorEditor 经 setLabels 注入新文案（其后派发的降级用新文案）。 */
+  let currentLabels: MermaidRendererLabels | undefined = options.labels
+
   function labels(): Required<MermaidRendererLabels> {
-    return { ...DEFAULT_LABELS, ...(options.labels ?? {}) }
+    return { ...DEFAULT_LABELS, ...(currentLabels ?? {}) }
   }
 
   /** 错误细节 → writeErrorLog（截断；回调自身异常不阻断队列） */
@@ -359,7 +366,13 @@ export function createMermaidRenderer(options: MermaidRendererOptions): MermaidR
       return el
     }
 
-    // 缓存命中（LRU）：直接写净化 SVG（仍走 DOM 写入校验）
+    // 缓存命中（LRU）：直接写净化 SVG（仍走 DOM 写入校验）。
+    // ★ P2-⑥ 说明：commitSvg 内部会 dispatchLayoutChanged 派发一次，但此处 render()
+    //   同步返回、容器尚未插入文档（调用方在微任务窗口才插入）—— 事件无祖先接收
+    //   （冒泡不到编辑器容器），属冗余兜底。缓存命中为**同步**写入内容
+    //   （replaceChildren），CM6 widget toDOM 返回时 SVG 已在容器内，首次测量即得
+    //   正确高度，不依赖该事件触发重测。若未来引入依赖该事件的异步重测，需改为
+    //   容器挂载后补发（参见 render() 尾部 dispatch 时序约定）。
     const key = cacheKey(theme, ctx.source)
     const cached = cacheGet(key)
     if (cached !== undefined) {
@@ -415,6 +428,12 @@ export function createMermaidRenderer(options: MermaidRendererOptions): MermaidR
     }
   }
 
+  /** ★ P2-③：更新降级文案（dispose 后 no-op，与 setTheme 守卫一致） */
+  function setLabels(next?: MermaidRendererLabels): void {
+    if (disposed) return
+    currentLabels = next
+  }
+
   function dispose(): void {
     if (disposed) return
     disposed = true
@@ -424,5 +443,5 @@ export function createMermaidRenderer(options: MermaidRendererOptions): MermaidR
     running = null
   }
 
-  return { render, setTheme, dispose }
+  return { render, setTheme, setLabels, dispose }
 }
