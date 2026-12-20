@@ -251,15 +251,17 @@ id → 真实 id」与「真正切换文件」，避免前者触发不必要的 
 | U3 | 门禁加固（前置 10）未做 | `size-gate.mjs` 漏计 `modulepreload`，体积门禁可能少算 | 小改动，可随 M2 |
 | U4 | 「空列表项 Enter 退出列表」实际要按两次 | 在空列表项上按 Enter：第一次把列表变非紧缩并下移，第二次才退出；代码注释称一次 | 先对照 v1 行为，再定改实现还是改语义表 |
 | U5 | 原子块替换不看光标 | 手打 `$$`、```mermaid、表格分隔行的一瞬间整块被换成 widget，光标落在被替换范围内不可见 | 建议列为 M2 首批（M2 本就要改可见区重渲染） |
-| U6 | 选区跨标记的边界归一化（§4.4）未实现 | 键盘扩选时选区边界可落在被隐藏的标记上；复制仍取源码，无数据风险 | 延后 |
+| U6 | 选区跨标记的边界归一化（§4.4）—— **✅ 已修（2026-12-20 `175730f`，Batch 4 路 E）** | 键盘扩选时选区边界可落在被隐藏的标记上；复制仍取源码，无数据风险 | 已落地：`preview-model.ts` 归一化纯函数 + `live-preview.ts` 接线（防循环守卫、composing 期间跳过）；纯函数单测 + 变异自检 |
 | U7 | IME composing 守卫有实现、无测试 | 删掉守卫后用例仍全绿；真实中文输入法未实测 | 需真机 IME 验收 |
-| U8 | `findAtomicBlocks` 每次按键全文档扫描；视觉行号全量测量 | 格式密集的大文档每次按键可能数十毫秒 | M2+ 视口化 / 增量 |
-| U9 | `@lezer/markdown` 被直接 import 但未在 package.json 声明 | 当前靠传递依赖可解析；严格布局或上游调整会断 | 补显式声明（需动 package.json 与 lock） |
-| U10 | 源码模式下 Enter 仍是 Markdown 续行语义 | 与 §5.1「字面插入换行符」措辞不符，但与 v1 行为一致 | 建议澄清设计书措辞而非改代码 |
+| U8 | `findAtomicBlocks` 每次按键全文档扫描；视觉行号全量测量 —— **✅ 已修（2026-12-20 `9e12e82`，Batch 5 路 U8）** | 格式密集的大文档每次按键可能数十毫秒 | 已落地：$$ 行增量扫描（`tr.changes.mapPos` 复用旧位置）+ `ensureTreeForScan` 大文档降频（>100 KB 每事务 8 ms）+ 视觉行号视口化与高度缓存；开关级回滚 `setU8IncrementalEnabled(false)`；性质测试（增量 === 全量扫描） |
+| U9 | `@lezer/markdown` 被直接 import 但未在 package.json 声明 —— **✅ 已修（2026-12-20 `1b3c369`，M4 路 C 并入）** | 当前靠传递依赖可解析；严格布局或上游调整会断 | 已落地：package.json 显式声明 `@lezer/markdown@1.8.3`（精确版本，与 lock 传递解析一致、无版本漂移）；`mermaid-deps.test.ts` 锁定声明与 lock 同步 |
+| U10 | 源码模式下 Enter 仍是 Markdown 续行语义 —— **✅ 措辞已按实现澄清（2026-12-20 文档订正）** | 与 §5.1「字面插入换行符」措辞不符，但与 v1 行为一致 | 设计书 §5.1 已澄清：源码模式与 live 模式行为一致（模式无关），块级编辑语义（列表续行、标题转正文等）在源码模式同样生效；代码不改 |
 | U11 | live / source 模式不持久化 | 切到源码模式后重启回到 live | 产品决策，待定 |
-| U12 | `navAnchor` 在搜索词由一个非空词改为另一个时残留旧锚点 | 导航起点与当前匹配集合不一致，不致空转 | 与前置 5 剩余接线一并处理 |
+| U12 | `navAnchor` 在搜索词由一个非空词改为另一个时残留旧锚点 —— **✅ 已修（`8cc93e6`，M2-e；2026-12-20 文档订正）** | 导航起点与当前匹配集合不一致，不致空转 | 已修于 M2-e 契约接线（`useSearchReplace.ts` + contract test）；M2 独立 L2 断言 B 含 U12 回归 |
 | U13 | 多项列表里空项 Backspace 把 `-` 换成空格 | 行尾留下多余空白 | 官方命令行为，登记为已知限制 |
 | U14 | cursor reveal 只认主光标 | 多光标时只有主光标行显形 | 延后 |
+
+**订正记录（2026-12-20，文档订正）**：上表 U6 / U8 / U9 / U12 已按实际已落提交更新为已修（依据 `175730f` / `9e12e82` / `1b3c369` / `8cc93e6`，另见 `docs/working/plan-all-20261220-v2.md` §〇 发现 1）；U10 按实现澄清设计书 §5.1 措辞（代码不改）。**仍未修 / 待决**：U7（IME composing 守卫无测试、真机实测未做——组合态自动化亦未做）、U11（live/source 模式持久化，待用户决）、U13（CM6 官方命令行为，建议不修、登记为已知限制）、U14（编辑器未开多光标，不做）。U1–U5 的处置见 §7.7。
 
 ### 7.6 M1 验收缺口
 
@@ -335,10 +337,12 @@ id → 真实 id」与「真正切换文件」，避免前者触发不必要的 
 - `f3ffa82` 改写了 `src/gates.arch.test.ts` 里绑定「债务基线」机制的用例（基线内放行 / 基线计数增量）。该机制按用户裁决已移除，用例替换不可避免，新断言更严（src 任何色值一律拦）。实施方未事先停下报告，属流程瑕疵。
 - `1fe4a11` 删除了 `src/platform/electron/settings/ipc-settings.test.ts`（它断言 28 个旧通道已注册，与「旧通道全部移除」不可调和），行为断言已迁入更细的 `settings-ipc.test.ts`（41 例）与 `settings-bridge.test.ts`（9 例）。同上，事后追认。
 
-**7.7 待裁决项 V1–V6 的处置**：V1 StorePort 口径 ✅ 已做到通道合并；V2 配色完成度 ✅ 全部接入；V3 `seqJustAccepted` 特例被 D25 自然吸收；V4 原子块初始态——用户裁决保持现状；V5 主进程类型检查 ✅；V6 engines 声明——未做。
+**7.7 待裁决项 V1–V6 的处置**：V1 StorePort 口径 ✅ 已做到通道合并；V2 配色完成度 ✅ 全部接入；V3 `seqJustAccepted` 特例被 D25 自然吸收；V4 原子块初始态——用户裁决保持现状；V5 主进程类型检查 ✅；V6 engines 声明——**已做（2026-12-20 `18f5b8f`，路 F2：`engines.node ">=23.6"`，`package-engines.test.ts` 锁定）**。
 
 **主线门禁**：build exit 0（含主进程类型门禁）；**38 文件 / 698 用例**；三门禁通过（首屏 gzip 350.14 KB）。
 
 **教训**：① 多路并行改动同一模块的接缝，拣选后必须在主线重跑含主进程类型门禁的完整构建；② 凡涉及键位的行为，必须对编辑器派发真实 `keydown` 验证——「手工命令链」的单测对键位优先级是盲的。
 
-**仍开放（已登记，不阻塞 M1 关闭）**：中文 IME 真机实测与 12 项 GUI 人工验收；右键「粘贴」菜单项的可用状态未能从外部直接观测；`electron/main.ts` 另两处 `clipboard.writeText()` 未 await；context-menu 处理函数 async 化后，读剪贴板失败会成为未处理的 rejection；`transparent` 不计入色值；`OsPort.setAutoLaunch` 抽象端口与注释过时；编辑器未开启多光标；7.5 节的 U6、U8、U10–U14。
+**仍开放（已登记，不阻塞 M1 关闭）**：中文 IME 真机实测与 12 项 GUI 人工验收；右键「粘贴」菜单项的可用状态未能从外部直接观测；`transparent` 不计入色值；编辑器未开启多光标；7.5 节的 U7、U11、U13、U14。
+
+**2026-12-20 订正（Batch 4/5 已落提交）**：`electron/main.ts` 的 `clipboard.writeText()` 未 await 与 context-menu 读剪贴板 unhandled rejection **已修**（`35e2271` 路 F1：copy-to-clipboard handler 改 async + await + catch 记日志、context-menu 加 try/catch）；`OsPort.setAutoLaunch` 头注释**已订正**（`35e2271`：`main.ts:2169` → `settings/ipc-settings.ts:212`，旧 handler 已并入 settings 域）；7.5 节 U6 / U8 / U9 / U12 已修、U10 措辞已澄清（见 §7.5 订正记录）。

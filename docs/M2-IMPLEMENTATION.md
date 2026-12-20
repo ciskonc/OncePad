@@ -62,16 +62,18 @@
 
 ## 四、遗留与 M3+ 待办（不阻塞 M2 关闭）
 
-- 三态（loading / failed / ready）在真实应用**无法触发**（M2 无 loader），仅单测覆盖；M3 / M4 / M7 注册真实 loader 时须补 L2。
-- 手动加载入口在 M2 下点「加载」只会转 `unavailable`（无 loader），编辑器显示不变——预期行为，非缺陷。
-- 三态 widget 缺无障碍标注（`role="status"` / `aria-live`）。
-- `failed` / `unavailable` 的 `reason` 是英文诊断串，未本地化。
-- `autoLoadHeavy` 配置异步加载与文档探测的竞态；「关掉再打开」不补加载已 `planned` 的能力（M3+ 须重估）。
-- `RenderedBlockWidget` 产物净化是软约束（注释 + 设计书 §8.1），M4 / M7 须加测试 / 门禁。
-- `ipc-settings` applier（`=== true`）与 `normalizeConfig`（`!== false`）对非布尔输入的归一分歧（正常 UI 路径恒传布尔）。
-- `ensureSyntaxTree` 在超大文档（>100 KB）首次编辑有至多 50 ms 的有界阻塞；与 U8（每次按键全量扫描）一并视口化。
-- 另存为端到端未自动化验证；P1-1 的竞态场景未在真实 Electron 端到端复现（单测 + 代码走读覆盖）。
-- M1 遗留未修项仍在：U6 / U8 / U10–U14、`clipboard.writeText` 未 await、中文 IME 实测、12 项 GUI 人工验收。
+> **2026-12-20 更新**：M4 落地与 Batch 1/4/5 已落提交后，本节多数遗留已处理；逐条标注状态与依据（提交号见各条；L2 结果见 `docs/reviews/20261220_l2_m4.md`）。
+
+- ~~三态（loading / failed / ready）在真实应用**无法触发**（M2 无 loader），仅单测覆盖~~ **已解决（2026-12-20）**：M4 注册 mermaid 真实 loader（`1b3c369`），三态在真实应用可触发；L2 首轮断言 11（自动加载 探测→loading→ready）/ 12（手动加载 off→planned→点加载→ready）PASS。katex 仍 `unavailable`（M7）。
+- 手动加载入口在 M2 下点「加载」只会转 `unavailable`（无 loader），编辑器显示不变——预期行为，非缺陷。**（2026-12-20 更新）** M4 注册 mermaid loader 后该入口已有真实效果（L2 断言 12 PASS）；katex 仍 `unavailable`。
+- ~~三态 widget 缺无障碍标注~~ **✅ 已修（2026-12-20 `18f5b8f` 路 F2）**：LoadingPlaceholderWidget 根节点 `role="status"` + `aria-live="polite"`；SourcePlaceholderWidget failed 原因行 `role="status"`；RenderedBlockWidget 包装层不加 role（ready 为稳定内容、产物自负责语义）；口径由 `widgets.a11y.test.ts` 锁定。
+- `failed` / `unavailable` 的 `reason` 是英文诊断串，未本地化。**（2026-12-20 部分处理）** mermaid loader 失败 reason 已按对抗审查 P2-1 收敛为固定通用码 `lazy-load-failed`（细节仅主进程日志；UI 只显示既有本地化文案；`1b3c369` `lazy-load-convergence.ts`，L2 断言 15 PASS）；**其余能力与 unavailable 的全量本地化口径待用户决**。
+- ~~`autoLoadHeavy` 配置异步加载与文档探测的竞态；「关掉再打开」不补加载已 `planned` 的能力~~ **✅ 已修（2026-12-20 `faa8af2` Batch 1 路 A）**：App 侧增「配置已加载」门（`configLoaded`，配置未返回前不自动触发）；hook 增 autoLoad false→true 的补加载 effect（只补 planned、不自动重试 failed/unavailable、不打断 in-flight）；新增 5 用例 + 变异自检。
+- ~~`RenderedBlockWidget` 产物净化是软约束~~ **✅ M4 已加净化器与测试（2026-12-20 `c04d175` 路 D）**：`lib/mermaid/sanitize.ts`（DOMPurify SVG profile + FORBID foreignObject + `sanitizeCss` 剥外部 url/`@import`/expression + URI 白名单）+ DOMParser/importNode 安全写入（不用 innerHTML）；净化单测 + 变异自检。真实应用产物的 L2 断言 3/13/14 **待 D1 修复后复跑**。
+- ~~`ipc-settings` applier（`=== true`）与 `normalizeConfig`（`!== false`）归一分歧~~ **✅ 已补注释 + 测试锁定（2026-12-20 `35e2271` 路 F1；不改行为）**：写盘严格与读盘容错是有意组合；`settings-ipc.test.ts` / `config-normalize.test.ts` 各一组测试锁定两侧。
+- ~~`ensureSyntaxTree` 在超大文档（>100 KB）首次编辑有至多 50 ms 有界阻塞~~ **✅ 已降频（2026-12-20 `9e12e82` U8）**：新增 `ensureTreeForScan`（树完整快照短路 + >100 KB 每事务降至 8 ms），atomic-blocks / image-deco 扫描已切换；outline 仍走 `ensureFullTree`（行为不变）。L2 观察项 O1（64k 文档解析超预算）待复验。
+- 另存为端到端未自动化验证；P1-1 的竞态场景未在真实 Electron 端到端复现（单测 + 代码走读覆盖）。**（2026-12-20 状态：未做，保持登记——M4 L2 批可选 E2E 未做）**
+- M1 遗留未修项：**（2026-12-20 更新）** U6 / U8 / U9 / U12 已修、U10 措辞已澄清、clipboard await / context-menu rejection / OsPort 注释 / engines 已处理（见 `M1-IMPLEMENTATION.md` §7.5 订正记录与 §7.8）；仍开放：U7（IME）、U11（待用户决）、U13 / U14、中文 IME 实测、12 项 GUI 人工验收。
 
 ## 五、本里程碑的坑与纪律
 

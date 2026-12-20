@@ -68,14 +68,21 @@
 
 ## 四、遗留与 M4+ 待办（不阻塞 M3 关闭）
 
-- `data:` 图片维持现状（DOMPurify `DATA_URI_TAGS` 放行 `data:image/*`，可执行载荷仍被剥）；M3 不新增支持也不剥除。
-- 渲染层经 `doc` URI 可读任意**本地**图片文件（盘符 / POSIX 绝对路径）——与既有 IPC 能力同级；缓解 = 扩展名白名单 + nosniff + SVG sandbox + 20 MB 大小护栏 + 预览拦截协议 / `file:` 链接导航。**UNC 网络路径已被拒**（`7e7fc73`，防 SMB 出站 / NTLM 泄漏）——这是对方案 §1.2「支持 UNC」的**安全收紧**，个人便签场景内网共享盘用图极少；如确有需要可后续加配置开关回退。`resolve.ts` 仍保留 UNC 形态处理（生成的 UNC doc URI 会被 handler 403），属「生成即被拒」的死路径，登记不清理。
-- 对抗审查登记未修（R1）：相对 docPath 会在 cwd 建 assets（正常流程传绝对路径不触发）；`fallback:'READONLY_DIR'` 标签对非只读失败语义泛化；saveAsset 失败错误码统一报 EACCES；`types.d.ts` 的 `code` 联合因 `| string` 退化；协议 host 大小写在 standard scheme 下可能被 Chromium 小写化（方向安全）。
-- 草稿期图片存 `draft-<draftDocumentId>` key（实际得 `draft-draft-N`，冗余但合法）；笔记保存后引用 URI 仍有效，图库目录名带 draft 前缀。
-- `CSP_DEV` 的 `connect-src` 不含 `oncepad-img:`（`img-src` 含；仅影响 dev 下 fetch，不改）。
-- M3-e 的 alt 提取不剥离行内格式（`![**b**](url)` 的 alt 保留 `**`）；URL 尖括号形态 `![a](<my pic.png>)` 未做去壳。
-- M2 遗留仍在（三态无障碍、reason 本地化、`ensureSyntaxTree` 大文档阻塞等，见 `M2-IMPLEMENTATION.md` 第四节）。
-- M1 遗留未修项仍在：U6 / U8 / U10–U14、中文 IME 实测、12 项 GUI 人工验收。
+> **2026-12-20 更新**：Batch 4 路 F1（`35e2271`）/ 路 F2（`18f5b8f`）已落提交后，本节多数登记项已修复；逐条标注状态与依据。`data:` 现状、UNC 死路径、host 小写化按裁决保持登记。
+
+- `data:` 图片维持现状（DOMPurify `DATA_URI_TAGS` 放行 `data:image/*`，可执行载荷仍被剥）；M3 不新增支持也不剥除。**（M4 补注）** Mermaid 产物净化器另行明确**不放行 `data:image/svg+xml`**（方案 §五 R4），通用 markdown 图片的 `data:` 现状不变。
+- 渲染层经 `doc` URI 可读任意**本地**图片文件（盘符 / POSIX 绝对路径）——与既有 IPC 能力同级；缓解 = 扩展名白名单 + nosniff + SVG sandbox + 20 MB 大小护栏 + 预览拦截协议 / `file:` 链接导航。**UNC 网络路径已被拒**（`7e7fc73`，防 SMB 出站 / NTLM 泄漏）——这是对方案 §1.2「支持 UNC」的**安全收紧**，个人便签场景内网共享盘用图极少；如确有需要可后续加配置开关回退（保留与否待用户确认）。`resolve.ts` 仍保留 UNC 形态处理（生成的 UNC doc URI 会被 handler 403），属「生成即被拒」的死路径，登记不清理。**（2026-12-20 补注）** 路 F1（`35e2271`）已在 `ipc-assets.ts` 增 docPath 形态闸 `isUsableDocPath`：非绝对 / UNC 路径**不写盘、直接降级内部图库**（同 key 规则、不打 READONLY_DIR 标签），与 parseDoc 的 doc-unc 拒绝口径一致，防主进程向网络共享出站 SMB；本地图片可读范围与存在性探测面仍为已登记残余风险（方案 §五 R2）。
+- 对抗审查登记未修（R1）——**（2026-12-20 逐条更新）**：
+  - ~~相对 docPath 会在 cwd 建 assets~~ **✅ 已修（`35e2271` 路 F1）**：非绝对 / UNC docPath 降级内部图库，不再在进程 cwd 建 `assets/`；+ 5 条测试。
+  - ~~`fallback:'READONLY_DIR'` 标签对非只读失败语义泛化~~ **部分缓解，保持登记**：路 F1 新增的非绝对 / UNC 降级路径**不带**该标签（目录并非只读，而是路径形态不合法）；只读降级判定本身（「非 ENOSPC 即降级」+ READONLY_DIR 标签，`cd2f602` 口径）未改。
+  - ~~saveAsset 失败错误码统一报 EACCES~~ **✅ 已修（`35e2271` 路 F1）**：失败码封闭集 `ASSET_FAIL_CODES`（含 ENOSPC）+ `toFailCode` 收窄；store 透传的未知 / 缺失码归一 EACCES 为有意口径（与原 `?? 'EACCES'` 一致）。
+  - ~~`types.d.ts` 的 `code` 联合因 `| string` 退化~~ **✅ 已修（`35e2271` 路 F1 + `18f5b8f` 路 F2）**：F1 收紧 `types.d.ts`（去 `| string`、补 ENOSPC，双 tsc 过）；F2 进一步收紧 core `ports/assets.ts` 的封闭联合 `AssetSaveFailCode` 与 `asset-store.ts` 的 `fail()` 参数（白名单外失败码无法通过编译），`asset-store.codes.test.ts` 运行时白名单 + 类型断言锁定。
+  - 协议 host 大小写在 standard scheme 下可能被 Chromium 小写化（方向安全）——**保持登记**（仅记录，F1/F2 未做）。
+- ~~草稿期图片存 `draft-<draftDocumentId>` key（实际得 `draft-draft-N`，冗余但合法）~~ **✅ 已修（2026-12-20 `18f5b8f` 路 F2）**：抽纯函数 `draftGalleryNoteId`，`draft:N` → `draft-N` 单前缀（去掉多余字面量拼接）；已知限制注释修订；草稿 key 为会话级 id、笔记保存后引用 URI 仍有效的语义不变。
+- ~~`CSP_DEV` 的 `connect-src` 不含 `oncepad-img:`~~ **✅ 已修（2026-12-20 `35e2271` 路 F1）**：`connect-src` 补 `oncepad-img:`（与 CSP_PROD 对齐）；新增 `csp.test.ts` 锁定 dev/prod CSP 契约（既有测试未锁字符串）。
+- ~~M3-e 的 alt 提取不剥离行内格式；URL 尖括号形态未去壳~~ **✅ 已修（2026-12-20 `35e2271` 路 F1）**：`stripInlineMarkdown` 剥轻量行内格式（`** ~~` 等）+ `stripAngleBrackets` 去首尾 `<>`（Lezer 实测 URL 节点含 `<>`）；纯函数单测 + `findImageNodes` 集成断言 + 变异自检。
+- M2 遗留：**（2026-12-20 更新）** 多数已处理（三态可触发、widget 无障碍、autoLoadHeavy 竞态、净化器、口径差注释、`ensureSyntaxTree` 降频）；另存为 E2E / P1-1 竞态 E2E 未做、reason 全量本地化口径待用户决——见 `M2-IMPLEMENTATION.md` 第四节（2026-12-20 更新）。
+- M1 遗留未修项：**（2026-12-20 更新）** U6 / U8 / U9 / U12 已修、U10 措辞已澄清（见 `M1-IMPLEMENTATION.md` §7.5 订正记录）；仍开放：U7（IME）、U11（待用户决）、U13 / U14、中文 IME 实测、12 项 GUI 人工验收。
 
 ## 五、本里程碑的坑与纪律
 
