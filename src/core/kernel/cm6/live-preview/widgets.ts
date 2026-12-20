@@ -152,6 +152,10 @@ export class SourcePlaceholderWidget extends WidgetType {
     if (this.failureNote) {
       const note = document.createElement('div')
       note.className = 'cm-live-placeholder-failure'
+      // ★ Batch 4 路 F2（M2 遗留 §四.3）：failed 降级原因行是需要播报的状态 ——
+      //   role="status"（隐含 aria-live="polite" + aria-atomic="true"）。中性占位
+      //   （无 failureNote）不是状态通知，不带 role。均为非渲染属性，不改视觉。
+      note.setAttribute('role', 'status')
       note.textContent = this.failureNote
       box.appendChild(note)
     }
@@ -183,6 +187,11 @@ export class LoadingPlaceholderWidget extends WidgetType {
   toDOM(): HTMLElement {
     const box = document.createElement('div')
     box.className = 'cm-live-loading'
+    // ★ Batch 4 路 F2（M2 遗留 §四.3）：loading 是进行中的临时状态 —— 作为礼貌
+    //   播报的状态区（role="status"；显式 aria-live="polite" 与方案口径一致）。
+    //   均为非渲染属性，不改视觉。
+    box.setAttribute('role', 'status')
+    box.setAttribute('aria-live', 'polite')
     const spinner = document.createElement('span')
     spinner.className = 'cm-live-loading-spinner'
     box.appendChild(spinner)
@@ -232,6 +241,9 @@ export class RenderedBlockWidget extends WidgetType {
   toDOM(): HTMLElement {
     const box = document.createElement('div')
     box.className = 'cm-live-rendered'
+    // ★ Batch 4 路 F2（M2 遗留 §四.3）：ready 态是稳定内容而非瞬时状态，且渲染器
+    //   产物（如 Mermaid SVG）自身负责语义 —— 包装层不加 role="status"（避免
+    //   widget 重建时整块重复播报）。口径由 widgets.a11y.test.ts 锁定。
     box.appendChild(this.render(this.ctx))
     return box
   }

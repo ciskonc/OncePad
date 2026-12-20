@@ -7,12 +7,27 @@
 // 文档内写内部引用 oncepad-img://（协议注册在 platform/electron，M3）。
 // ============================================================================
 
+/**
+ * ★ Batch 4 路 F2（M3 遗留 §五「code 联合退化」）：保存失败码封闭集 —— 原以
+ * `| string` 收尾而整体退化为 string（任何字符串都能赋值，失去约束），收紧为
+ * 封闭联合，与 src/types.d.ts 的 AssetSaveResult.code 及 ipc-assets 的
+ * ASSET_FAIL_CODES 同口径。新增失败码须同时登记于此、types.d.ts 与 ipc-assets。
+ * 'ENOSPC' = 磁盘满不降级时透传的 errno（ipc-assets ENOSPC 分支）。
+ */
+export type AssetSaveFailCode =
+  | 'EACCES'
+  | 'READONLY_DIR'
+  | 'TOO_LARGE'
+  | 'UNSUPPORTED_TYPE'
+  | 'INVALID_ARG'
+  | 'ENOSPC'
+
 /** 图片保存结果：返回可写入文档的内部引用 URI */
 export interface AssetSaveResult {
   success: boolean
   /** oncepad-img:// URI（成功时） */
   uri?: string
-  code?: 'EACCES' | 'READONLY_DIR' | 'TOO_LARGE' | 'UNSUPPORTED_TYPE' | string
+  code?: AssetSaveFailCode
 }
 
 export interface AssetStorePort {

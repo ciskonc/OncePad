@@ -296,7 +296,9 @@ describe('handleAssetSave — 只读目录降级', () => {
   it('降级时内部图库也失败 → success:false + 降级的 code', async () => {
     const docPath = path.join(tmp, 'doc.md')
     const store = fakeStore({
-      saveAsset: vi.fn(async () => ({ success: false as const, code: 'EACCES' })),
+      // ★ Batch 4 路 F2：as const 防 code 被 TS 推断为 string（兼容收紧后的封闭联合
+      //   AssetSaveFailCode；纯类型层面，断言与运行时行为零变化）。
+      saveAsset: vi.fn(async () => ({ success: false as const, code: 'EACCES' as const })),
     })
     const docOps = throwingDocOps('EACCES', 'mkdirp')
     const r = await handleAssetSave(
@@ -374,7 +376,9 @@ describe('handleAssetSave — ★ 路 F1：docPath 形态闸（相对路径 / UN
 
   it('路径形态降级时内部图库也失败 → success:false + code', async () => {
     const store = fakeStore({
-      saveAsset: vi.fn(async () => ({ success: false as const, code: 'EACCES' })),
+      // ★ Batch 4 路 F2：as const 防 code 被 TS 推断为 string（兼容收紧后的封闭联合
+      //   AssetSaveFailCode；纯类型层面，断言与运行时行为零变化）。
+      saveAsset: vi.fn(async () => ({ success: false as const, code: 'EACCES' as const })),
     })
     const r = await handleAssetSave(
       { noteId: null, docPath: 'rel/a.md', data: PNG_BYTES, ext: 'png', baseName: 'x' },
@@ -473,7 +477,9 @@ describe('handleAssetSave — 大小上限与参数校验', () => {
 
   it('内部图库 save 失败 → 透传 code，不抛', async () => {
     const store = fakeStore({
-      saveAsset: vi.fn(async () => ({ success: false as const, code: 'EACCES' })),
+      // ★ Batch 4 路 F2：as const 防 code 被 TS 推断为 string（兼容收紧后的封闭联合
+      //   AssetSaveFailCode；纯类型层面，断言与运行时行为零变化）。
+      saveAsset: vi.fn(async () => ({ success: false as const, code: 'EACCES' as const })),
     })
     const r = await handleAssetSave(
       { noteId: 'note1', docPath: null, data: PNG_BYTES, ext: 'png', baseName: 'x' },

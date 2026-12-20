@@ -5,6 +5,9 @@
   "author": "OncePad Contributors",
   "license": "GPL-3.0",
   "main": "dist-electron/main.js",
+  "engines": {
+    "node": ">=23.6"
+  },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "dev": "vite",

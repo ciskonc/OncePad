@@ -18,7 +18,7 @@
 import path from 'node:path'
 import fsp from 'node:fs/promises'
 import crypto from 'node:crypto'
-import type { AssetStorePort, AssetSaveResult } from '../../../core/kernel/ports/assets'
+import type { AssetStorePort, AssetSaveResult, AssetSaveFailCode } from '../../../core/kernel/ports/assets'
 import { parseImgUri, normalizeExt, isImageExt, extOf } from '../protocol/img-uri'
 
 /** 单张图片大小上限：20 MB（方案 §1.3）。 */
@@ -30,7 +30,10 @@ const NOTE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 /** 原子写临时文件后缀（同目录，保证 rename 原子性；与 fs-port 的约定一致）。 */
 const TMP_SUFFIX = '.oncepad-tmp'
 
-function fail(code: string): AssetSaveResult {
+// ★ Batch 4 路 F2（M3 遗留 §五）：code 参数收紧为封闭联合 AssetSaveFailCode，与
+// core/kernel/ports/assets.ts 的 AssetSaveResult.code 同源 —— 白名单外的失败码
+// 无法通过编译（原 `code: string` 使端口契约失去类型约束）。
+function fail(code: AssetSaveFailCode): AssetSaveResult {
   return { success: false, code }
 }
 

@@ -62,6 +62,17 @@ const LAZY_LOADERS: Partial<Record<LazyFeatureId, () => Promise<unknown>>> = {
 }
 const Lightbox = lazy(() => import('./components/Lightbox'))
 
+/**
+ * ★ Batch 4 路 F2（M3 遗留 §五「草稿期图片存 draft-draft-N」）：草稿期图片归属
+ * 内部图库时的 noteId 派生。draftDocumentId 形如 `draft:N`（createDraftDocumentId
+ * 生成，自带 draft: 前缀），非法字符替换为连字符后即为 `draft-N` —— 此前再拼
+ * 字面量 `'draft-'` 会产生 `draft-draft-N` 双重前缀目录，现去掉多余拼接。结果须
+ * 满足 asset-store 的 noteId 约束 [A-Za-z0-9_-]{1,64}（截断 40 留余量）。
+ */
+export function draftGalleryNoteId(draftDocumentId: string): string {
+  return draftDocumentId.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 40)
+}
+
 function App() {
   const { t, i18n } = useTranslation()
   // === 编辑器状态 ===
@@ -2177,8 +2188,9 @@ function App() {
   // ★ M3-c：粘贴 / 拖拽图片落盘并插入引用（m3-plan §2.3；设计书 §9.2）
   //   归属规则（同 assets.save IPC 契约）：外部文件（fileInfo.filePath 有值）→
   //   <文档目录>/assets/；内部便签 / 草稿 → 内部图库（noteId）。草稿期图片存在草稿 key
-  //   下（已知限制：草稿 key 为会话级 id，笔记保存后引用 URI 仍有效，但图库目录名带
-  //   draft 前缀）。成功 → 单事务插入 ![alt](ref)（可撤销）；文档目录只读降级内部图库
+  //   下（已知限制：草稿 key 为会话级 id，笔记保存后引用 URI 仍有效；★ 路 F2 去重后
+  //   图库目录名形如 draft-N 单前缀 —— 此前为 draft-draft-N 双重前缀）。
+  //   成功 → 单事务插入 ![alt](ref)（可撤销）；文档目录只读降级内部图库
   //   → toast 提示；失败 → toast 提示（code 不直接展示给用户）。
   //   ★ P2-1：多张先收集、循环后一次性单事务插入 —— 逐张循环插入会因 CM6 光标停在
   //   插入点起始位置而全部落在同一锚点、顺序颠倒（详见 lib/image-insert.ts）。
@@ -2201,7 +2213,7 @@ function App() {
         const docPath = fileInfo?.filePath ?? null
         const noteId =
           docPath === null
-            ? currentNoteId ?? ('draft-' + draftDocumentId.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 40))
+            ? currentNoteId ?? draftGalleryNoteId(draftDocumentId)
             : null
         const result = await window.electronAPI.assets.save({ noteId, docPath, data, ext, baseName })
         if (result.success && result.ref) {

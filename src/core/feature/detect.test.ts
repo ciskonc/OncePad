@@ -42,7 +42,10 @@ describe('detectFeaturesFromText（§7.1 六项）', () => {
   })
 
   it('内核 detectFeatures 委托到纯函数（结果一致）', () => {
-    const text = '![img](./a.png)\n```plantuml\n@startuml\n@enduml\n```\n'
+    // ★ Batch 4 路 F2：hasDiagram 收紧只认 mermaid（M4 唯一落地的图表能力），
+    //   本委托用例的样本文本随之由 plantuml 改为 mermaid（委托一致性断言不变；
+    //   plantuml 不再触发 hasDiagram 的新口径由 detect.mermaid-only.test.ts 锁定）。
+    const text = '![img](./a.png)\n```mermaid\ngraph TD;\nA-->B\n```\n'
     const k = createCM6Kernel(text)
     expect(k.detectFeatures()).toEqual(detectFeaturesFromText(text))
     expect(k.detectFeatures().hasImage).toBe(true)
