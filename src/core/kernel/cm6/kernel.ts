@@ -73,6 +73,8 @@ import {
 import {
   livePreviewExtension,
   livePreviewOptionsFacet,
+  // ★ D2：focusLine 程序性定位需读取原子块集合做避让（读 atomicBlockField.blocks）
+  atomicBlockField,
   DEFAULT_LIVE_PREVIEW_OPTIONS,
   type LivePreviewOptions,
   type LazyFeatureStates,
@@ -584,7 +586,13 @@ export class CM6EditorKernel implements IEditorKernel {
     const view = this._view
     const total = view.state.doc.lines
     const lineNo = Math.max(1, Math.min(line + 1, total))
-    const pos = view.state.doc.line(lineNo).from
+    // ★ D2 修复：程序性定位避让原子块。focusLine 承载模式切换（preview→code 恢复阅读
+    //   位置）与大纲跳转，是程序性导航而非用户编辑意图。目标行落入原子块（mermaid/表格/
+    //   数学）内时，U5 cursor reveal 会把渲染 widget 换成源码显示 —— L2 复跑 D2 即模式
+    //   切换后首块 mermaid 渲染图因此消失。故此处把光标避让到块外，使块保持渲染；用户
+    //   主动点进块内走 CM6 原生 selection，reveal 编辑语义不受影响（回归见
+    //   live-preview/atomic-blocks.focus-line.test.ts）。
+    const pos = this.resolveFocusPosAvoidAtomic(view, view.state.doc.line(lineNo).from)
     const frac = opts?.viewportFrac
     view.dispatch({
       selection: EditorSelection.cursor(pos),
@@ -610,6 +618,41 @@ export class CM6EditorKernel implements IEditorKernel {
         this.highlightTimer = null
       }, opts.highlightMs)
     }
+  }
+
+  /**
+   * ★ D2：程序性光标定位避让原子块（focusLine 专用私有 helper）。
+   *
+   * focusLine 是模式切换（preview→code 恢复阅读位置）与大纲跳转的程序性导航入口，不
+   * 代表用户要编辑某个原子块。目标位置落在原子块（mermaid/表格/数学，atomicBlockField
+   * .blocks）范围内时，U5 的 cursor reveal 会把该块从渲染 widget 换成源码显示 —— 模式
+   * 切换后 mermaid 渲染图因此「消失」（L2 复跑 D2，P1）。故目标落入块内时把光标移到
+   * 块外：取块尾所在行的下一行行首；连续块逐块跳过；块延伸至文档尾（无下一行）时退回
+   * 块首前一位。用户主动点进块内走 CM6 原生 selection（不经本方法），U5 的 reveal 编辑
+   * 语义保留。目标本就不在任何块内时原样返回（大纲跳转标题行等主路径行为不变）。
+   */
+  private resolveFocusPosAvoidAtomic(view: EditorView, pos: number): number {
+    const blocks = view.state.field(atomicBlockField).blocks
+    if (blocks.length === 0) return pos
+    const doc = view.state.doc
+    let cur = pos
+    // 连续块保护：至多跳 blocks.length 次（每轮至多消化一个块）
+    for (let guard = 0; guard < blocks.length; guard++) {
+      const block = blocks.find((b) => cur >= b.from && cur <= b.to)
+      if (!block) return cur
+      const toLineNo = doc.lineAt(Math.min(block.to, doc.length)).number
+      if (toLineNo < doc.lines) {
+        cur = doc.line(toLineNo + 1).from
+        continue
+      }
+      // 块延伸至文档尾：无法后移，退回块首前一位（若仍落他块内由下轮循环继续处理）
+      if (block.from > 0) {
+        cur = block.from - 1
+        continue
+      }
+      return cur // 块自文档首且无后续行：无处可避，接受 reveal（极端兜底）
+    }
+    return cur
   }
 
   private clearFocusHighlight(): void {

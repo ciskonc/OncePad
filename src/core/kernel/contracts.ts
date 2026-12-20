@@ -137,7 +137,10 @@ export interface IEditorKernel {
   registerCommand(id: string, run: () => void, binding?: KeyBinding): Disposable
   /** 行首序号建议回调：承载 core/feature/sequence.ts 的 9 种模式 */
   onLinePrefixSuggestion(cb: (line: string) => Prefix | null): Disposable
-  /** 滚动语义：聚焦某行（viewportFrac=目标视口位置 0~1，highlightMs=高亮时长） */
+  /** 滚动语义：聚焦某行（viewportFrac=目标视口位置 0~1，highlightMs=高亮时长）。
+   *  ★ D2：目标行落在原子块（mermaid/表格/数学）内时光标避让到块外 —— 程序性定位
+   *  （模式切换恢复阅读位置 / 大纲跳转）不应误触发 U5 cursor reveal 使渲染块变源码；
+   *  用户主动点入块内（原生 selection）不受影响，reveal 编辑语义保留。 */
   focusLine(line: number, opts?: { viewportFrac?: number; highlightMs?: number }): void
   /** 编辑模式：source=源码 / live=装饰渲染（§4.3 decoration, never transformation） */
   setMode(mode: 'source' | 'live'): void
