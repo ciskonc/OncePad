@@ -4,5 +4,6 @@
   "core/feature/format.ts": 1,
   "core/feature/sequence.ts": 24,
   "electron/main.ts": 89,
+  "lib/katex-renderer.ts": 2,
   "lib/mermaid-renderer.ts": 4
 }
