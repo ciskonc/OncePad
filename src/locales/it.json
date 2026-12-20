@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "Rendering del diagramma non riuscito; visualizzazione del codice sorgente",
     "mermaidRenderTimeout": "Timeout durante il rendering; visualizzazione del codice sorgente",
     "mermaidTooLong": "Codice sorgente troppo lungo; visualizzazione del codice sorgente",
-    "mermaidQueueFull": "Coda di rendering occupata; visualizzazione del codice sorgente"
+    "mermaidQueueFull": "Coda di rendering occupata; visualizzazione del codice sorgente",
+    "katexRenderFailed": "Rendering della formula non riuscito; visualizzazione del codice sorgente",
+    "katexTooLong": "Codice sorgente della formula troppo lungo; visualizzazione del codice sorgente"
   },
   "notes": {
     "title": "Note",

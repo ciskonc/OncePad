@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "图表渲染失败，已显示源码",
     "mermaidRenderTimeout": "图表渲染超时，已显示源码",
     "mermaidTooLong": "源码过长，已显示源码",
-    "mermaidQueueFull": "渲染队列繁忙，已显示源码"
+    "mermaidQueueFull": "渲染队列繁忙，已显示源码",
+    "katexRenderFailed": "公式渲染失败，已显示源码",
+    "katexTooLong": "公式源码过长，已显示源码"
   },
   "notes": {
     "title": "笔记",

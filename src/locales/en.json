@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "Diagram failed to render; showing source",
     "mermaidRenderTimeout": "Diagram render timed out; showing source",
     "mermaidTooLong": "Source too long; showing source",
-    "mermaidQueueFull": "Render queue busy; showing source"
+    "mermaidQueueFull": "Render queue busy; showing source",
+    "katexRenderFailed": "Math failed to render; showing source",
+    "katexTooLong": "Source too long; showing source"
   },
   "notes": {
     "title": "Notes",

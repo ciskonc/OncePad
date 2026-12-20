@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "Error al renderizar el diagrama; mostrando el código fuente",
     "mermaidRenderTimeout": "Se agotó el tiempo de renderizado; mostrando el código fuente",
     "mermaidTooLong": "Código fuente demasiado largo; mostrando el código fuente",
-    "mermaidQueueFull": "Cola de renderizado ocupada; mostrando el código fuente"
+    "mermaidQueueFull": "Cola de renderizado ocupada; mostrando el código fuente",
+    "katexRenderFailed": "Error al renderizar la fórmula; mostrando el código fuente",
+    "katexTooLong": "Código fuente de la fórmula demasiado largo; mostrando el código fuente"
   },
   "notes": {
     "title": "Notas",

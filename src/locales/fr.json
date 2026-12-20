@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "Échec du rendu du diagramme ; affichage du code source",
     "mermaidRenderTimeout": "Délai de rendu dépassé ; affichage du code source",
     "mermaidTooLong": "Code source trop long ; affichage du code source",
-    "mermaidQueueFull": "File d'attente de rendu saturée ; affichage du code source"
+    "mermaidQueueFull": "File d'attente de rendu saturée ; affichage du code source",
+    "katexRenderFailed": "Échec du rendu de la formule ; affichage du code source",
+    "katexTooLong": "Code source de la formule trop long ; affichage du code source"
   },
   "notes": {
     "title": "Notes",
