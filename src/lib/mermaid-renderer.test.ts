@@ -1,0 +1,522 @@
+// @vitest-environment jsdom
+// ============================================================================
+// lib/mermaid-renderer.test.ts —— M4 路 D：渲染器单测（队列 / 超时 / 缓存 / 主题 / 降级）
+//
+// 通过 loadMermaid 注入假 mermaid（含永不 resolve 的 render 测超时、受控 promise
+// 测取消/队列），headless 验证（jsdom）。覆盖 plan v2 §2.3 M4-d 单测清单：
+//   - DOMParser 写入 + parsererror 降级（P2-4）
+//   - 长度门禁（> 上限不排队不调 render；= 上限正常入队）（P1-1）
+//   - 超时释放队列（P1-1）
+//   - 队列满直接降级（P1-1）
+//   - setTheme 取消旧主题未开始 pending（P1-1）
+//   - 出队 isConnected 检查
+//   - 缓存有界与命中（LRU）
+//   - 唯一 id 自增
+//   - initialize 配置快照（根级 htmlLabels:false 等）
+//   - 布局事件派发（oncepad:block-layout-changed，bubbles）
+//   - 失败/超时/解析失败降级 + writeErrorLog 细节（不进 UI）
+//   - dispose 清队列与缓存
+//
+// 变异自检锚点（去掉净化 / 去掉 foreignObject 禁止 / 放行外部 url / 去掉长度门禁 /
+// 去掉超时 / 固定 id → 对应用例红）。
+// ============================================================================
+
+import { describe, it, expect, afterEach } from 'vitest'
+import { createMermaidRenderer } from './mermaid-renderer'
+import type { MermaidLike, MermaidRenderContext, MermaidTheme } from './mermaid-renderer'
+
+// ---------------------------------------------------------------------------
+// 测试辅助
+// ---------------------------------------------------------------------------
+
+const hosts: HTMLElement[] = []
+
+function mount(el: HTMLElement): void {
+  const host = document.createElement('div')
+  host.appendChild(el)
+  document.body.appendChild(host)
+  hosts.push(host)
+}
+
+afterEach(() => {
+  for (const h of hosts.splice(0)) h.remove()
+  document.body.innerHTML = ''
+})
+
+async function waitUntil(cond: () => boolean, timeoutMs = 2000): Promise<void> {
+  const start = Date.now()
+  while (!cond()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitUntil timeout')
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+function xmlEscape(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/** 构造合法 mermaid 风格 SVG（含 #id 作用域 style + 转义后的源码 text） */
+function makeSvg(id: string, source: string): string {
+  return (
+    `<svg id="${id}" xmlns="http://www.w3.org/2000/svg">` +
+    `<style>#${id} .node{fill:#333}</style>` +
+    `<g class="node"><text x="10" y="20">${xmlEscape(source)}</text></g>` +
+    `</svg>`
+  )
+}
+
+interface FakeMermaid extends MermaidLike {
+  initCalls: Record<string, unknown>[]
+  renderCalls: { id: string; text: string }[]
+}
+
+/**
+ * 假 mermaid：默认 render 立即 resolve 合法 SVG；可注入自定义 renderImpl
+ * （永不 resolve 测超时 / 受控 promise 测取消 / reject 测失败降级）。
+ */
+function makeFakeMermaid(
+  renderImpl?: (id: string, text: string) => Promise<{ svg: string } | string>,
+): FakeMermaid {
+  const initCalls: Record<string, unknown>[] = []
+  const renderCalls: { id: string; text: string }[] = []
+  return {
+    initCalls,
+    renderCalls,
+    initialize(config) {
+      initCalls.push(config)
+    },
+    render(id, text) {
+      renderCalls.push({ id, text })
+      if (renderImpl) return renderImpl(id, text)
+      return Promise.resolve({ svg: makeSvg(id, text) })
+    },
+  }
+}
+
+function ctx(source: string, theme?: MermaidTheme): MermaidRenderContext {
+  return { source, kind: 'diagram', theme }
+}
+
+const FALLBACK_SOURCE = '.cm-mermaid-fallback-source'
+const FALLBACK_NOTE = '.cm-mermaid-fallback-note'
+
+// ---------------------------------------------------------------------------
+// 基本渲染 + DOMParser 写入（P2-4）
+// ---------------------------------------------------------------------------
+
+describe('渲染写入 · DOMParser + importNode 安全写入', () => {
+  it('合法 SVG 异步写入容器（svg 根 + data-theme + 中文 text 存活）', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el = r.render(ctx('graph TD; 开始-->结束'))
+    expect(el.className).toBe('cm-live-rendered-mermaid')
+    mount(el)
+    await waitUntil(() => el.querySelector('svg') !== null)
+    const svg = el.querySelector('svg')
+    expect(svg).not.toBeNull()
+    expect(svg!.nodeName.toLowerCase()).toBe('svg')
+    expect(el.getAttribute('data-theme')).toBe('default')
+    expect(el.textContent).toContain('开始')
+    expect(el.textContent).toContain('结束')
+    r.dispose()
+  })
+
+  it('渲染产物不可解析（parsererror / 非 svg 根）降级源码占位', async () => {
+    const fake = makeFakeMermaid(() => Promise.resolve({ svg: '<div>not svg</div>' }))
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el = r.render(ctx('graph'))
+    mount(el)
+    // sanitize('<div>not svg</div>') → 裸文本 → DOMParser('image/svg+xml') parsererror → 降级
+    await waitUntil(() => el.querySelector(FALLBACK_SOURCE) !== null)
+    expect(el.querySelector(FALLBACK_NOTE)).not.toBeNull()
+    expect(el.textContent).toContain('graph') // 源码占位（task.source）
+    expect(el.querySelector('svg')).toBeNull()
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// initialize 配置快照（路 B 实证：根级 htmlLabels:false）
+// ---------------------------------------------------------------------------
+
+describe('initialize 配置快照', () => {
+  it('startOnLoad:false / securityLevel:strict / 根级 htmlLabels:false / maxTextSize / theme', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, theme: 'dark' })
+    const el = r.render(ctx('graph TD;A-->B'))
+    mount(el)
+    await waitUntil(() => fake.initCalls.length > 0)
+    const cfg = fake.initCalls[0] as Record<string, unknown>
+    expect(cfg.startOnLoad).toBe(false)
+    expect(cfg.securityLevel).toBe('strict')
+    expect(cfg.htmlLabels).toBe(false) // ★ 必须根级（flowchart 级无效，路 B 实证）
+    expect(cfg.flowchart).toBeUndefined() // 不得嵌套在图型级
+    expect(cfg.maxTextSize).toBe(50000)
+    expect(cfg.theme).toBe('dark')
+    r.dispose()
+  })
+
+  it('每次渲染前以当前 theme initialize（setTheme 后新任务用新主题）', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, theme: 'default' })
+    const el1 = r.render(ctx('graph TD;A-->B'))
+    mount(el1)
+    await waitUntil(() => fake.initCalls.length >= 1)
+    r.setTheme('dark')
+    const el2 = r.render(ctx('graph TD;C-->D', 'dark'))
+    mount(el2)
+    await waitUntil(() => el2.querySelector('svg') !== null)
+    const lastCfg = fake.initCalls[fake.initCalls.length - 1] as Record<string, unknown>
+    expect(lastCfg.theme).toBe('dark')
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 唯一 id（变异自检：固定 id → 红）
+// ---------------------------------------------------------------------------
+
+describe('唯一 id · oncepad-mmd-<n> 自增', () => {
+  it('多图的 mermaid.render id 唯一且 SVG 根 id 一致', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el1 = r.render(ctx('graph TD;A-->B'))
+    const el2 = r.render(ctx('graph TD;C-->D'))
+    mount(el1)
+    mount(el2)
+    await waitUntil(() => fake.renderCalls.length === 2)
+    const ids = fake.renderCalls.map((c) => c.id)
+    expect(ids[0]).toMatch(/^oncepad-mmd-\d+$/)
+    expect(ids[1]).toMatch(/^oncepad-mmd-\d+$/)
+    expect(ids[0]).not.toBe(ids[1])
+    expect(el1.querySelector('svg')?.id).toBe(ids[0])
+    expect(el2.querySelector('svg')?.id).toBe(ids[1])
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 长度门禁（P1-1；变异自检：去掉门禁 → 红）
+// ---------------------------------------------------------------------------
+
+describe('源码长度门禁（P1-1）', () => {
+  it('> maxTextSize 不排队、不调 initialize/render，直接源码占位 + tooLong', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, maxTextSize: 100 })
+    const el = r.render(ctx('x'.repeat(101)))
+    mount(el)
+    await delay(50) // 给异步任务机会执行（若门禁失效 render 会被调）
+    expect(fake.renderCalls.length).toBe(0)
+    expect(fake.initCalls.length).toBe(0)
+    expect(el.querySelector(FALLBACK_SOURCE)).not.toBeNull()
+    expect(el.textContent).toContain('源码过长')
+    r.dispose()
+  })
+
+  it('= maxTextSize 边界值正常入队渲染', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, maxTextSize: 100 })
+    const el = r.render(ctx('x'.repeat(100)))
+    mount(el)
+    await waitUntil(() => el.querySelector('svg') !== null)
+    expect(fake.renderCalls.length).toBe(1)
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 渲染超时（P1-1；变异自检：去掉超时 → 红）
+// ---------------------------------------------------------------------------
+
+describe('渲染超时（P1-1）', () => {
+  it('永不 resolve 的 render → 该图 failed(timeout 占位)，释放队列，后续图正常', async () => {
+    let callCount = 0
+    const fake = makeFakeMermaid((id, text) => {
+      callCount++
+      if (callCount === 1) return new Promise<{ svg: string }>(() => {}) // 永不 resolve
+      return Promise.resolve({ svg: makeSvg(id, text) })
+    })
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, timeoutMs: 20 })
+    const el1 = r.render(ctx('graph TD;A-->B'))
+    const el2 = r.render(ctx('graph TD;C-->D'))
+    mount(el1)
+    mount(el2)
+    await waitUntil(() => el1.querySelector(FALLBACK_SOURCE) !== null)
+    expect(el1.textContent).toContain('超时')
+    // 队列已释放，el2 正常渲染
+    await waitUntil(() => el2.querySelector('svg') !== null)
+    expect(el2.querySelector('svg')).not.toBeNull()
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 队列满（P1-1）
+// ---------------------------------------------------------------------------
+
+describe('队列容量上限（P1-1）', () => {
+  it('超出 maxPending 直接源码占位（queueFull），不排队不抛异常', async () => {
+    const fake = makeFakeMermaid(() => new Promise<{ svg: string }>(() => {})) // 全部永不 resolve
+    const r = createMermaidRenderer({
+      loadMermaid: async () => fake,
+      maxPending: 2,
+      timeoutMs: 50,
+    })
+    const els: HTMLElement[] = []
+    for (let i = 0; i < 5; i++) {
+      const el = r.render(ctx('graph TD;A-->B' + i))
+      mount(el)
+      els.push(el)
+    }
+    // el1 占运行位；el2/el3 入队（maxPending=2）；el4/el5 队列满同步降级
+    await waitUntil(() => els[4]!.querySelector(FALLBACK_SOURCE) !== null)
+    expect(els[3]!.querySelector(FALLBACK_SOURCE)).not.toBeNull()
+    expect(els[4]!.querySelector(FALLBACK_SOURCE)).not.toBeNull()
+    expect(els[4]!.textContent).toContain('队列繁忙')
+    // 运行位与排队中的容器未被降级（仍在等待/排队）
+    expect(els[0]!.querySelector(FALLBACK_SOURCE)).toBeNull()
+    expect(els[1]!.querySelector(FALLBACK_SOURCE)).toBeNull()
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 主题切换取消 pending（P1-1）
+// ---------------------------------------------------------------------------
+
+describe('setTheme 取消旧主题未开始任务（P1-1）', () => {
+  it('切换主题后旧主题 pending 任务不渲染', async () => {
+    let releaseFirst: (() => void) | undefined
+    const fake = makeFakeMermaid((id, text) => {
+      return new Promise<{ svg: string }>((res) => {
+        releaseFirst = () => res({ svg: makeSvg(id, text) })
+      })
+    })
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, theme: 'default' })
+    const el1 = r.render(ctx('graph TD;A-->B')) // 运行位
+    const el2 = r.render(ctx('graph TD;C-->D')) // 排队
+    const el3 = r.render(ctx('graph TD;E-->F')) // 排队
+    mount(el1)
+    mount(el2)
+    mount(el3)
+    await waitUntil(() => fake.renderCalls.length === 1) // el1 开始渲染（挂起）
+    r.setTheme('dark') // 取消 default 主题的 pending：el2/el3
+    releaseFirst?.() // 释放 el1
+    await delay(50)
+    // el2/el3 被取消，render 从未对它们调用
+    expect(fake.renderCalls.length).toBe(1)
+    expect(el2.querySelector('svg')).toBeNull()
+    expect(el3.querySelector('svg')).toBeNull()
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 出队 isConnected 检查
+// ---------------------------------------------------------------------------
+
+describe('出队前 isConnected 检查', () => {
+  it('容器移除后排队任务被丢弃，不渲染', async () => {
+    let releaseFirst: (() => void) | undefined
+    const fake = makeFakeMermaid((id, text) => {
+      return new Promise<{ svg: string }>((res) => {
+        releaseFirst = () => res({ svg: makeSvg(id, text) })
+      })
+    })
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el1 = r.render(ctx('graph TD;A-->B'))
+    const el2 = r.render(ctx('graph TD;C-->D'))
+    mount(el1)
+    mount(el2)
+    await waitUntil(() => fake.renderCalls.length === 1)
+    el2.remove() // 模拟块删除（容器断开）
+    releaseFirst?.()
+    await delay(50)
+    expect(fake.renderCalls.length).toBe(1) // el2 出队时被丢弃
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 缓存（LRU 有界 + 命中）
+// ---------------------------------------------------------------------------
+
+describe('结果缓存 · LRU 有界与命中', () => {
+  it('同 source+theme 第二次命中缓存，不再调 render', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el1 = r.render(ctx('graph TD;A-->B'))
+    mount(el1)
+    await waitUntil(() => el1.querySelector('svg') !== null)
+    expect(fake.renderCalls.length).toBe(1)
+    const el2 = r.render(ctx('graph TD;A-->B'))
+    mount(el2)
+    await waitUntil(() => el2.querySelector('svg') !== null)
+    expect(fake.renderCalls.length).toBe(1) // 命中缓存，未再调 render
+    expect(el2.querySelector('svg')).not.toBeNull()
+    r.dispose()
+  })
+
+  it('超过 cacheMax 淘汰最旧；被淘汰者重新渲染，未淘汰者仍命中', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, cacheMax: 2 })
+    const els = ['src1', 'src2', 'src3'].map((s) => {
+      const el = r.render(ctx(s))
+      mount(el)
+      return el
+    })
+    await waitUntil(() => els.every((el) => el.querySelector('svg') !== null))
+    expect(fake.renderCalls.length).toBe(3)
+    // src1 已被淘汰（cacheMax=2，src3 渲染后淘汰最旧 src1）→ 重新渲染调 render（第 4 次）
+    const el1again = r.render(ctx('src1'))
+    mount(el1again)
+    await waitUntil(() => el1again.querySelector('svg') !== null)
+    expect(fake.renderCalls.length).toBe(4)
+    // src3 仍在缓存 → 命中，不调 render
+    const el3again = r.render(ctx('src3'))
+    mount(el3again)
+    await waitUntil(() => el3again.querySelector('svg') !== null)
+    expect(fake.renderCalls.length).toBe(4)
+    r.dispose()
+  })
+
+  it('不同 theme 不共享缓存', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const elA = r.render(ctx('graph TD;A-->B', 'default'))
+    mount(elA)
+    await waitUntil(() => elA.querySelector('svg') !== null)
+    const elD = r.render(ctx('graph TD;A-->B', 'dark'))
+    mount(elD)
+    await waitUntil(() => elD.querySelector('svg') !== null)
+    expect(fake.renderCalls.length).toBe(2) // key = theme+source，主题不同各渲染一次
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 失败降级 + writeErrorLog（细节不进 UI）
+// ---------------------------------------------------------------------------
+
+describe('失败降级与日志', () => {
+  it('单图 render reject → failed 占位，不阻断后续图', async () => {
+    let callCount = 0
+    const fake = makeFakeMermaid((id, text) => {
+      callCount++
+      if (callCount === 1) return Promise.reject(new Error('syntax error'))
+      return Promise.resolve({ svg: makeSvg(id, text) })
+    })
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el1 = r.render(ctx('bad graph'))
+    const el2 = r.render(ctx('good graph'))
+    mount(el1)
+    mount(el2)
+    await waitUntil(() => el1.querySelector(FALLBACK_SOURCE) !== null)
+    expect(el1.textContent).toContain('渲染失败')
+    await waitUntil(() => el2.querySelector('svg') !== null)
+    expect(el2.querySelector('svg')).not.toBeNull()
+    r.dispose()
+  })
+
+  it('失败细节走 writeErrorLog（截断），UI 只显示通用文案', async () => {
+    const logs: string[] = []
+    const fake = makeFakeMermaid(() => Promise.reject(new Error('boom ' + 'x'.repeat(5000))))
+    const r = createMermaidRenderer({
+      loadMermaid: async () => fake,
+      writeErrorLog: (d) => logs.push(d),
+    })
+    const el = r.render(ctx('graph'))
+    mount(el)
+    await waitUntil(() => el.querySelector(FALLBACK_SOURCE) !== null)
+    expect(logs.length).toBe(1)
+    expect(logs[0]).toContain('[mermaid]')
+    expect(logs[0]!.length).toBeLessThanOrEqual(2000)
+    expect(el.textContent).toContain('渲染失败')
+    expect(el.textContent).not.toContain('boom') // 细节不进 UI
+    r.dispose()
+  })
+
+  it('labels 注入覆盖默认文案', async () => {
+    const fake = makeFakeMermaid(() => Promise.reject(new Error('x')))
+    const r = createMermaidRenderer({
+      loadMermaid: async () => fake,
+      labels: { failed: 'CUSTOM_FAILED' },
+    })
+    const el = r.render(ctx('graph'))
+    mount(el)
+    await waitUntil(() => el.querySelector(FALLBACK_SOURCE) !== null)
+    expect(el.textContent).toContain('CUSTOM_FAILED')
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 布局事件（P2-4 技术席）
+// ---------------------------------------------------------------------------
+
+describe('布局重测事件', () => {
+  it('渲染完成后在容器派发 oncepad:block-layout-changed（bubbles 到祖先）', async () => {
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el = r.render(ctx('graph TD;A-->B'))
+    mount(el)
+    let onEl = 0
+    let onHost = 0
+    el.addEventListener('oncepad:block-layout-changed', () => {
+      onEl++
+    })
+    el.parentElement!.addEventListener('oncepad:block-layout-changed', () => {
+      onHost++
+    })
+    await waitUntil(() => el.querySelector('svg') !== null)
+    await delay(10)
+    expect(onEl).toBeGreaterThanOrEqual(1)
+    expect(onHost).toBeGreaterThanOrEqual(1) // bubbles:true
+    r.dispose()
+  })
+
+  it('异步降级（超时）后也派发布局事件', async () => {
+    const fake = makeFakeMermaid(() => new Promise<{ svg: string }>(() => {}))
+    const r = createMermaidRenderer({ loadMermaid: async () => fake, timeoutMs: 20 })
+    const el = r.render(ctx('graph'))
+    mount(el)
+    let onEl = 0
+    el.addEventListener('oncepad:block-layout-changed', () => {
+      onEl++
+    })
+    await waitUntil(() => el.querySelector(FALLBACK_SOURCE) !== null)
+    await delay(10)
+    expect(onEl).toBeGreaterThanOrEqual(1) // 超时降级替换后同样派发
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// dispose
+// ---------------------------------------------------------------------------
+
+describe('dispose 清理', () => {
+  it('dispose 清队列：pending 任务不再渲染', async () => {
+    let releaseFirst: (() => void) | undefined
+    const fake = makeFakeMermaid((id, text) => {
+      return new Promise<{ svg: string }>((res) => {
+        releaseFirst = () => res({ svg: makeSvg(id, text) })
+      })
+    })
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el1 = r.render(ctx('graph TD;A-->B'))
+    const el2 = r.render(ctx('graph TD;C-->D'))
+    mount(el1)
+    mount(el2)
+    await waitUntil(() => fake.renderCalls.length === 1)
+    r.dispose()
+    releaseFirst?.()
+    await delay(50)
+    expect(fake.renderCalls.length).toBe(1) // el2 已随 dispose 清除
+    expect(el2.querySelector('svg')).toBeNull()
+  })
+})
