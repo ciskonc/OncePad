@@ -213,3 +213,80 @@ export function cursorLineRange(state: EditorState): { from: number; to: number 
   const line = state.doc.lineAt(state.selection.main.head)
   return { from: line.from, to: line.to }
 }
+
+// ---------------------------------------------------------------------------
+// U6 选区跨标记边界归一化（设计书 §4.4 / M1 §7.5 U6 / plan v2 §三 U6）
+// ---------------------------------------------------------------------------
+
+/** 选区两端点（doc 位置；anchor = 固定端，head = 活动端） */
+export interface SelectionEndpoints {
+  anchor: number
+  head: number
+}
+
+/**
+ * 从装饰规格中提取「被隐藏（hide 且未 reveal）的标记区间」，供选区归一化消费。
+ * live-preview.ts 每轮重建装饰后调用，保证归一化用的区间与实际 replace 装饰一致。
+ */
+export function hiddenMarkRangesOf(specs: readonly MarkDecoSpec[]): DocRange[] {
+  const ranges: DocRange[] = []
+  for (const s of specs) {
+    if (s.action === 'hide' && !s.revealed) ranges.push({ from: s.from, to: s.to })
+  }
+  return ranges
+}
+
+/**
+ * U6 选区跨标记边界归一化（设计书 §4.4「选区跨标记落回源码把 `**` 包进去 →
+ * 选区边界归一化到内容节点内」）。
+ *
+ * 问题：live preview 下被隐藏标记（hide 且未 reveal）视觉不可见，但键盘扩选 /
+ * 鼠标拖选可让选区端点落进被隐藏标记内部，选中文本因此把标记字符包进去，
+ * 视觉与逻辑不一致。
+ *
+ * 对策：端点**严格**落在某隐藏区间 [from, to) 内部（from < pos < to）时，把它
+ * 贴到内容侧边界（from 或 to），使边界落在标记与内容的交接处；端点在边界上
+ * （pos == from / pos == to）或区间外一律不动；选区中段整体跨过某标记属用户
+ * 有意扩选，不在此处理（只归一化边界）。
+ *
+ * 贴边规则（确定性）：
+ * 1. 就近：pos - from < to - pos → 贴 from；to - pos < pos - from → 贴 to。
+ * 2. 平距（长度 2 的 `**`/`~~` 标记内部端点必平距）按选区另一端定向：
+ *    - 另一端在标记左侧（other < from）→ 贴 from（本端是选区尾，向左出标记）；
+ *    - 另一端在标记右侧（other > to）→ 贴 to（本端是选区首，向右出标记）；
+ *    - 其余（折叠光标 / 另一端也在标记内）→ 默认贴 from。
+ * 3. 折叠光标（anchor == head）两端点以同一 pos 与同一 other 计算 → 结果仍折叠。
+ * 4. 反向选区（head < anchor）两端点各自独立归一化，方向保持不变。
+ * 5. 多区间按输入顺序取**第一个**严格包含 pos 的区间（markdown 标记互不重叠，
+ *    实测见 preview-model.normalize.test.ts；首个命中即确定性结果）。
+ *
+ * 幂等：归一化后端点必在边界上或区间外，再归一化不变（live-preview.ts 防循环
+ * 守卫依赖此性质）。
+ *
+ * 纯度：不修改输入、不依赖 DOM / EditorView / 语法树，node 环境可单测。
+ */
+export function normalizeSelectionToContent(
+  hiddenRanges: ReadonlyArray<DocRange>,
+  selection: SelectionEndpoints,
+): SelectionEndpoints {
+  const snap = (pos: number, other: number): number => {
+    for (const r of hiddenRanges) {
+      if (r.from < pos && pos < r.to) {
+        const dFrom = pos - r.from
+        const dTo = r.to - pos
+        if (dFrom < dTo) return r.from
+        if (dTo < dFrom) return r.to
+        // 平距：按选区另一端定向；折叠/歧义默认贴 from
+        if (other < r.from) return r.from
+        if (other > r.to) return r.to
+        return r.from
+      }
+    }
+    return pos
+  }
+  // 两端点都基于**原始**选区计算（other 取 snap 前的对端，避免级联偏移）
+  return {
+    anchor: snap(selection.anchor, selection.head),
+    head: snap(selection.head, selection.anchor),
+  }
+}
