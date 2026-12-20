@@ -92,13 +92,16 @@ export interface AssetSaveRequest {
 
 // assets.save 的结果：成功带 ref（文档内引用）；内部图库带 uri，外部目录带 relPath；
 // 目录只读降级时 fallback='READONLY_DIR'。失败带 code（不向渲染层抛异常）。
+// ★ Batch 4 路 F1（M3 遗留 §五）：code 联合收紧 —— 原以 `| string` 收尾而整体退化
+//   为 string，收紧为封闭联合；新增失败码须同时登记于此与 ipc-assets 的
+//   ASSET_FAIL_CODES。'ENOSPC' = 磁盘满不降级时透传的 errno（ipc-assets ENOSPC 分支）。
 export interface AssetSaveResult {
   success: boolean
   ref?: string
   uri?: string
   relPath?: string
   fallback?: 'READONLY_DIR'
-  code?: 'EACCES' | 'READONLY_DIR' | 'TOO_LARGE' | 'UNSUPPORTED_TYPE' | 'INVALID_ARG' | string
+  code?: 'EACCES' | 'READONLY_DIR' | 'TOO_LARGE' | 'UNSUPPORTED_TYPE' | 'INVALID_ARG' | 'ENOSPC'
 }
 
 // preload 暴露的 assets 端口（window.electronAPI.assets），与 electron/preload.ts 一一对应。

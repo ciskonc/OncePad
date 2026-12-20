@@ -1395,7 +1395,15 @@ function createWindow(config: Config, filePath?: string) {
   //   （context-menu 触发时 newWin 即焦点窗口，与 Electron 文档"默认为焦点窗口"语义等价）。
   newWin.webContents.on('context-menu', async (_event, params) => {
     const hasSelection = params.selectionText && params.selectionText.length > 0
-    const hasClipboard = (await clipboard.readText()).length > 0
+    // ★ Batch 4 路 F1（M1 遗留）：Electron 44+ 剪贴板异步化后，readText 失败会令本
+    //   async handler 产生未处理 rejection。加 try/catch：失败按「无剪贴板内容」降级
+    //   （粘贴项禁用，菜单其余项不受影响），细节仅记主进程日志。
+    let hasClipboard = false
+    try {
+      hasClipboard = (await clipboard.readText()).length > 0
+    } catch (err) {
+      writeErrorLog('ERROR', `context-menu: clipboard.readText failed: ${err}`)
+    }
     const menu = Menu.buildFromTemplate([
       { label: '剪切', role: 'cut', enabled: Boolean(hasSelection) && params.editFlags.canCut },
       { label: '复制', role: 'copy', enabled: Boolean(hasSelection) && params.editFlags.canCopy },
@@ -1743,8 +1751,16 @@ app.whenReady().then(() => {
     return history
   })
 
-  ipcMain.handle('copy-to-clipboard', (_event, text: string) => {
-    clipboard.writeText(text)
+  // ★ Batch 4 路 F1（M1 遗留）：Electron 44+ writeText 返回 Promise —— 原实现
+  //   fire-and-forget，写剪贴板失败时产生未处理 rejection。改 async + await 并捕获：
+  //   失败仅记主进程日志（渲染层 copyToClipboard 契约为 Promise<void>，无失败通道，
+  //   不向渲染层抛错）。与 copyText（窗口隐藏时复制）的既有 .catch 口径一致。
+  ipcMain.handle('copy-to-clipboard', async (_event, text: string) => {
+    try {
+      await clipboard.writeText(text)
+    } catch (err) {
+      writeErrorLog('ERROR', `copy-to-clipboard: clipboard.writeText failed: ${err}`)
+    }
   })
 
   ipcMain.handle('sync-text', (event, text: string) => {

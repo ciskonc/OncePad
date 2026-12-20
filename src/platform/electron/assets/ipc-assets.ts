@@ -11,6 +11,8 @@
 //      mkdir / exists / 写失败且 errno 非 ENOSPC → 降级内部图库，
 //      内部 key = 'ext-' + sha256(docPath).slice(0,16)，返回 uri + ref + fallback；
 //      ENOSPC（磁盘满）不降级，直接 success:false + code；
+//      ★ 路 F1：docPath 非绝对 / UNC → 不写盘，直接降级内部图库（同 key 规则，
+//        不带 READONLY_DIR 标签）—— 避免相对路径在 cwd 建 assets/、UNC 触发 SMB 出站；
 //   3. 两者都空 → INVALID_ARG。
 //
 // 校验（方案 §1.3）：单张 ≤ 20 MB（TOO_LARGE）；扩展名白名单（UNSUPPORTED_TYPE）；
@@ -85,8 +87,44 @@ function sanitizeBaseName(baseName: unknown): string {
   return s
 }
 
-function fail(code: string): AssetSaveResult {
+/**
+ * ★ 路 F1（M3 遗留 §五）：docPath 形态闸 —— 仅接受绝对路径。
+ * UNC（`\\server\share` 或 `//server/share`；path.isAbsolute 对两者均为 true）
+ * 同样拒绝：与 parseDoc 的 doc-unc 拒绝口径一致，防主进程向网络共享出站 SMB。
+ * 非绝对 / UNC → handleAssetSave 降级内部图库（不丢用户图片，且避免相对路径
+ * 在进程 cwd 下建 assets/ 污染工作目录）。
+ */
+function isUsableDocPath(docPath: string): boolean {
+  if (!path.isAbsolute(docPath)) return false
+  if (docPath.startsWith('\\\\') || docPath.startsWith('//')) return false
+  return true
+}
+
+/**
+ * ★ 路 F1（M3 遗留 §五「types.d.ts code 联合退化」）：assets:save 失败码封闭集，
+ * 与 src/types.d.ts AssetSaveResult.code 联合一致（该联合原以 `| string` 收尾而
+ * 退化，收紧后新增失败码须同时登记于此与 types.d.ts）。
+ */
+const ASSET_FAIL_CODES = [
+  'EACCES',
+  'READONLY_DIR',
+  'TOO_LARGE',
+  'UNSUPPORTED_TYPE',
+  'INVALID_ARG',
+  'ENOSPC',
+] as const
+
+type AssetFailCode = (typeof ASSET_FAIL_CODES)[number]
+
+function fail(code: AssetFailCode): AssetSaveResult {
   return { success: false, code }
+}
+
+/** store 透传的 code 收窄到封闭集；未知 / 缺失归一 'EACCES'（与原 `?? 'EACCES'` 口径一致）。 */
+function toFailCode(code: unknown): AssetFailCode {
+  return (ASSET_FAIL_CODES as readonly string[]).includes(code as string)
+    ? (code as AssetFailCode)
+    : 'EACCES'
 }
 
 export interface AssetSaveDeps {
@@ -115,12 +153,21 @@ export async function handleAssetSave(req: unknown, deps: AssetSaveDeps): Promis
     if (typeof noteId !== 'string' || !NOTE_ID_RE.test(noteId)) return fail('INVALID_ARG')
     const res = await deps.store.saveAsset(noteId, data, normExt)
     if (res.success && res.uri) return { success: true, uri: res.uri, ref: res.uri }
-    return fail(res.code ?? 'EACCES')
+    return fail(toFailCode(res.code))
   }
 
   // —— 归属 2：docPath 非空 → <docDir>/assets/<base>.<ext> ——
   if (docPath !== null && docPath !== undefined && docPath !== '') {
     if (typeof docPath !== 'string') return fail('INVALID_ARG')
+    // ★ 路 F1：非绝对 / UNC docPath → 降级内部图库（不写盘，见 isUsableDocPath）。
+    //   与只读降级不同，此处不打 fallback:'READONLY_DIR' 标签（目录并非只读，而是
+    //   路径形态不合法）；渲染层无提示静默插入内部图库引用（图片不丢）。
+    if (!isUsableDocPath(docPath)) {
+      const key = `ext-${crypto.createHash('sha256').update(docPath).digest('hex').slice(0, 16)}`
+      const res = await deps.store.saveAsset(key, data, normExt)
+      if (res.success && res.uri) return { success: true, uri: res.uri, ref: res.uri }
+      return fail(toFailCode(res.code))
+    }
     const docDir = path.join(path.dirname(docPath), 'assets')
     const cleanBase = sanitizeBaseName(baseName)
     try {
@@ -147,9 +194,9 @@ export async function handleAssetSave(req: unknown, deps: AssetSaveDeps): Promis
         if (res.success && res.uri) {
           return { success: true, uri: res.uri, ref: res.uri, fallback: 'READONLY_DIR' }
         }
-        return fail(res.code ?? 'EACCES')
+        return fail(toFailCode(res.code))
       }
-      return fail(code ?? 'EACCES')
+      return fail(toFailCode(code))
     }
   }
 

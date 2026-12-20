@@ -21,6 +21,7 @@ import {
   normalizeConfig,
   defaultConfig,
   normalizeFontName,
+  shouldCopyOnHide,
   DEFAULT_SHORTCUT,
   DEFAULT_NEW_SHORTCUT,
   DEFAULT_COPY_SHORTCUT,
@@ -317,5 +318,42 @@ describe('normalizeConfig: 性质——任意坏 shape 的输出必过 validateA
 
   it('defaultConfig() output passes the gate too', () => {
     expect(validateAppConfig(defaultConfig()).ok).toBe(true)
+  })
+})
+
+// ============================================================================
+// ★ Batch 4 路 F1（M2 遗留 §四.6 口径差锁定，不改行为）：copyOnHide /
+//   autoLoadHeavy 读盘端容错 `!== false` 口径 —— 缺键 / undefined / 坏值一律
+//   视为开启，仅显式 false 关闭。与写盘端严格 `=== true`（settings-ipc.test.ts
+//   锁定）互补构成有意口径差：旧 config / 缺省分支不落该键，读盘端兜底默认开。
+// ============================================================================
+
+describe('normalizeConfig: ★ 路 F1 copyOnHide / autoLoadHeavy 读盘容错口径（!== false）', () => {
+  it('copyOnHide 缺键 → true（默认开；旧 config / 缺省分支不落该键）', () => {
+    expect(normalizeConfig({}).copyOnHide).toBe(true)
+  })
+
+  it('copyOnHide 显式 false → false（唯一关闭形态）', () => {
+    expect(normalizeConfig({ copyOnHide: false }).copyOnHide).toBe(false)
+  })
+
+  it('copyOnHide undefined / 非布尔坏值 → true（容错：仅显式 false 关）', () => {
+    expect(normalizeConfig({ copyOnHide: undefined }).copyOnHide).toBe(true)
+    expect(normalizeConfig({ copyOnHide: 'no' }).copyOnHide).toBe(true)
+    expect(normalizeConfig({ copyOnHide: 0 }).copyOnHide).toBe(true)
+  })
+
+  it('autoLoadHeavy 同型容错：缺键 / 坏值 → true，显式 false → false', () => {
+    expect(normalizeConfig({}).autoLoadHeavy).toBe(true)
+    expect(normalizeConfig({ autoLoadHeavy: false }).autoLoadHeavy).toBe(false)
+    expect(normalizeConfig({ autoLoadHeavy: 'no' }).autoLoadHeavy).toBe(true)
+  })
+
+  it('shouldCopyOnHide 谓词同口径：缺配置 / 缺键 → true，显式 false → false', () => {
+    expect(shouldCopyOnHide(undefined)).toBe(true)
+    expect(shouldCopyOnHide(null)).toBe(true)
+    expect(shouldCopyOnHide({})).toBe(true)
+    expect(shouldCopyOnHide({ copyOnHide: false })).toBe(false)
+    expect(shouldCopyOnHide({ copyOnHide: true })).toBe(true)
   })
 })

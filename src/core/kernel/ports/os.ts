@@ -9,7 +9,9 @@
 //   - 'get-system-fonts'   (main.ts:1911) → getSystemFonts()（font-list 库）
 //   - 'get-app-info'       (main.ts:2737) → getAppInfo()
 //   - 'copy-to-clipboard'  (main.ts:1844) → copyToClipboard()
-//   - 'set-auto-launch'    (main.ts:2169) → setAutoLaunch()（开机自启=系统集成）
+//   - 'set-auto-launch'    (settings/ipc-settings.ts:212) → setAutoLaunch()
+//     （开机自启=系统集成；★ Batch 4 路 F1 注释订正：旧 handler 已并入 settings 域，
+//      原引 main.ts:2169 过时，实际执行器为 ipc-settings APPLIERS.autoLaunch）
 // ============================================================================
 
 /** 应用信息（'get-app-info' 返回值，关于对话框使用） */

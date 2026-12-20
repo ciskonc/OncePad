@@ -308,6 +308,83 @@ describe('handleAssetSave — 只读目录降级', () => {
 })
 
 // ============================================================================
+// ★ Batch 4 路 F1（M3 遗留 §五「相对 docPath 会在 cwd 建 assets」）：
+//   docPath 形态闸 —— 非绝对 / UNC 降级内部图库，不进入写盘路径
+// ============================================================================
+
+describe('handleAssetSave — ★ 路 F1：docPath 形态闸（相对路径 / UNC 降级）', () => {
+  it('相对 docPath → 降级内部图库（docOps 零调用），无 READONLY_DIR 标签', async () => {
+    const store = fakeStore()
+    // 若误入写盘路径会抛错，反证未触盘
+    const docOps = throwingDocOps('EACCES')
+    const r = await handleAssetSave(
+      { noteId: null, docPath: 'relative/doc.md', data: PNG_BYTES, ext: 'png', baseName: 'x' },
+      { store, docOps },
+    )
+    expect(r.success).toBe(true)
+    expect(r.uri).toBe('oncepad-img://note/fake/1734612345678-a1b2c3d4.png')
+    expect(r.ref).toBe(r.uri)
+    // 路径形态降级 ≠ 目录只读降级：不打 fallback 标签（渲染层无提示静默插入）
+    expect(r.fallback).toBeUndefined()
+    const expectedKey =
+      'ext-' + crypto.createHash('sha256').update('relative/doc.md').digest('hex').slice(0, 16)
+    expect(store.saveAsset).toHaveBeenCalledWith(expectedKey, PNG_BYTES, 'png')
+    expect(docOps.mkdirp).not.toHaveBeenCalled()
+    expect(docOps.writeFileAtomic).not.toHaveBeenCalled()
+  })
+
+  it('UNC docPath（Windows \\\\server\\share 形态）→ 降级，不触盘（防 SMB 出站）', async () => {
+    const store = fakeStore()
+    const docOps = throwingDocOps('EACCES')
+    const r = await handleAssetSave(
+      { noteId: null, docPath: '\\\\server\\share\\doc.md', data: PNG_BYTES, ext: 'png', baseName: 'x' },
+      { store, docOps },
+    )
+    expect(r.success).toBe(true)
+    expect(r.fallback).toBeUndefined()
+    expect(docOps.mkdirp).not.toHaveBeenCalled()
+    expect(store.saveAsset).toHaveBeenCalled()
+  })
+
+  it('UNC docPath（//server/share 形态，POSIX 下 isAbsolute 亦 true）→ 同样降级', async () => {
+    const store = fakeStore()
+    const docOps = throwingDocOps('EACCES')
+    const r = await handleAssetSave(
+      { noteId: null, docPath: '//server/share/doc.md', data: PNG_BYTES, ext: 'png', baseName: 'x' },
+      { store, docOps },
+    )
+    expect(r.success).toBe(true)
+    expect(r.fallback).toBeUndefined()
+    expect(docOps.mkdirp).not.toHaveBeenCalled()
+  })
+
+  it('真实绝对路径（tmp 目录，平台无关）→ 正常走 doc 写盘路径（不误伤）', async () => {
+    const docDir = path.join(tmp, 'doc')
+    await fsp.mkdir(docDir, { recursive: true })
+    const docPath = path.join(docDir, 'a.md')
+    expect(path.isAbsolute(docPath)).toBe(true) // 前提：tmp 是绝对路径
+    const r = await handleAssetSave(
+      { noteId: null, docPath, data: PNG_BYTES, ext: 'png', baseName: 'x' },
+      { store: fakeStore() },
+    )
+    expect(r.success).toBe(true)
+    expect(r.relPath).toMatch(/^assets\/x\.png$/)
+    expect(r.uri).toBeUndefined()
+  })
+
+  it('路径形态降级时内部图库也失败 → success:false + code', async () => {
+    const store = fakeStore({
+      saveAsset: vi.fn(async () => ({ success: false as const, code: 'EACCES' })),
+    })
+    const r = await handleAssetSave(
+      { noteId: null, docPath: 'rel/a.md', data: PNG_BYTES, ext: 'png', baseName: 'x' },
+      { store },
+    )
+    expect(r).toEqual({ success: false, code: 'EACCES' })
+  })
+})
+
+// ============================================================================
 // defaultDocOps.writeFileAtomic —— 真实 fs 原子写与残留清理（P3-3）
 // ============================================================================
 

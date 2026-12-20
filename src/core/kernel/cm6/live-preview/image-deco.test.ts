@@ -28,7 +28,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { livePreviewExtension } from './live-preview'
 import { livePreviewOptionsFacet, type LivePreviewOptions } from './options'
-import { imageBlockField, findImageNodes, computeRevealedImages, type ImageNode } from './image-deco'
+import { imageBlockField, findImageNodes, computeRevealedImages, stripInlineMarkdown, stripAngleBrackets, type ImageNode } from './image-deco'
 import { atomicBlockField, findAtomicBlocks } from './atomic-blocks'
 import { ImagePreviewWidget } from './image-widget'
 
@@ -340,5 +340,69 @@ describe('M3-e · 性能分层（§4.4 同 atomic-blocks）', () => {
     const f1 = s1.field(imageBlockField)
     expect(f1.images).not.toBe(f0.images)
     expect(f1.images).toHaveLength(1)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// ★ Batch 4 路 F1（M3 遗留 §五）：alt 剥行内格式 + URL 尖括号去壳
+//   纯函数单测 + findImageNodes 集成断言（既有测试只读，此处仅追加）
+// ---------------------------------------------------------------------------
+
+describe('M3-e · stripInlineMarkdown / stripAngleBrackets（★ 路 F1 纯函数）', () => {
+  it('stripInlineMarkdown 剥 ** / __ / * / _ / ~~ / ` 成对标记', () => {
+    expect(stripInlineMarkdown('**bold** alt')).toBe('bold alt')
+    expect(stripInlineMarkdown('~~strike~~ `code` _em_ **b**')).toBe('strike code em b')
+    expect(stripInlineMarkdown('__bold__ and *em*')).toBe('bold and em')
+    expect(stripInlineMarkdown('plain alt')).toBe('plain alt')
+  })
+
+  it('stripInlineMarkdown 嵌套标记：先双后单（**a *b* c** → a b c）', () => {
+    expect(stripInlineMarkdown('**a *b* c**')).toBe('a b c')
+  })
+
+  it('stripInlineMarkdown 不配对标记原样保留（轻量剥离的已知边界）', () => {
+    expect(stripInlineMarkdown('*')).toBe('*')
+    expect(stripInlineMarkdown('**abc')).toBe('**abc')
+    expect(stripInlineMarkdown('a ` b')).toBe('a ` b')
+  })
+
+  it('stripAngleBrackets 去首尾成对 <>（仅一层；<> → 空串）', () => {
+    expect(stripAngleBrackets('<my pic.png>')).toBe('my pic.png')
+    expect(stripAngleBrackets('plain.png')).toBe('plain.png')
+    expect(stripAngleBrackets('<>')).toBe('')
+    expect(stripAngleBrackets('<<a>>')).toBe('<a>')
+    expect(stripAngleBrackets('<a>')).toBe('a')
+  })
+})
+
+describe('M3-e · ★ 路 F1：findImageNodes 集成（alt 剥格式 / URL 去 <>）', () => {
+  it('alt 含行内格式：提取值为剥离后纯文本', () => {
+    const s = liveState('![**bold** alt ~~x~~ `c`](u.png)')
+    const nodes = findImageNodes(s)
+    expect(nodes).toHaveLength(1)
+    expect(nodes[0].alt).toBe('bold alt x c')
+  })
+
+  it('尖括号 URL：去首尾 <>（Lezer 原样保留 <>，实测 URL 节点 = <my pic.png>）', () => {
+    const s = liveState('![a](<my pic.png>)')
+    const nodes = findImageNodes(s)
+    expect(nodes).toHaveLength(1)
+    expect(nodes[0].url).toBe('my pic.png')
+  })
+
+  it('尖括号 URL + title：url 去壳、title 去引号', () => {
+    const s = liveState('![a](<my pic.png> "the title")')
+    const nodes = findImageNodes(s)
+    expect(nodes).toHaveLength(1)
+    expect(nodes[0].url).toBe('my pic.png')
+    expect(nodes[0].title).toBe('the title')
+  })
+
+  it('无格式 alt / 普通 URL：行为不变（既有契约回归锁定）', () => {
+    const s = liveState('pre\n\n![alt text](imgs/a.png "the title")\n\npost')
+    const nodes = findImageNodes(s)
+    expect(nodes[0].url).toBe('imgs/a.png')
+    expect(nodes[0].alt).toBe('alt text')
+    expect(nodes[0].title).toBe('the title')
   })
 })

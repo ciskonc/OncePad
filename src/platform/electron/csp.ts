@@ -39,7 +39,9 @@ export const CSP_DEV = [
   "img-src 'self' data: blob: oncepad-img: http: https:",
   "worker-src 'self' blob:",
   "font-src 'self' data:",
-  "connect-src 'self' ws: wss: http://localhost:5173 http://127.0.0.1:5173",
+  // ★ Batch 4 路 F1（M3 遗留）：dev 的 connect-src 补 oncepad-img:（与 CSP_PROD 对齐，
+  //   §20.5 修订口径）—— dev 下图片协议若走 fetch/XHR 预取不再被 CSP 拦截。
+  "connect-src 'self' ws: wss: http://localhost:5173 http://127.0.0.1:5173 oncepad-img:",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",

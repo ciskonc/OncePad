@@ -312,6 +312,40 @@ describe('settings-ipc: 编辑器外观', () => {
 })
 
 // ============================================================================
+// ★ Batch 4 路 F1（M2 遗留 §四.6 口径差锁定，不改行为）：copyOnHide /
+//   autoLoadHeavy 写盘端严格 `=== true` 口径 —— 任何非 true 入参归一 false
+//   落盘。与读盘端容错 `!== false`（config-normalize.test.ts 锁定）互补构成
+//   有意口径差：渲染层只显式传布尔，「缺键 = 默认开」由读盘端兜底。
+// ============================================================================
+
+describe('settings-ipc: ★ 路 F1 copyOnHide / autoLoadHeavy 写盘严格口径（=== true）', () => {
+  it('copyOnHide 显式 true → 落盘 true', async () => {
+    expect(await set('copyOnHide', true)).toBe(true)
+    expect(readDisk().copyOnHide).toBe(true)
+  })
+
+  it('copyOnHide 显式 false → 落盘 false', async () => {
+    expect(await set('copyOnHide', false)).toBe(true)
+    expect(readDisk().copyOnHide).toBe(false)
+  })
+
+  it('copyOnHide 非布尔入参（undefined / "true" / 1 / null / {}）→ 严格归一 false 落盘', async () => {
+    for (const bad of [undefined, 'true', 1, null, {}]) {
+      fs.rmSync(configPath, { force: true }) // 每轮独立：磁盘只反映本轮写入
+      expect(await set('copyOnHide', bad)).toBe(true)
+      expect(readDisk().copyOnHide, `入参 ${String(bad)}`).toBe(false)
+    }
+  })
+
+  it('autoLoadHeavy 同型：非布尔入参严格归一 false 落盘', async () => {
+    expect(await set('autoLoadHeavy', undefined)).toBe(true)
+    expect(readDisk().autoLoadHeavy).toBe(false)
+    expect(await set('autoLoadHeavy', true)).toBe(true)
+    expect(readDisk().autoLoadHeavy).toBe(true)
+  })
+})
+
+// ============================================================================
 // 序号补全 / 链接 / 导航栏 / 工作区（旧 set-seq-accept-mode 等）
 // ============================================================================
 

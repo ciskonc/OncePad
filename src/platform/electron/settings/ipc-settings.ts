@@ -232,6 +232,13 @@ const APPLIERS: Record<SettingsKey, Applier> = {
   // config-normalize). Normalized via `value === true`, the same shape as the
   // other boolean toggles; no side effects beyond the write (the hide path in
   // main.ts reads the flag at hide time, so nothing has to be pushed here).
+  // ★ Batch 4 路 F1（M2 遗留 §四.6 口径差，仅注释 + 测试锁定，不改行为）：
+  //   写盘端严格 `=== true`（任何非 true 入参归一 false 落盘）与读盘端容错
+  //   `!== false`（config-normalize：缺键 / undefined / 坏值一律视为开启）是
+  //   **有意组合**——渲染层只会显式传布尔；「缺键 = 默认开」由读盘端兜底
+  //   （旧 config / 缺省分支不落该键）。settings-ipc.test.ts（写盘严格）与
+  //   config-normalize.test.ts（读盘容错）各有一条测试锁定两侧口径。
+  //   autoLoadHeavy 与其余 `=== true` 布尔执行器同型。
   copyOnHide: (ctx, value) => {
     const config = ctx.store.readConfig()
     config.copyOnHide = value === true

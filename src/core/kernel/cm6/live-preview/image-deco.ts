@@ -44,9 +44,9 @@ import { ImagePreviewWidget } from './image-widget'
 export interface ImageNode {
   from: number
   to: number
-  /** 图片引用原文（未解析；widget 渲染时经 resolveImageSrc 解析） */
+  /** 图片引用原文（Lezer URL 节点切片；尖括号形态已去首尾 <>，见 stripAngleBrackets） */
   url: string
-  /** alt 文本（'![' 与 ']' 之间的原文；无行内格式剥离，登记为已知边界） */
+  /** alt 文本（'![' 与 ']' 之间的原文，已剥轻量行内格式标记，见 stripInlineMarkdown） */
   alt: string
   /** LinkTitle 去引号后的标题（无 title 时 undefined） */
   title?: string
@@ -66,6 +66,35 @@ function stripTitleQuotes(t: string): string {
     }
   }
   return t
+}
+
+/**
+ * ★ Batch 4 路 F1（M3 遗留 §五）：剥 alt 文本中的轻量行内格式标记 ——
+ * `**粗体**` / `__粗体__` / `*斜体*` / `_斜体_` / `~~删除线~~` / `` `行内代码` ``。
+ * 轻量正则剥离（非完整 CommonMark 解析）：只处理成对标记，不配对的标记原样保留
+ * （如单个 `*`）。alt 仅用于 widget 的 alt 属性（无障碍 / 占位显示），剥标记不损
+ * 语义；文档真相始终是原文（红线①：装饰绝不改文档）。
+ * 顺序：先双标记后单标记，兼容 `**a *b* c**` 嵌套（双剥完再剥内层单标记）。
+ */
+export function stripInlineMarkdown(s: string): string {
+  return s
+    .replace(/(\*\*|__)(.+?)\1/g, '$2') // **粗体** / __粗体__
+    .replace(/(\*|_)(.+?)\1/g, '$2') // *斜体* / _斜体_
+    .replace(/~~(.+?)~~/g, '$1') // ~~删除线~~
+    .replace(/`(.+?)`/g, '$1') // `行内代码`
+}
+
+/**
+ * ★ Batch 4 路 F1（M3 遗留 §五）：URL 尖括号形态去壳。CommonMark 允许
+ * `![a](<my pic.png>)`（URL 含空格时用 <> 包裹），Lezer 原样保留首尾 <>
+ * （实测：URL 节点切片 = `<my pic.png>`）。仅当首尾均为 <> 时去一层；
+ * `<>` 去壳为空串（与 CommonMark 空 URL 语义一致）。
+ */
+export function stripAngleBrackets(url: string): string {
+  if (url.length >= 2 && url.startsWith('<') && url.endsWith('>')) {
+    return url.slice(1, -1)
+  }
+  return url
 }
 
 /**
@@ -91,7 +120,8 @@ export function findImageNodes(state: EditorState): ImageNode[] {
       const marks: Array<{ from: number; to: number }> = []
       for (let child = tnode.firstChild; child; child = child.nextSibling) {
         if (child.name === 'URL') {
-          url = doc.sliceString(child.from, child.to)
+          // ★ 路 F1：尖括号形态（`<my pic.png>`）去首尾 <>
+          url = stripAngleBrackets(doc.sliceString(child.from, child.to))
         } else if (child.name === 'LinkTitle') {
           title = stripTitleQuotes(doc.sliceString(child.from, child.to))
         } else if (child.name === 'LinkMark') {
@@ -99,8 +129,10 @@ export function findImageNodes(state: EditorState): ImageNode[] {
         }
       }
       // alt = '!['（marks[0]）与 ']'（marks[1]）之间的原文；alt 文本非独立子节点，
-      // 故按 LinkMark 位置切片（不依赖 alt 文本节点存在）
-      const alt = marks.length >= 2 ? doc.sliceString(marks[0].to, marks[1].from) : ''
+      // 故按 LinkMark 位置切片（不依赖 alt 文本节点存在）。
+      // ★ 路 F1：切片后剥轻量行内格式标记（** ~~ ` 等），widget alt 属性不再带标记
+      const altRaw = marks.length >= 2 ? doc.sliceString(marks[0].to, marks[1].from) : ''
+      const alt = stripInlineMarkdown(altRaw)
       out.push({ from: tnode.from, to: tnode.to, url, alt, title })
       return false // 子节点已手动解析，无需再遍历
     },
