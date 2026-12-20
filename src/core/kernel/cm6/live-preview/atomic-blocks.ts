@@ -68,6 +68,13 @@ export interface AtomicBlock {
   source: string
   /** diagram 的语言标签（fence info，如 "mermaid"） */
   info?: string
+  /**
+   * ★ D1：diagram 围栏内的纯内容源码（Lezer FencedCode 的 CodeText 子节点文本：
+   * 开栏行之后到闭栏行之前；无闭栏则到节点末尾；空块为空串；保留内容原换行与缩进）。
+   * 供渲染器用 —— mermaid.render 只接受纯源码；占位 widget 仍用 source（完整源码
+   * 保真）。仅 diagram 块有值，其余 kind 为 undefined。
+   */
+  content?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -109,11 +116,16 @@ export function findAtomicBlocks(state: EditorState): AtomicBlock[] {
         const m = FENCE_INFO_RE.exec(firstLine)
         const info = m ? m[1] : ''
         if (/mermaid/i.test(info)) {
+          // ★ D1：渲染器需要纯源码（不含 ```mermaid 开栏与 ``` 闭栏），取 FencedCode
+          //   的 CodeText 子节点（开栏行之后到闭栏行之前；无闭栏到节点末尾；空块无
+          //   CodeText → 空串）。getChild 为只读查询，不依赖 iterate 下钻子节点。
+          const codeText = node.node.getChild('CodeText')
           blocks.push({
             from: node.from,
             to: node.to,
             kind: 'diagram',
             source: doc.sliceString(node.from, node.to),
+            content: codeText ? doc.sliceString(codeText.from, codeText.to) : '',
             info: info.toLowerCase(),
           })
         }
@@ -233,7 +245,9 @@ function makeWidget(b: AtomicBlock, opts: LivePreviewOptions): WidgetType {
   const renderer = opts.lazyRenderers?.[b.kind]
   if (status === 'ready' && renderer) {
     return new RenderedBlockWidget(renderer, {
-      source: b.source,
+      // ★ D1：渲染器收纯源码 —— diagram 用 content（围栏内容）；其余 kind 无
+      //   content 退回 source（math/table 行为不变）。
+      source: b.content ?? b.source,
       kind: b.kind,
       info: b.info,
       theme: opts.blockTheme,
