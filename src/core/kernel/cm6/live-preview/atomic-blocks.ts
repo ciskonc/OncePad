@@ -198,9 +198,15 @@ function mathBlocksFromFroms(mathFroms: readonly number[], doc: Text): AtomicBlo
       const to = doc.lineAt(mathFroms[i + 1]).to
       const source = doc.sliceString(from, to)
       blocks.push({ from, to, kind: 'math', source, content: mathContentFromSource(source) })
+      // ★ L2 r1 P1 修复：配对后步进 2（跳过这两个 $$ 行，进入下一对）。
+      //   此前循环末尾另有统一 i += 1，使配对分支实际步进 3，跳过奇数索引 $$ 行
+      //   （[a,b,c,d,e,f] → 配 (a,b)+(d,e)，漏 c、f）——≥2 块文档丢块、错误块误吞
+      //   块间普通段落（L2 K1：3 块仅 2 渲染，第二块把「普通段落乙」当 TeX 渲染）。
+      //   现 i += 1 仅保留在下方未闭合分支。
       i += 2
     } else {
-      // 未闭合 $$ → 延伸到文档尾（与原扫描 endLine = doc.line(total) 一致）
+      // 未闭合 $$ → 延伸到文档尾（与原扫描 endLine = doc.line(total) 一致）；
+      //   步进 1（该 $$ 行无配对，循环随之退出）
       const source = doc.sliceString(from, doc.length)
       blocks.push({
         from,
@@ -209,8 +215,8 @@ function mathBlocksFromFroms(mathFroms: readonly number[], doc: Text): AtomicBlo
         content: mathContentFromSource(source),
         kind: 'math',
       })
+      i += 1
     }
-    i += 1
   }
   return blocks
 }
