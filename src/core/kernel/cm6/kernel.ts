@@ -86,6 +86,9 @@ import {
   type BlockTheme,
   // ★ M3-e：图片点击回调类型
   type ImageOpener,
+  // ★ KaTeX Batch 1 路 C：行内数学渲染器类型（经 setInlineMathRenderer 注入）
+  type InlineMathRenderer,
+  type InlineMathRenderers,
 } from './live-preview'
 // ★ M3-e：图片解析上下文（单一来源 core/image/resolve.ts；与 live-preview/options 同源）
 import type { ImageContext } from '../../image/resolve'
@@ -287,6 +290,9 @@ export class CM6EditorKernel implements IEditorKernel {
   // ★ M3-e：图片解析上下文 / 点击回调镜像（经 livePreviewCompartment 注入）
   private imageContext: ImageContext | undefined
   private imageOpener: ImageOpener | undefined
+  // ★ KaTeX Batch 1 路 C：行内数学渲染器 / 数量门禁超限标志镜像（经 livePreviewCompartment 注入）
+  private inlineMathRenderers: InlineMathRenderers | undefined
+  private mathBudgetExceeded: boolean | undefined
 
   constructor(initialText = '') {
     this.baseline = initialText
@@ -805,6 +811,53 @@ export class CM6EditorKernel implements IEditorKernel {
     this.commitLivePreviewOptions()
   }
 
+  // -------------------------------------------------------------------------
+  // ★ KaTeX Batch 1 路 C：行内数学注入（方案 §3.3.B；行内层 inline-math-deco
+  //   消费 —— core 不 import katex / lib/katex*，渲染器由 UI 层注入）
+  // -------------------------------------------------------------------------
+
+  /**
+   * ★ 方案 §1.4.1（安全 P1）：注入单文档公式数量门禁超限标志。与 setBlockTheme
+   * 同型：disposed 守卫 + 存快照 + 经 livePreviewCompartment reconfigure →
+   * 行内层（inline-math-deco）与原子块 math 分支读取（true → 全部字面/源码占位，
+   * all-or-nothing，不渲前 N 个）。UI 层（App）以 countMathTokens(text) >
+   * MAX_MATH_TOKENS 计算后注入（与预览 renderMarkdown 同一函数/常量）。
+   */
+  setMathBudgetExceeded(flag: boolean): void {
+    // ★ C1 同口径：kernel 已 dispose → 静默忽略（避免 applyTr → get state()
+    //   复活幽灵 EditorState）。
+    if (this.disposed) return
+    this.mathBudgetExceeded = flag
+    this.livePreviewOptions = { ...this.livePreviewOptions, mathBudgetExceeded: this.mathBudgetExceeded }
+    this.commitLivePreviewOptions()
+  }
+
+  /**
+   * ★ 行内数学渲染器注册位 —— render 同步返回 HTMLElement（真实实现 =
+   * lib/katex-renderer.ts 的 renderInline；UI 层 katex ready 后注入）。与
+   * registerBlockRenderer 同型：重复注册覆盖；返回 Disposable 撤销注册（撤销后
+   * 行内数学回源码字面）；句柄 dispose 校验「当前注册者仍是自己」才撤销
+   * （C1 句柄对称，避免旧句柄误删新注册者）。
+   */
+  setInlineMathRenderer(render: InlineMathRenderer): Disposable {
+    // ★ C1 同口径：kernel 已 dispose → 静默忽略（返回 no-op 句柄）。
+    if (this.disposed) return { dispose: () => {} }
+    this.inlineMathRenderers = { ...this.inlineMathRenderers, math: render }
+    this.livePreviewOptions = { ...this.livePreviewOptions, inlineMathRenderers: this.inlineMathRenderers }
+    this.commitLivePreviewOptions()
+    return {
+      dispose: () => {
+        // ★ C1 句柄对称：仅当「当前注册者仍是自己」才撤销（重复注册时旧句柄
+        //   的 dispose 不得误删新注册者）。
+        if (this.disposed) return
+        if (this.inlineMathRenderers?.math !== render) return
+        this.inlineMathRenderers = undefined
+        this.livePreviewOptions = { ...this.livePreviewOptions, inlineMathRenderers: this.inlineMathRenderers }
+        this.commitLivePreviewOptions()
+      },
+    }
+  }
+
   registerExtension(ext: EditorExtension): Disposable {
     this.extensions.push(ext)
     return {
@@ -839,6 +892,9 @@ export class CM6EditorKernel implements IEditorKernel {
     // ★ M3-e：图片注入位清理
     this.imageContext = undefined
     this.imageOpener = undefined
+    // ★ KaTeX Batch 1 路 C：行内数学渲染器 / 数量门禁注入位清理
+    this.inlineMathRenderers = undefined
+    this.mathBudgetExceeded = undefined
     this._view = null
     this._state = null
     this.disposed = true

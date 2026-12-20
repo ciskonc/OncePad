@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "グラフの描画に失敗したため、ソースを表示しています",
     "mermaidRenderTimeout": "グラフの描画がタイムアウトしたため、ソースを表示しています",
     "mermaidTooLong": "ソースが長すぎるため、ソースを表示しています",
-    "mermaidQueueFull": "描画キューが混雑しているため、ソースを表示しています"
+    "mermaidQueueFull": "描画キューが混雑しているため、ソースを表示しています",
+    "katexRenderFailed": "数式の描画に失敗したため、ソースを表示しています",
+    "katexTooLong": "数式のソースが長すぎるため、ソースを表示しています"
   },
   "notes": {
     "title": "メモ",

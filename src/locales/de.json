@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "Diagramm konnte nicht gerendert werden; Quellcode wird angezeigt",
     "mermaidRenderTimeout": "Zeitüberschreitung beim Rendern; Quellcode wird angezeigt",
     "mermaidTooLong": "Quellcode zu lang; Quellcode wird angezeigt",
-    "mermaidQueueFull": "Render-Warteschlange ausgelastet; Quellcode wird angezeigt"
+    "mermaidQueueFull": "Render-Warteschlange ausgelastet; Quellcode wird angezeigt",
+    "katexRenderFailed": "Formel konnte nicht gerendert werden; Quellcode wird angezeigt",
+    "katexTooLong": "Formelquellcode zu lang; Quellcode wird angezeigt"
   },
   "notes": {
     "title": "Notizen",

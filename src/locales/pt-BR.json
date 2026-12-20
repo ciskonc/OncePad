@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "Falha ao renderizar o diagrama; mostrando o código-fonte",
     "mermaidRenderTimeout": "Tempo de renderização esgotado; mostrando o código-fonte",
     "mermaidTooLong": "Código-fonte muito longo; mostrando o código-fonte",
-    "mermaidQueueFull": "Fila de renderização ocupada; mostrando o código-fonte"
+    "mermaidQueueFull": "Fila de renderização ocupada; mostrando o código-fonte",
+    "katexRenderFailed": "Falha ao renderizar a fórmula; mostrando o código-fonte",
+    "katexTooLong": "Código-fonte da fórmula muito longo; mostrando o código-fonte"
   },
   "notes": {
     "title": "Notas",

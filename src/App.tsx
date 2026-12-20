@@ -36,6 +36,9 @@ import {
   writeRendererErrorLog,
   LAZY_LOAD_GENERIC_ERROR,
 } from './lib/lazy-load-convergence'
+// ★ KaTeX Batch 1 / 方案 §1.4.1（安全 P1）：单文档公式数量门禁共享真源
+//   （与预览 renderMarkdown 的 isMathBudgetAllowed 同一函数/常量；live 与预览同口径）
+import { countMathTokens, MAX_MATH_TOKENS } from './core/math/scan'
 import { ExternalChangeDialog } from './components/ExternalChangeDialog'
 import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFilesPalette'
 
@@ -59,6 +62,18 @@ const LAZY_LOADERS: Partial<Record<LazyFeatureId, () => Promise<unknown>>> = {
   mermaid: convergeLoaderFailure('mermaid', () => import('./lib/mermaid-renderer'), {
     writeErrorLog: writeRendererErrorLog,
   }),
+  // ★ KaTeX Batch 1：katex loader —— 动态 import 渲染器模块 + katex 实体（两者均独立
+  //   chunk；Promise.all 确保 katex 实体进入模块缓存，CodeMirrorEditor 的 katexReady
+  //   effect 再 import 即命中）。失败收敛包装（P2-1）同 mermaid：细节经
+  //   writeRendererErrorLog 进主进程日志，仅抛固定通用码 'lazy-load-failed'。
+  katex: convergeLoaderFailure(
+    'katex',
+    async () => {
+      await Promise.all([import('./lib/katex-renderer'), import('katex')])
+      return import('./lib/katex-renderer')
+    },
+    { writeErrorLog: writeRendererErrorLog },
+  ),
 }
 const Lightbox = lazy(() => import('./components/Lightbox'))
 
@@ -301,6 +316,21 @@ function App() {
     }),
     [t],
   )
+  // ★ KaTeX Batch 1：katex 降级文案（渲染失败 / 源码过长；App i18n 生成后注入渲染器
+  //   创建处与 setLabels；core 与 lib 均不含用户可见文案，11 份 locale 同步）。
+  const katexLabels = useMemo(
+    () => ({
+      failed: t('editor.katexRenderFailed'),
+      tooLong: t('editor.katexTooLong'),
+    }),
+    [t],
+  )
+  // ★ KaTeX Batch 1 / 方案 §1.4.1（安全 P1）：单文档公式数量门禁（all-or-nothing）。
+  //   与预览 renderMarkdown 的 isMathBudgetAllowed 同一函数/常量（core/math/scan.ts）。
+  //   超阈值 → mathBudgetExceeded 经 EditorArea → CodeMirrorEditor → kernel.
+  //   setMathBudgetExceeded → 行内层零替换 + 原子块 math 中性源码占位（live 与预览
+  //   同语义：全部字面/源码，不渲前 N 个）。
+  const mathBudgetAllowed = useMemo(() => countMathTokens(text) <= MAX_MATH_TOKENS, [text])
   // ★ M4-a P2-1：loader 失败通用码投影 —— reason === 'lazy-load-failed' 的条目剥掉
   //   reason（细节只在主进程日志），UI 只显示既有本地化 editor.lazyLoadFailed「加载
   //   失败」，不拼接原始 message/path。status 保持不变（failed 仍是 failed）。
@@ -3113,6 +3143,8 @@ function App() {
           imageOpener={imageOpener}
           blockTheme={mermaidTheme}
           mermaidLabels={mermaidLabels}
+          katexLabels={katexLabels}
+          mathBudgetExceeded={!mathBudgetAllowed}
           toastMessage={toastMessage}
           showLineNumbers={showLineNumbers}
           lineNumberMode={lineNumberMode}

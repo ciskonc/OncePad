@@ -36,6 +36,8 @@ import type {
 } from '../core/kernel/cm6/live-preview'
 // ★ M4：mermaid 降级文案类型（type-only；App i18n 生成后经本层透传至渲染器创建处）
 import type { MermaidRendererLabels } from '../lib/mermaid-renderer'
+// ★ KaTeX Batch 1：KaTeX 降级文案类型（type-only；与 mermaid 同透传链路）
+import type { KatexRendererLabels } from '../lib/katex-renderer'
 
 // 大纲项：标题级别 + 文本 + 所在行号（App.tsx 引用此类型）
 export type OutlineItem = { level: number; text: string; line: number }
@@ -97,6 +99,10 @@ interface EditorAreaProps {
   blockTheme?: BlockTheme
   // ★ M4：mermaid 降级文案（透传给 CodeMirrorEditor；渲染器创建时注入）
   mermaidLabels?: MermaidRendererLabels
+  // ★ KaTeX Batch 1：KaTeX 降级文案 + 公式数量门禁超限标志（透传给 CodeMirrorEditor；
+  // 渲染器创建时注入文案 / kernel.setMathBudgetExceeded 注入门禁，方案 §1.4.1）
+  katexLabels?: KatexRendererLabels
+  mathBudgetExceeded?: boolean
   // Toast 反馈
   toastMessage: string | null
   // 链接点击行为（direct=系统浏览器，ask=弹窗询问）
@@ -153,6 +159,8 @@ export function EditorArea(props: EditorAreaProps) {
     imageOpener,
     blockTheme,
     mermaidLabels,
+    katexLabels,
+    mathBudgetExceeded,
     toastMessage,
     linkClickBehavior,
     searchMatches,
@@ -240,6 +248,8 @@ export function EditorArea(props: EditorAreaProps) {
           imageOpener={imageOpener}
           blockTheme={blockTheme}
           mermaidLabels={mermaidLabels}
+          katexLabels={katexLabels}
+          mathBudgetExceeded={mathBudgetExceeded}
         />
 
         {/* MD 预览区：阅读模式下显示渲染后的 HTML。

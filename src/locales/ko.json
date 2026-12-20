@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "다이어그램 렌더링 실패, 소스를 표시합니다",
     "mermaidRenderTimeout": "다이어그램 렌더링 시간 초과, 소스를 표시합니다",
     "mermaidTooLong": "소스가 너무 김, 소스를 표시합니다",
-    "mermaidQueueFull": "렌더링 대기열 사용 중, 소스를 표시합니다"
+    "mermaidQueueFull": "렌더링 대기열 사용 중, 소스를 표시합니다",
+    "katexRenderFailed": "수식 렌더링 실패, 소스를 표시합니다",
+    "katexTooLong": "수식 소스가 너무 김, 소스를 표시합니다"
   },
   "notes": {
     "title": "메모",

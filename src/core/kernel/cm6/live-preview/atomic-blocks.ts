@@ -157,11 +157,37 @@ function scanMathFroms(doc: Text): number[] {
 }
 
 /**
+ * ★ KaTeX Batch 1 路 A2（D1 同型，math 块）：从 math 块 source 提取纯 TeX content
+ * —— 去掉首行 $$ 定界行与末行 $$ 定界行（成对块）；未闭合块（无末行 $$）只去首行，
+ * 取到文尾。供渲染器用（KaTeX renderToString 只接受纯 TeX，不含 $$ 定界）；占位
+ * widget 仍用 source（完整源码保真，含 $$ 行）。
+ *
+ * 正确性（与 mathBlocksFromFroms 配对语义一致）：成对块的 from/to 边界即两个 $$ 行，
+ * 块内部不含其他 $$ 行（配对逻辑保证），故「去首行 + 去末行 $$」精确得到中间纯 TeX；
+ * 未闭合块从最后一个 $$ 行到文尾，内部亦无 $$ 行。空内容块（$$ 紧跟 $$ / 单行 $$）
+ * → 空串。
+ */
+function mathContentFromSource(source: string): string {
+  const lines = source.split('\n')
+  // 首行必为 $$ 定界行（scanMathFroms 保证 line.text.trim() === '$$'）→ 去首行
+  let start = 1
+  let end = lines.length
+  // 成对块末行为闭合 $$ 行（trim === '$$'）→ 一并去除；未闭合块末行非 $$ → 保留到文尾
+  if (end > start && lines[end - 1].trim() === '$$') end -= 1
+  return lines.slice(start, end).join('\n')
+}
+
+/**
  * ★ U8：由 $$ 行 from 列表两两配对生成 math 块 —— 与原全量 $$ 行扫描逐块等价。
  *
  * 原扫描的跳转语义（`i = closed ? j : total`）即「$$ 行两两配对」：第 1、2 个 $$ 行
  * 配成一块（块尾 = 第 2 个 $$ 行的行尾），第 3、4 个配成一块……奇数个时最后一块
  * 延伸到文档尾。mathFroms 即 $$ 行 from 的有序集合，配对在此线性完成 O(#$$)。
+ *
+ * ★ KaTeX Batch 1 路 A2：math 块补 content（去首尾 $$ 行纯 TeX，见
+ * mathContentFromSource）—— 渲染器收纯 TeX；占位仍用 source。增量路径
+ * （computeAtomicIncremental）与全量路径（findAtomicBlocks）共用本函数，content
+ * 逐块一致（U8 增量性质测试 atomic-blocks.incremental.test.ts 锁定）。
  */
 function mathBlocksFromFroms(mathFroms: readonly number[], doc: Text): AtomicBlock[] {
   const blocks: AtomicBlock[] = []
@@ -170,11 +196,19 @@ function mathBlocksFromFroms(mathFroms: readonly number[], doc: Text): AtomicBlo
     const from = mathFroms[i]
     if (i + 1 < mathFroms.length) {
       const to = doc.lineAt(mathFroms[i + 1]).to
-      blocks.push({ from, to, kind: 'math', source: doc.sliceString(from, to) })
+      const source = doc.sliceString(from, to)
+      blocks.push({ from, to, kind: 'math', source, content: mathContentFromSource(source) })
       i += 2
     } else {
       // 未闭合 $$ → 延伸到文档尾（与原扫描 endLine = doc.line(total) 一致）
-      blocks.push({ from, to: doc.length, source: doc.sliceString(from, doc.length), kind: 'math' })
+      const source = doc.sliceString(from, doc.length)
+      blocks.push({
+        from,
+        to: doc.length,
+        source,
+        content: mathContentFromSource(source),
+        kind: 'math',
+      })
     }
     i += 1
   }
@@ -272,6 +306,16 @@ function makeWidget(b: AtomicBlock, opts: LivePreviewOptions): WidgetType {
   const kindLabel = b.kind === 'math' ? '$$' : (b.info ?? 'diagram')
   const kindClass = b.kind === 'math' ? 'cm-live-ph-math' : 'cm-live-ph-diagram'
 
+  // ★ KaTeX Batch 1 路 A2 / 方案 §1.4.1（安全 P1）：math 块数量门禁超限 → 中性源码
+  //   占位（最高优先，覆盖 loading/failed/ready 全状态 —— all-or-nothing「块源码
+  //   占位」，不建 RenderedBlockWidget、不调 katex/渲染器；与行内层零替换 / 预览
+  //   全部字面同语义）。占位用 source 保真（含 $$ 定界行）。diagram 不受门禁约束
+  //   （数量门禁只针对数学公式）。opts.mathBudgetExceeded 由 UI 层经
+  //   kernel.setMathBudgetExceeded 注入（App 以 countMathTokens > MAX_MATH_TOKENS 计算）。
+  if (b.kind === 'math' && opts.mathBudgetExceeded === true) {
+    return new SourcePlaceholderWidget(b.source, kindLabel, kindClass)
+  }
+
   // loading → 一行灰字 + 加载态（§7.1；文案由 UI 层 i18n 注入，core 不含文案）
   if (status === 'loading') {
     return new LoadingPlaceholderWidget(opts.lazyLabels?.loading ?? '')
@@ -292,8 +336,9 @@ function makeWidget(b: AtomicBlock, opts: LivePreviewOptions): WidgetType {
   const renderer = opts.lazyRenderers?.[b.kind]
   if (status === 'ready' && renderer) {
     return new RenderedBlockWidget(renderer, {
-      // ★ D1：渲染器收纯源码 —— diagram 用 content（围栏内容）；其余 kind 无
-      //   content 退回 source（math/table 行为不变）。
+      // ★ D1 + KaTeX Batch 1 路 A2：渲染器收纯源码 —— diagram 用 content（围栏内容）；
+      //   math 用 content（去首尾 $$ 行纯 TeX，KaTeX renderToString 只接受纯 TeX）；
+      //   table 无 content 退回 source（行为不变）。
       source: b.content ?? b.source,
       kind: b.kind,
       info: b.info,

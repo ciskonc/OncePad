@@ -54,7 +54,9 @@
     "mermaidRenderFailed": "圖表渲染失敗，已顯示原始碼",
     "mermaidRenderTimeout": "圖表渲染超時，已顯示原始碼",
     "mermaidTooLong": "原始碼過長，已顯示原始碼",
-    "mermaidQueueFull": "渲染佇列繁忙，已顯示原始碼"
+    "mermaidQueueFull": "渲染佇列繁忙，已顯示原始碼",
+    "katexRenderFailed": "公式渲染失敗，已顯示原始碼",
+    "katexTooLong": "公式原始碼過長，已顯示原始碼"
   },
   "notes": {
     "title": "筆記",

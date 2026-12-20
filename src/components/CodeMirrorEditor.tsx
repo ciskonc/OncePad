@@ -65,6 +65,11 @@ import type {
 //   `await import('../lib/mermaid-renderer')` 动态加载，命中 LAZY_LOADERS.mermaid
 //   已预取的 chunk）。日志回调为纯函数模块（极小，静态引用安全）。
 import type { MermaidRendererLabels, MermaidRenderer, MermaidLike } from '../lib/mermaid-renderer'
+// ★ KaTeX Batch 1：KaTeX 渲染器文案 / 实例类型 —— **type-only 引用**（编译后删除，不把
+//   lib/katex-renderer 拉进入口静态链；运行时渲染器经下方 effect 内
+//   `await import('../lib/katex-renderer')` + `import('katex')` 动态加载，命中
+//   LAZY_LOADERS.katex 已预取的 chunk）。
+import type { KatexRendererLabels, KatexRenderer, KatexLike } from '../lib/katex-renderer'
 import { writeRendererErrorLog } from '../lib/lazy-load-convergence'
 // ★ M1 ⑤：行首序号建议（契约 onLinePrefixSuggestion 承载 core/feature/sequence 9 模式）
 import { parseListPrefix, nextListPrefix } from '../core/feature/sequence'
@@ -311,6 +316,19 @@ export interface CodeMirrorEditorProps {
    * 注入，core 与 lib 不含用户可见文案）。仅 mermaid 能力 ready、渲染器创建时消费。
    */
   mermaidLabels?: MermaidRendererLabels
+  /**
+   * ★ KaTeX Batch 1：KaTeX 降级文案（渲染失败 / 源码过长；App 用 i18n t() 生成后
+   * 注入，core 与 lib 不含用户可见文案）。仅 katex 能力 ready、渲染器创建时消费；
+   * 语言切换经 setLabels 刷新（与 mermaidLabels 同型）。
+   */
+  katexLabels?: KatexRendererLabels
+  /**
+   * ★ KaTeX Batch 1 / 方案 §1.4.1（安全 P1）：单文档公式数量门禁超限标志（App 以
+   * countMathTokens(text) > MAX_MATH_TOKENS 计算）。变化经 kernel.setMathBudgetExceeded
+   * 进编辑内核 → 超限时行内层零替换 + 原子块 math 中性源码占位（all-or-nothing，
+   * 与预览全部字面同语义）。缺省（undefined）视为未超限。
+   */
+  mathBudgetExceeded?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -335,6 +353,9 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
     // ★ M4：当前 mermaid 渲染器实例（mermaid ready 时异步创建；主题 effect 经它
     //   调 setTheme 取消旧主题未开始任务；注册 cleanup 置 null）
     const mermaidRendererRef = useRef<MermaidRenderer | null>(null)
+    // ★ KaTeX Batch 1：当前 KaTeX 渲染器实例（katex ready 时异步创建；文案 effect
+    //   经它调 setLabels；注册 cleanup 置 null）
+    const katexRendererRef = useRef<KatexRenderer | null>(null)
 
     // --- 创建内核 + EditorView（仅一次） ---
     useEffect(() => {
@@ -646,6 +667,78 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
         renderer?.dispose()
       }
     }, [mermaidReady])
+
+    // --- ★ KaTeX Batch 1：数量门禁标志注入（kernel.setMathBudgetExceeded → compartment reconfigure） ---
+    //   方案 §1.4.1（安全 P1）：超阈值 → 行内层零替换 + 原子块 math 中性源码占位。
+    //   恒设置（undefined 归一为 false）—— 从超限恢复未超限时须显式复位，避免停留 true。
+    useEffect(() => {
+      kernelRef.current?.setMathBudgetExceeded(props.mathBudgetExceeded === true)
+    }, [props.mathBudgetExceeded])
+
+    // --- ★ KaTeX Batch 1：语言切换 → 已创建 katex 渲染器 setLabels（降级文案随新语言刷新） ---
+    //   与 mermaidLabels 同型：渲染器在 katex ready 后异步创建（见下方 katexReady effect），
+    //   创建时以 propsRef.current.katexLabels（最新值）为初始文案；创建后的文案变化经
+    //   setLabels 更新（其后派发的降级用新语言文案）。
+    useEffect(() => {
+      katexRendererRef.current?.setLabels(props.katexLabels)
+    }, [props.katexLabels])
+
+    // --- ★ KaTeX Batch 1：katex 能力 ready 时创建渲染器并注册块 + 行内渲染器 ---
+    //   动态 import 渲染器模块 + katex 实体（命中 App LAZY_LOADERS.katex 已预取的 chunk；
+    //   不把 katex-renderer / katex 静态打进入口）。render 同步（renderToString，无队列/
+    //   超时/唯一 id，与 M4 mermaid 异步队列差异）。cleanup 取消注册 + dispose（清缓存；
+    //   disposed 后渲染器降级一律不抛错）。
+    const katexReady = props.lazyFeatureStates?.katex.status === 'ready'
+    useEffect(() => {
+      if (!katexReady) return
+      const kernel = kernelRef.current
+      if (!kernel) return
+      // 竞态守卫：异步 import 完成前组件卸载 / katex 转非 ready → 不注册、不写 ref
+      let cancelled = false
+      let renderer: KatexRenderer | null = null
+      let blockDisposable: Disposable | null = null
+      let inlineDisposable: Disposable | null = null
+      void (async () => {
+        try {
+          const [rendererMod, katexMod] = await Promise.all([
+            import('../lib/katex-renderer'),
+            import('katex'),
+          ])
+          if (cancelled) return
+          renderer = rendererMod.createKatexRenderer({
+            // katex 0.19 经 default 导出 API 对象（含 renderToString）；KatexLike 是注入
+            // 解耦的最小结构契约，运行时与真实 katex API 兼容。类型层因 renderToString
+            // 参数与 Record<string,unknown> 的逆变差异经断言桥接（同 M4 mermaid 的
+            // mermaidModule.default as unknown as MermaidLike）。
+            katex: (katexMod.default ?? katexMod) as unknown as KatexLike,
+            // 初始文案取最新 props（创建前文案变化由上方 setLabels effect 兜底语义覆盖：
+            // 创建即最新值；创建后变化走 setLabels）
+            labels: propsRef.current.katexLabels,
+            writeErrorLog: writeRendererErrorLog,
+          })
+          const handle = renderer
+          // 块渲染器（独占行 $$ 围栏；atomic-blocks.makeWidget 经 RenderedBlockWidget 消费）
+          blockDisposable = kernel.registerBlockRenderer('math', (ctx) => handle.render(ctx))
+          // 行内渲染器（inline-math-deco 的 InlineMathWidget 消费；同步 renderInline）
+          inlineDisposable = kernel.setInlineMathRenderer((tex, display) => handle.renderInline(tex, display))
+          katexRendererRef.current = renderer
+        } catch (err) {
+          // 渲染器模块加载失败：细节进主进程日志，UI 不显示（能力状态由 loadRegistry
+          // 管理；katex 非 ready 时块走中性占位 / 既有降级路径）
+          writeRendererErrorLog(
+            '[katex] renderer wiring failed: ' +
+              (err instanceof Error ? err.message : String(err)),
+          )
+        }
+      })()
+      return () => {
+        cancelled = true
+        katexRendererRef.current = null
+        inlineDisposable?.dispose()
+        blockDisposable?.dispose()
+        renderer?.dispose()
+      }
+    }, [katexReady])
 
     // --- ★ M4：块布局变化事件 → view.requestMeasure()（异步 SVG 填充后行高重测） ---
     //   mermaid 渲染器写入 / 降级替换完成后在容器派发 oncepad:block-layout-changed

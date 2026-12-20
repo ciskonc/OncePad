@@ -117,6 +117,21 @@ export type BlockRendererMap = Partial<Record<LazyBlockKind, BlockRenderer>>
  */
 export type ImageOpener = (src: string, alt: string) => void
 
+/**
+ * ★ KaTeX Batch 1 路 C：行内数学渲染器（UI 层注入；core 不含 KaTeX 依赖与文案）。
+ * 入参：TeX 源码（不含首尾定界符）+ display 形态（单行 $$...$$ 为 true）。
+ * 同步返回 HTMLElement（live 行内层 inline-math-deco 的 InlineMathWidget 调用；
+ * 真实实现 = lib/katex-renderer.ts 的 renderInline，经 kernel.setInlineMathRenderer
+ * 注入）。**独立字段**（方案 §3.3.B 建议）—— 避免与块级 BlockRenderer /
+ * BlockRenderContext 混型（块渲染收 ctx 对象，行内渲染收 tex+display）。
+ */
+export type InlineMathRenderer = (tex: string, display: boolean) => HTMLElement
+
+/** 行内渲染器注册表（math；未注册时行内数学保留源码字面） */
+export interface InlineMathRenderers {
+  math?: InlineMathRenderer
+}
+
 export interface LivePreviewOptions {
   /** live=装饰渲染（所见即所得）；source=纯源码（装饰层停用） */
   mode: 'live' | 'source'
@@ -145,6 +160,19 @@ export interface LivePreviewOptions {
   imageContext?: ImageContext
   /** ★ M3-e：图片点击回调（未注入时点击不做任何事；见 ImageOpener） */
   imageOpener?: ImageOpener
+  /**
+   * ★ KaTeX Batch 1 路 C：行内数学渲染器注册表（UI 层经 kernel.setInlineMathRenderer
+   * 注入）。仅当 katex 能力 ready 且 math 渲染器已注入且 !mathBudgetExceeded 时，
+   * 行内层才把 $...$ / 单行 $$...$$ 替换为渲染 widget；否则保留源码字面。
+   */
+  inlineMathRenderers?: InlineMathRenderers
+  /**
+   * ★ KaTeX Batch 1 路 C / 方案 §1.4.1（安全 P1）：单文档公式数量门禁超限标志
+   * （UI 层经 kernel.setMathBudgetExceeded 注入；App 以 countMathTokens(text) >
+   * MAX_MATH_TOKENS 计算）。true → 行内层与原子块 math 分支一律不渲染（全部字面/
+   * 源码占位，all-or-nothing）。未注入（undefined）视为未超限。
+   */
+  mathBudgetExceeded?: boolean
 }
 
 export const DEFAULT_LIVE_PREVIEW_OPTIONS: LivePreviewOptions = {
