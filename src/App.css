@@ -1371,6 +1371,34 @@ body {
   margin: 4px 0;
 }
 
+/* ★ KaTeX Batch 1：数学渲染容器（块 $$ 围栏 .cm-live-rendered-math / 行内 $...$
+   .cm-live-math-inline）。颜色继承 --text-primary —— 主题切换自动换色，无需重渲
+   （方案 §3.5）；用户 \color{…} 内联 style 经 sanitizeCss 保留。零色值字面量
+   （check:arch ②c），配色只用既有 CSS 变量。 */
+.cm-editor-host .cm-live-rendered-math {
+  color: var(--text-primary);
+}
+.cm-editor-host .cm-live-math-inline {
+  color: var(--text-primary);
+}
+/* 长公式横向滚动保护：.katex-display 的居中/边距由 katex.min.css 处理，此处仅加
+   溢出保护，避免超宽公式撑破编辑区（font-display:block 加载后行高由布局事件重测） */
+.cm-editor-host .cm-live-rendered-math .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+/* KaTeX 降级（块：note + 源码代码块；行内：纯文本源码，无 note）。note 弱化样式
+   与 mermaid 降级原因行同视觉口径（--text-muted + 12px） */
+.cm-editor-host .cm-katex-fallback-note {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+.cm-editor-host .cm-katex-fallback-source {
+  margin: 0;
+}
+
 /* ★ M1 ③：视觉行号（软换行展开计数；每逻辑行一个 gutter 元素，内部 N 个编号 div）
    编号高度由 JS 按行高设置（VisualLineMarker.toDOM），此处只管对齐与配色 */
 .cm-editor-host .cm-visual-line-numbers .cm-visual-linenumbers {
