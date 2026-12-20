@@ -142,6 +142,12 @@ function App() {
   // ★ M2-c（设计书 §7.3）：自动加载重内容开关。默认开；仅显式 false 关闭。
   //   关闭后 useFeatureLazyLoad 只规划重内容特征（planned），不自动加载。
   const [autoLoadHeavy, setAutoLoadHeavy] = useState(true)
+  // ★ M2 竞态修复（Batch 1 路 A / 方案 §四 #1）：「配置已加载」门。autoLoadHeavy
+  //   配置经 settings.get() 异步读取，首帧默认 true；配置返回前不得按 autoLoadHeavy
+  //   自动触发（否则用户配置为关、而配置尚未返回时，会误加载重内容）。配置返回后
+  //   置 true 开门；与 hook 的 autoLoad false→true 补加载 effect 配合，把门控期间已
+  //   规划（planned）的特征接手加载。
+  const [configLoaded, setConfigLoaded] = useState(false)
   // 行号显示：在编辑区最左侧显示行号（默认关闭）
   const [showLineNumbers, setShowLineNumbers] = useState(false)
   // 行号模式：logical=逻辑行号（按换行符分割），visual=视觉行号（软换行后每行都编号）
@@ -246,12 +252,15 @@ function App() {
   // ★ M1 ⑥：静默懒加载 hook（onFeaturesDetected 接 CodeMirrorEditor 的 detectFeatures 回调）
   // ★ M2-b：states 投影同时注入编辑内核（原子块三态显示，§7.1）
   // ★ M2-c：autoLoad 接设置项 autoLoadHeavy（§7.3）。配置异步读取：首帧默认开，
-  //   加载完成后取配置值；已探测过的能力不因 autoLoad 变化被重新触发（hook 语义，
-  //   见 useFeatureLazyLoad 的 triggeredRef 去重）。
+  //   加载完成后取配置值；onFeaturesDetected 自动路径对已探测能力经 triggeredRef 去重，
+  //   不重复触发。
+  // ★ M2 竞态修复（方案 §四 #1）：autoLoad 传 autoLoadHeavy && configLoaded —— 配置未
+  //   返回前 configLoaded=false 门控自动触发；配置返回且 autoLoadHeavy=true 时 autoLoad
+  //   false→true，hook 补加载 effect 接手加载门控期间已规划（planned）的特征。
   //   load（显式加载 / 重试）透传给 SettingsPanel 作为手动加载入口（§7.3）。
   // ★ M3-d：loaders 注入 image 的真实 loader（模块级常量 LAZY_LOADERS，引用稳定）；
   //   探测到图片特征 → 状态机 ensure → 预取 Lightbox chunk → ready 后方可打开 lightbox。
-  const { onFeaturesDetected, load: loadLazyFeature, states: lazyFeatureStates } = useFeatureLazyLoad({ autoLoad: autoLoadHeavy, loaders: LAZY_LOADERS })
+  const { onFeaturesDetected, load: loadLazyFeature, states: lazyFeatureStates } = useFeatureLazyLoad({ autoLoad: autoLoadHeavy && configLoaded, loaders: LAZY_LOADERS })
   // ★ M2-b：懒加载 UI 文案注入内核（i18n → kernel.setLazyLabels；core 不含文案字符串）
   const lazyLabels = useMemo(
     () => ({ loading: t('editor.lazyLoading'), failed: t('editor.lazyLoadFailed') }),
@@ -617,6 +626,10 @@ function App() {
       setLanguage(config.language)
       // ★ M0a 审查 P1-1：先确保语言包就位再切语言，否则会闪一次原始 i18n key
       void applyLanguage(config.language)
+      // ★ M2 竞态修复（方案 §四 #1）：配置已加载并应用 → 打开自动加载门。
+      //   若 autoLoadHeavy=true，hook 的 autoLoad 随之 false→true，其补加载 effect
+      //   接手加载门控期间已规划（planned）的特征。
+      setConfigLoaded(true)
     })
     window.electronAPI.getSystemFonts().then(setSystemFonts)
   }, [])

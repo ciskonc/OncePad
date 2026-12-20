@@ -190,5 +190,29 @@ export function useFeatureLazyLoad(options: UseFeatureLazyLoadOptions = {}): Fea
     [startLoad],
   )
 
+  // ★ M2 竞态修复（Batch 1 路 A / 方案 §四 #1）：autoLoad 变 true 的补加载 effect。
+  //   场景：autoLoad=false（配置未就绪门态 / 用户关闭自动加载）时探测到的特征只
+  //   规划（planned）。当 autoLoad 由 false 变 true（配置加载完成且自动加载开 / 用户
+  //   手动打开）时，需要把这些 planned 能力补 startLoad，否则用户打开自动加载后，
+  //   既有已探测特征永远不会被加载。
+  //   边界（方案 §四 #1）：
+  //   - 只处理 planned；不自动重试 failed/unavailable（避免探测风暴、尊重失败语义；
+  //     显式 load() 重试不受此限）；
+  //   - 不取消 in-flight 加载（不动 loading 态；autoLoad true→false 时本 effect 直接
+  //     return，进行中的加载照常完成）。
+  const prevAutoLoadRef = useRef(autoLoad)
+  useEffect(() => {
+    const prev = prevAutoLoadRef.current
+    prevAutoLoadRef.current = autoLoad
+    // 仅在 false→true 跳变时触发；初始即 true 或无变化不重复触发
+    // （初始 true 时探测走 onFeaturesDetected 的 autoLoad 分支，无需补加载）
+    if (!autoLoad || prev) return
+    for (const id of Object.keys(states) as LazyFeatureId[]) {
+      if (states[id].status === 'planned') {
+        startLoad(id)
+      }
+    }
+  }, [autoLoad, states, startLoad])
+
   return { onFeaturesDetected, load, states }
 }
