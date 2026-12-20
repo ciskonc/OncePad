@@ -5,6 +5,9 @@
 // 覆盖：
 //   - sanitizeCss：@import / expression( / behavior: / -moz-binding / 外部 url()
 //     剥除；url(#...) 内部引用保留（P2-5）。
+//   - sanitizeCss 转义归一化（P2-NEW-1）：CSS 标识符/括号转义绕过（探针 C1
+//     `u\72 l(`、C2 `url\28 …\29`）经归一化检测后剥除；归一化仅用于检测，
+//     输出保持原文本字节（合法转义片段不误伤）。
 //   - sanitizeMermaidSvg：合法 <text> 中文 label 存活、<style> 保留、path d /
 //     marker / 几何属性保留（实测修正回归）；script / onload / javascript: /
 //     foreignObject / data:image/svg+xml / 外部 href / style 内外部 url / @import /
@@ -63,6 +66,132 @@ describe('sanitizeCss · CSS 危险值过滤（P2-5）', () => {
 
   it('空输入返回空串', () => {
     expect(sanitizeCss('')).toBe('')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// sanitizeCss · CSS 转义归一化（P2-NEW-1：探针 C1/C2 标识符转义绕过修复）
+//
+// 绕过原理：CSS 标识符/括号支持转义（\72 = 'r'、\28 = '('），原文本 `u\72 l(`
+// 不含明文 `url(`，旧实现正则在原文本上匹配而漏检。修法：先做转义归一化
+// （解码 CSS 转义序列）得到归一化副本，在副本上检测危险形态，再映射回原文本
+// 剥除——输出保持原文本字节，合法转义片段不受影响。
+// 变异自检锚点：去掉归一化（直接在原文本检测）→ 本组绕过用例红。
+// ---------------------------------------------------------------------------
+
+describe('sanitizeCss · CSS 转义归一化（P2-NEW-1 绕过剥除）', () => {
+  it('C1 探针原用例：u\\72 l( 标识符转义绕过被剥为 none', () => {
+    const out = sanitizeCss('.a{background:u\\72 l(http://evil.com/x.png)}')
+    expect(out).not.toContain('evil.com')
+    expect(out).toContain('none')
+  })
+
+  it('C1 变体：hex 转义无空白终止符（u\\72l(）同样剥除', () => {
+    const out = sanitizeCss('.a{background:u\\72l(http://evil.com/x.png)}')
+    expect(out).not.toContain('evil.com')
+    expect(out).toContain('none')
+  })
+
+  it('C1 变体：首字符转义 \\75 rl(（u 自身转义）剥除', () => {
+    const out = sanitizeCss('.a{background:\\75 rl(http://evil.com/x.png)}')
+    expect(out).not.toContain('evil.com')
+    expect(out).toContain('none')
+  })
+
+  it('C1 变体：前导零 hex \\000075 rl( 剥除', () => {
+    const out = sanitizeCss('.a{background:\\000075 rl(http://evil.com/x.png)}')
+    expect(out).not.toContain('evil.com')
+    expect(out).toContain('none')
+  })
+
+  it('C2 探针原用例：url\\28 ...\\29 转义括号剥除', () => {
+    const out = sanitizeCss('.a{background:url\\28 http://evil.com/x.png\\29}')
+    expect(out).not.toContain('evil.com')
+    expect(out).toContain('none')
+  })
+
+  it('混合转义 u\\72 l\\28 ...\\29 剥除', () => {
+    const out = sanitizeCss('.a{background:u\\72 l\\28 http://evil.com/x.png\\29}')
+    expect(out).not.toContain('evil.com')
+    expect(out).toContain('none')
+  })
+
+  it('expression 转义形态 expr\\65 ssion( 剥除', () => {
+    const out = sanitizeCss('.a{width:expr\\65 ssion(alert(1))}')
+    expect(out).not.toContain('expression')
+    expect(out).not.toContain('alert')
+  })
+
+  it('behavior 转义形态 beh\\61 vior: 声明整体剥除（非仅载荷）', () => {
+    const out = sanitizeCss('.a{beh\\61 vior:url(x.htc)}')
+    // 严格断言：转义属性名本身须被识别剥除（旧实现仅 url 过滤器剥载荷、声明残留 → 红）
+    expect(out).not.toContain('vior')
+    expect(out).not.toContain('.htc')
+  })
+
+  it('-moz-binding 转义形态声明整体剥除（非仅载荷）', () => {
+    const out = sanitizeCss('.a{-moz-bind\\69 ng:url(http://evil/x.xml#y)}')
+    expect(out).not.toContain('bind')
+    expect(out).not.toContain('evil')
+  })
+
+  it('@import 转义形态 @\\69 mport 指令整体剥除，后续合法规则保留', () => {
+    const out = sanitizeCss('@\\69 mport url("evil.css"); body{color:red}')
+    expect(out).not.toContain('mport')
+    expect(out).not.toContain('evil.css')
+    expect(out).toContain('body{color:red}')
+  })
+
+  it('data: url 转义形态剥除', () => {
+    const out = sanitizeCss('.a{background:url\\28 data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=\\29}')
+    expect(out).not.toContain('data:image/svg+xml')
+    expect(out).toContain('none')
+  })
+})
+
+describe('sanitizeCss · 合法 CSS 转义不误伤（P2-NEW-1 回归）', () => {
+  it('归一化仅用于检测：url(\\23 f1) 内部引用保留原文本转义形态', () => {
+    // \23 = '#'，归一化后判定为内部引用 → 不剥，输出保留原转义字节
+    expect(sanitizeCss('.a{filter:url(\\23 f1)}')).toBe('.a{filter:url(\\23 f1)}')
+  })
+
+  it('content 中文字符转义原样保留', () => {
+    const src = '.a::before{content:"\\201C 开始 \\201D"}'
+    expect(sanitizeCss(src)).toBe(src)
+  })
+
+  it('转义类名/标识符原样保留', () => {
+    const src = '.\\66 o\\6f { color: red }'
+    expect(sanitizeCss(src)).toBe(src)
+  })
+
+  it('font-family 中文转义原样保留', () => {
+    const src = '.a{font-family:"\\5B8B\\4F53", serif}'
+    expect(sanitizeCss(src)).toBe(src)
+  })
+
+  it('url(#id) 各合法形态保留（明文/带引号/带空格）', () => {
+    expect(sanitizeCss('.a{filter:url(#f1)}')).toBe('.a{filter:url(#f1)}')
+    expect(sanitizeCss('.a{fill:url("#arrow")}')).toBe('.a{fill:url("#arrow")}')
+    expect(sanitizeCss('.a{marker-end:url(  #arrow  )}')).toBe('.a{marker-end:url(  #arrow  )}')
+  })
+
+  it('属性选择器与原样文本（含裸 url 字样但非 url() 函数）保留', () => {
+    const src = 'a[href^="#x"], a[data-k="url"] { color: red }'
+    expect(sanitizeCss(src)).toBe(src)
+  })
+
+  it('mermaid themeCSS 典型片段原样保留', () => {
+    const src =
+      '#fc1 .node{fill:#333;stroke:#666;font-size:16px}' +
+      '#fc1 .edgeLabel{background:#fff}' +
+      '#fc1 .arrowheadPath{fill:#333}'
+    expect(sanitizeCss(src)).toBe(src)
+  })
+
+  it('末尾孤立反斜杠不崩溃、原样保留', () => {
+    const src = '.a{color:red}\\'
+    expect(sanitizeCss(src)).toBe(src)
   })
 })
 
