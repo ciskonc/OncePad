@@ -50,7 +50,11 @@
     "lightboxClose": "Cerrar",
     "lightboxImage": "Imagen",
     "imageSavedToGallery": "Imagen guardada en la galería de la nota (la carpeta del documento es de solo lectura)",
-    "imageInsertFailed": "Error al insertar la imagen"
+    "imageInsertFailed": "Error al insertar la imagen",
+    "mermaidRenderFailed": "Error al renderizar el diagrama; mostrando el código fuente",
+    "mermaidRenderTimeout": "Se agotó el tiempo de renderizado; mostrando el código fuente",
+    "mermaidTooLong": "Código fuente demasiado largo; mostrando el código fuente",
+    "mermaidQueueFull": "Cola de renderizado ocupada; mostrando el código fuente"
   },
   "notes": {
     "title": "Notas",

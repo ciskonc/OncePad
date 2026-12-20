@@ -228,9 +228,16 @@ function makeWidget(b: AtomicBlock, opts: LivePreviewOptions): WidgetType {
   }
 
   // ready 且已注册渲染器 → 渲染器产出的真实内容（M4/M7 注入真实渲染器后启用）
+  // ★ M4-c：opts.blockTheme 经 ctx.theme 传入渲染器（主题变化 → eq 不等 → 重建 →
+  //   渲染器收到新主题；渲染器闭包自身不捕获主题）。未注入 blockTheme 时为 undefined。
   const renderer = opts.lazyRenderers?.[b.kind]
   if (status === 'ready' && renderer) {
-    return new RenderedBlockWidget(renderer, { source: b.source, kind: b.kind, info: b.info })
+    return new RenderedBlockWidget(renderer, {
+      source: b.source,
+      kind: b.kind,
+      info: b.info,
+      theme: opts.blockTheme,
+    })
   }
 
   // 中性源码占位：unavailable / idle / planned / ready 无渲染器（M1 视觉一致）

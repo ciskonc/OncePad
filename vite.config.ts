@@ -54,6 +54,28 @@ export default defineConfig({
   base: './',
   build: {
     outDir: 'dist-renderer',
+    // ★ M4-a：mermaid 分包策略（实证修订方案 §2.3 M4-a #2 的 manualChunks 写法）。
+    //
+    //   方案原要求「manualChunks 显式拆 mermaid 独立 chunk」。实测（2026-12-20，
+    //   容器 node:24-bookworm-slim，本工作树）发现：manualChunks 无论对象形式
+    //   { mermaid: ['mermaid'] } 还是函数形式，凡**显式命名** mermaid chunk，vite
+    //   都会向 index.html 注入 <link rel="modulepreload" href="./assets/mermaid-*.js">，
+    //   使该 chunk 被 size-gate 计入首屏关键路径 —— 对象形式首屏 gzip 534.28 KB、
+    //   函数形式 1196.96 KB，均超 450 KB 阈值；且函数形式把 mermaid 内部的图型
+    //   懒加载（flowDiagram/sequenceDiagram 等原生动态分包）强制合并成 3.1 MB
+    //   单 chunk，反而破坏 mermaid 11 的原生分包。
+    //
+    //   移除 manualChunks 后：mermaid 仅经动态 import('mermaid') 与
+    //   import('./lib/mermaid-renderer') 引用（App.tsx LAZY_LOADERS + CodeMirrorEditor
+    //   effect），rollup 自然分包为独立**动态** chunk（mermaid.core-*.js 等），
+    //   index.html 不引用该 chunk、无 modulepreload；size-gate 实测首屏 gzip
+    //   357.66 KB ≤ 450 KB 通过（基线 356.38 KB，增量约 1.3 KB 为入口静态新增的
+    //   lib/lazy-load-convergence 等极小模块）。
+    //
+    //   结论：纯动态 import 自然分包即达成方案「mermaid 独立 chunk + 不进首屏关键
+    //   路径 + size-gate ≤ 450 KB」的目标（方案 P2-3 口径：动态 import 带括号被
+    //   size-gate 正则排除）；manualChunks 显式命名反而是触发 modulepreload 注入、
+    //   破坏该目标的根因。故此处**不使用** manualChunks，保留 vite 默认分包。
   },
   plugins: [
     react(),

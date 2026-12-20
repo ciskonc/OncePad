@@ -52,12 +52,20 @@ import { createCM6Kernel, type CM6EditorKernel } from '../core/kernel/cm6/kernel
 import { visualLineNumbersGutter } from '../core/kernel/cm6/visual-line-numbers'
 // ★ M2-b：懒加载能力状态 / 文案类型（core 自定义；App 经 props 注入 → kernel.setLazy*）
 // ★ M3-e：图片解析上下文 / 点击回调类型（App 经 props 注入 → kernel.setImage*）
+// ★ M4-c：块级主题类型（App 经 props 注入 → kernel.setBlockTheme）
 import type {
   LazyFeatureStates,
   LazyLabels,
   ImageOpener,
   ImageContext,
+  BlockTheme,
 } from '../core/kernel/cm6/live-preview'
+// ★ M4：mermaid 渲染器文案 / 实例类型 —— **type-only 引用**（编译后删除，不把
+//   lib/mermaid-renderer 拉进入口静态链；运行时渲染器经下方 effect 内
+//   `await import('../lib/mermaid-renderer')` 动态加载，命中 LAZY_LOADERS.mermaid
+//   已预取的 chunk）。日志回调为纯函数模块（极小，静态引用安全）。
+import type { MermaidRendererLabels, MermaidRenderer, MermaidLike } from '../lib/mermaid-renderer'
+import { writeRendererErrorLog } from '../lib/lazy-load-convergence'
 // ★ M1 ⑤：行首序号建议（契约 onLinePrefixSuggestion 承载 core/feature/sequence 9 模式）
 import { parseListPrefix, nextListPrefix } from '../core/feature/sequence'
 import type { FileMeta } from '../core/kernel/ports/fs'
@@ -186,6 +194,37 @@ const searchDecorationField = StateField.define<DecorationSet>({
 /** 默认 FileMeta（笔记模式无文件元数据时的兜底） */
 const DEFAULT_FILE_META: FileMeta = { encoding: 'utf-8', eol: 'lf', bom: false }
 
+// ---------------------------------------------------------------------------
+// ★ M4：块布局重测事件接线（方案 §2.3 M4-b 布局重测 / 技术席 P2-4）
+//
+// mermaid 渲染器（lib/mermaid-renderer.ts）在 SVG 写入 / 降级替换完成后于容器
+// 派发 `oncepad:block-layout-changed`（bubbles:true）。CM6 的 widget 高度在异步
+// 填充前后会变化，编辑器须重测行高（view.requestMeasure），否则后续块与 SVG 块
+// 重叠 / 留白。事件名与 lib/mermaid-renderer.ts 的 LAYOUT_EVENT 冻结一致（路 D
+// 契约）；本常量供编辑器侧监听与单测断言。
+// ---------------------------------------------------------------------------
+
+/** 块布局变化事件名（冻结；与 lib/mermaid-renderer.ts 的派发事件一致） */
+export const BLOCK_LAYOUT_EVENT = 'oncepad:block-layout-changed'
+
+/**
+ * 在编辑器容器上监听块布局变化事件 → view.requestMeasure()。
+ * 返回解绑函数（组件卸载 cleanup 调用）。
+ *
+ * 入参为结构化最小子集（dom + requestMeasure），便于单测以 mock view 验证
+ * 「事件派发 → requestMeasure 被调」。真实 EditorView 结构兼容此签名。
+ */
+export function attachBlockLayoutMeasure(view: {
+  dom: HTMLElement
+  requestMeasure(): void
+}): () => void {
+  const onLayoutChanged = (): void => {
+    view.requestMeasure()
+  }
+  view.dom.addEventListener(BLOCK_LAYOUT_EVENT, onLayoutChanged)
+  return () => view.dom.removeEventListener(BLOCK_LAYOUT_EVENT, onLayoutChanged)
+}
+
 /**
  * ★ M1 ③：行号扩展构建（§24.4 前置 3）。
  * show=false → 无行号；mode=visual → 视觉行号 gutter（软换行展开计数）；
@@ -260,6 +299,18 @@ export interface CodeMirrorEditorProps {
    * 变化经 kernel.setImageOpener 进编辑内核；缺省时 widget 仍渲染、点击无动作。
    */
   imageOpener?: ImageOpener
+  /**
+   * ★ M4-c：块级主题（'dark' | 'default'；App 经 core/theme/schemes.ts 的
+   * mermaidThemeFor(配色方案) 计算后注入）。变化经 kernel.setBlockTheme 进编辑
+   * 内核 → 原子块装饰重建 → 渲染器收到新 ctx.theme；同时同步给已创建的 mermaid
+   * 渲染器 setTheme（取消旧主题未开始任务）。缺省时 core 用渲染器自身缺省主题。
+   */
+  blockTheme?: BlockTheme
+  /**
+   * ★ M4：mermaid 降级文案（失败 / 超时 / 超长 / 队列满；App 用 i18n t() 生成后
+   * 注入，core 与 lib 不含用户可见文案）。仅 mermaid 能力 ready、渲染器创建时消费。
+   */
+  mermaidLabels?: MermaidRendererLabels
 }
 
 // ---------------------------------------------------------------------------
@@ -281,6 +332,9 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
     propsRef.current = props
     // lineNumbers 显隐的 Compartment（经 kernel.registerUIExtension 注入）
     const lineNumbersCompartmentRef = useRef<Compartment | null>(null)
+    // ★ M4：当前 mermaid 渲染器实例（mermaid ready 时异步创建；主题 effect 经它
+    //   调 setTheme 取消旧主题未开始任务；注册 cleanup 置 null）
+    const mermaidRendererRef = useRef<MermaidRenderer | null>(null)
 
     // --- 创建内核 + EditorView（仅一次） ---
     useEffect(() => {
@@ -507,6 +561,92 @@ export const CodeMirrorEditor = forwardRef<EditorHandle, CodeMirrorEditorProps>(
         kernelRef.current?.setLazyLabels(props.lazyLabels)
       }
     }, [props.lazyLabels])
+
+    // --- ★ M4-c：块主题注入（kernel.setBlockTheme → compartment reconfigure） ---
+    //   未注入时原子块 ctx.theme 为 undefined（渲染器用自身缺省主题），既有行为不变。
+    useEffect(() => {
+      if (props.blockTheme) {
+        kernelRef.current?.setBlockTheme(props.blockTheme)
+      }
+    }, [props.blockTheme])
+
+    // --- ★ M4：主题变化 → 已创建的 mermaid 渲染器 setTheme（取消旧主题未开始任务；
+    //   运行中任务由渲染器 stale guard 拦截写回） ---
+    //   渲染器在 mermaid ready 后异步创建（见下方 mermaidReady effect）；尚未创建时
+    //   本 effect 无操作 —— 创建时以 propsRef.current.blockTheme 为初始主题，天然取
+    //   最新值，无竞态窗口。
+    useEffect(() => {
+      if (props.blockTheme) {
+        mermaidRendererRef.current?.setTheme(props.blockTheme)
+      }
+    }, [props.blockTheme])
+
+    // --- ★ M4：mermaid 能力 ready 时创建并注册块渲染器（M4-b 渲染器接线） ---
+    //   动态 import 路 D 渲染器模块：命中 App LAZY_LOADERS.mermaid 已预取的 chunk
+    //   （不把 mermaid-renderer / mermaid 静态打进入口）；mermaid 实体再经
+    //   loadMermaid 动态 import（vite manualChunks 独立 chunk）。cleanup 取消注册 +
+    //   dispose（清队列与缓存；disposed 后渲染器写回一律拦截）。
+    const mermaidReady = props.lazyFeatureStates?.mermaid.status === 'ready'
+    useEffect(() => {
+      if (!mermaidReady) return
+      const kernel = kernelRef.current
+      if (!kernel) return
+      // 竞态守卫：异步 import 完成前组件卸载 / mermaid 转非 ready → 不注册、不写 ref
+      let cancelled = false
+      let renderer: MermaidRenderer | null = null
+      let disposable: Disposable | null = null
+      void (async () => {
+        try {
+          const mod = await import('../lib/mermaid-renderer')
+          if (cancelled) return
+          renderer = mod.createMermaidRenderer({
+            loadMermaid: async () => {
+              const mermaidModule = await import('mermaid')
+              // mermaid 11.17.2 经 default 导出 API 对象（mermaid.d.ts：
+              // `declare const mermaid: Mermaid; export default mermaid`，含
+              // initialize/render）。MermaidLike 是路 D 注入解耦的最小结构契约，
+              // 运行时与真实 mermaid API 兼容（initialize(config) / render(id,text)）；
+              // 类型层因 MermaidConfig 与 Record<string,unknown> 的函数参数逆变差异
+              // 经断言桥接（mermaid 真实 API 即按此契约调用，见路 B 兼容矩阵实证）。
+              return mermaidModule.default as unknown as MermaidLike
+            },
+            // 初始主题取最新 props（创建前主题变化由上方 setTheme effect 兜底语义覆盖：
+            // 创建即最新值；创建后变化走 setTheme 递增 epoch）
+            theme: propsRef.current.blockTheme ?? 'default',
+            labels: propsRef.current.mermaidLabels,
+            writeErrorLog: writeRendererErrorLog,
+          })
+          const handle = renderer
+          // ★ render 闭包不捕获主题：主题经 ctx.theme 由原子块装饰层注入
+          //   （atomic-blocks.makeWidget 从 opts.blockTheme 传入）—— 主题切换只需
+          //   装饰重建 + 渲染器 setTheme，无需重建闭包。
+          disposable = kernel.registerBlockRenderer('diagram', (ctx) => handle.render(ctx))
+          mermaidRendererRef.current = renderer
+        } catch (err) {
+          // 渲染器模块加载失败：细节进主进程日志，UI 不显示（能力状态由 loadRegistry
+          // 管理；mermaid 非 ready 时块走中性占位 / 既有降级路径）
+          writeRendererErrorLog(
+            '[mermaid] renderer wiring failed: ' +
+              (err instanceof Error ? err.message : String(err)),
+          )
+        }
+      })()
+      return () => {
+        cancelled = true
+        mermaidRendererRef.current = null
+        disposable?.dispose()
+        renderer?.dispose()
+      }
+    }, [mermaidReady])
+
+    // --- ★ M4：块布局变化事件 → view.requestMeasure()（异步 SVG 填充后行高重测） ---
+    //   mermaid 渲染器写入 / 降级替换完成后在容器派发 oncepad:block-layout-changed
+    //   （bubbles），本监听在编辑器容器接收 → CM6 重测 → 后续块不与 SVG 块重叠。
+    useEffect(() => {
+      const view = viewRef.current
+      if (!view) return
+      return attachBlockLayoutMeasure(view)
+    }, [])
 
     // --- ★ M3-e：图片解析上下文 / 点击回调注入（kernel.setImage* → compartment reconfigure） ---
     //   与 lazyFeatureStates / lazyLabels 同注入方式：未注入时 widget 按空 context 解析、

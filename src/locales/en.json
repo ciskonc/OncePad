@@ -50,7 +50,11 @@
     "lightboxClose": "Close",
     "lightboxImage": "Image",
     "imageSavedToGallery": "Image saved to the note gallery (document folder is read-only)",
-    "imageInsertFailed": "Failed to insert image"
+    "imageInsertFailed": "Failed to insert image",
+    "mermaidRenderFailed": "Diagram failed to render; showing source",
+    "mermaidRenderTimeout": "Diagram render timed out; showing source",
+    "mermaidTooLong": "Source too long; showing source",
+    "mermaidQueueFull": "Render queue busy; showing source"
   },
   "notes": {
     "title": "Notes",

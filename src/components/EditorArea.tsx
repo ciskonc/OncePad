@@ -26,12 +26,16 @@ import { CodeMirrorEditor, type EditorHandle } from './CodeMirrorEditor'
 import type { FeatureSet } from '../core/kernel/contracts'
 // ★ M2-b：懒加载能力状态 / 文案类型（App → EditorArea → CodeMirrorEditor → kernel 透传）
 // ★ M3-e：图片解析上下文 / 点击回调（同透传链路）
+// ★ M4-c：块级主题类型（同透传链路：App → EditorArea → CodeMirrorEditor → kernel）
 import type {
   LazyFeatureStates,
   LazyLabels,
   ImageOpener,
   ImageContext,
+  BlockTheme,
 } from '../core/kernel/cm6/live-preview'
+// ★ M4：mermaid 降级文案类型（type-only；App i18n 生成后经本层透传至渲染器创建处）
+import type { MermaidRendererLabels } from '../lib/mermaid-renderer'
 
 // 大纲项：标题级别 + 文本 + 所在行号（App.tsx 引用此类型）
 export type OutlineItem = { level: number; text: string; line: number }
@@ -89,6 +93,10 @@ interface EditorAreaProps {
   // ★ M3-e：图片解析上下文 + 点击回调（透传给 CodeMirrorEditor → kernel，§9.1 图片）
   imageContext?: ImageContext
   imageOpener?: ImageOpener
+  // ★ M4-c：块级主题（透传给 CodeMirrorEditor → kernel.setBlockTheme；mermaid 渲染器消费）
+  blockTheme?: BlockTheme
+  // ★ M4：mermaid 降级文案（透传给 CodeMirrorEditor；渲染器创建时注入）
+  mermaidLabels?: MermaidRendererLabels
   // Toast 反馈
   toastMessage: string | null
   // 链接点击行为（direct=系统浏览器，ask=弹窗询问）
@@ -143,6 +151,8 @@ export function EditorArea(props: EditorAreaProps) {
     lazyLabels,
     imageContext,
     imageOpener,
+    blockTheme,
+    mermaidLabels,
     toastMessage,
     linkClickBehavior,
     searchMatches,
@@ -228,6 +238,8 @@ export function EditorArea(props: EditorAreaProps) {
           onImageDrop={onImageDrop}
           imageContext={imageContext}
           imageOpener={imageOpener}
+          blockTheme={blockTheme}
+          mermaidLabels={mermaidLabels}
         />
 
         {/* MD 预览区：阅读模式下显示渲染后的 HTML。

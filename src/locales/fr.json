@@ -50,7 +50,11 @@
     "lightboxClose": "Fermer",
     "lightboxImage": "Image",
     "imageSavedToGallery": "Image enregistrée dans la galerie de la note (dossier du document en lecture seule)",
-    "imageInsertFailed": "Échec de l'insertion de l'image"
+    "imageInsertFailed": "Échec de l'insertion de l'image",
+    "mermaidRenderFailed": "Échec du rendu du diagramme ; affichage du code source",
+    "mermaidRenderTimeout": "Délai de rendu dépassé ; affichage du code source",
+    "mermaidTooLong": "Code source trop long ; affichage du code source",
+    "mermaidQueueFull": "File d'attente de rendu saturée ; affichage du code source"
   },
   "notes": {
     "title": "Notes",

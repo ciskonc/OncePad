@@ -81,6 +81,14 @@ export interface LazyLabels {
 /** 原子块类型（与 atomic-blocks.ts 的 AtomicBlockKind 同构；结构类型兼容） */
 export type LazyBlockKind = 'table' | 'math' | 'diagram'
 
+/**
+ * ★ M4-c：块级主题（mermaid 主题口径 'dark' | 'default'）。
+ * core 只出现这两个字面量（不含配色语义 / 方案 id —— 方案 id → 主题的映射由
+ * UI 层 core/theme/schemes.ts 的 mermaidThemeFor() 完成，check:arch 安全）。
+ * 与 lib/mermaid-renderer.ts 的 MermaidTheme 结构兼容（同字面量联合）。
+ */
+export type BlockTheme = 'dark' | 'default'
+
 /** 块渲染上下文（渲染器入参；结构兼容 AtomicBlock） */
 export interface BlockRenderContext {
   /** 块源码（真相，decoration never transformation） */
@@ -88,6 +96,12 @@ export interface BlockRenderContext {
   kind: LazyBlockKind
   /** diagram 的语言标签（fence info，如 "mermaid"） */
   info?: string
+  /**
+   * ★ M4-c：当前块级主题（经 LivePreviewOptions.blockTheme 注入；未注入为 undefined，
+   * 渲染器可用自身缺省主题）。主题变化时 RenderedBlockWidget.eq 判定不等 → widget
+   * 重建 → 渲染器收到新 ctx.theme（渲染器闭包自身不捕获主题）。
+   */
+  theme?: BlockTheme
 }
 
 /** 块渲染器：同步返回 HTMLElement（真实渲染模块 M4/M7 落地后注册；M2 仅注册位） */
@@ -117,6 +131,12 @@ export interface LivePreviewOptions {
   lazyLabels?: LazyLabels
   /** ★ M2-b：块渲染器注册表（能力 ready 且对应 kind 已注册才显示渲染内容） */
   lazyRenderers?: BlockRendererMap
+  /**
+   * ★ M4-c：块级主题（UI 层经 kernel.setBlockTheme 注入；mermaid 渲染器经
+   * BlockRenderContext.theme 消费）。未注入时 ctx.theme 为 undefined（渲染器用
+   * 自身缺省主题），既有行为不变。
+   */
+  blockTheme?: BlockTheme
   /**
    * ★ M3-e：图片解析上下文（与 core/image/resolve.ts 的 ImageContext 同型，直接
    *   import type）。live 模式图片 widget 用它经 resolveImageSrc 解析 src。

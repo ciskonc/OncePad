@@ -50,7 +50,11 @@
     "lightboxClose": "닫기",
     "lightboxImage": "이미지",
     "imageSavedToGallery": "이미지를 메모리 갤러리에 저장했습니다(문서 폴더는 읽기 전용)",
-    "imageInsertFailed": "이미지를 삽입할 수 없습니다"
+    "imageInsertFailed": "이미지를 삽입할 수 없습니다",
+    "mermaidRenderFailed": "다이어그램 렌더링 실패, 소스를 표시합니다",
+    "mermaidRenderTimeout": "다이어그램 렌더링 시간 초과, 소스를 표시합니다",
+    "mermaidTooLong": "소스가 너무 김, 소스를 표시합니다",
+    "mermaidQueueFull": "렌더링 대기열 사용 중, 소스를 표시합니다"
   },
   "notes": {
     "title": "메모",

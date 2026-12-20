@@ -50,7 +50,11 @@
     "lightboxClose": "閉じる",
     "lightboxImage": "画像",
     "imageSavedToGallery": "画像をノートギャラリーに保存しました（ドキュメントフォルダは読み取り専用）",
-    "imageInsertFailed": "画像を挿入できませんでした"
+    "imageInsertFailed": "画像を挿入できませんでした",
+    "mermaidRenderFailed": "グラフの描画に失敗したため、ソースを表示しています",
+    "mermaidRenderTimeout": "グラフの描画がタイムアウトしたため、ソースを表示しています",
+    "mermaidTooLong": "ソースが長すぎるため、ソースを表示しています",
+    "mermaidQueueFull": "描画キューが混雑しているため、ソースを表示しています"
   },
   "notes": {
     "title": "メモ",

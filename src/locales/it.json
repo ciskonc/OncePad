@@ -50,7 +50,11 @@
     "lightboxClose": "Chiudi",
     "lightboxImage": "Immagine",
     "imageSavedToGallery": "Image salvata nella galleria della nota (la cartella del documento è in sola lettura)",
-    "imageInsertFailed": "Impossibile inserire l'immagine"
+    "imageInsertFailed": "Impossibile inserire l'immagine",
+    "mermaidRenderFailed": "Rendering del diagramma non riuscito; visualizzazione del codice sorgente",
+    "mermaidRenderTimeout": "Timeout durante il rendering; visualizzazione del codice sorgente",
+    "mermaidTooLong": "Codice sorgente troppo lungo; visualizzazione del codice sorgente",
+    "mermaidQueueFull": "Coda di rendering occupata; visualizzazione del codice sorgente"
   },
   "notes": {
     "title": "Note",

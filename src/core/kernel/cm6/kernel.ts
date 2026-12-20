@@ -80,6 +80,8 @@ import {
   type LazyBlockKind,
   type BlockRenderer,
   type BlockRendererMap,
+  // ★ M4-c：块级主题类型（mermaid 'dark' | 'default'；经 setBlockTheme 注入）
+  type BlockTheme,
   // ★ M3-e：图片点击回调类型
   type ImageOpener,
 } from './live-preview'
@@ -278,6 +280,8 @@ export class CM6EditorKernel implements IEditorKernel {
   private lazyFeatureStates: LazyFeatureStates | undefined
   private lazyLabels: LazyLabels | undefined
   private blockRenderers: BlockRendererMap = {}
+  // ★ M4-c：块级主题镜像（UI 层经 setBlockTheme 注入；mermaid 渲染器经 ctx.theme 消费）
+  private blockTheme: BlockTheme | undefined
   // ★ M3-e：图片解析上下文 / 点击回调镜像（经 livePreviewCompartment 注入）
   private imageContext: ImageContext | undefined
   private imageOpener: ImageOpener | undefined
@@ -683,6 +687,22 @@ export class CM6EditorKernel implements IEditorKernel {
   }
 
   /**
+   * ★ M4-c：注入块级主题（'dark' | 'default'；UI 层经 core/theme/schemes.ts 的
+   * mermaidThemeFor(配色方案) 计算后传入；core 不出现配色方案 id / 文案）。
+   * 与 setLazyLabels 同型：disposed 守卫 + 存快照 + 经 livePreviewCompartment
+   * reconfigure 触发原子块装饰重建（rebuildForOptions，不重新扫描全文档）→
+   * RenderedBlockWidget.eq 判不等 → 渲染器收到新 ctx.theme。
+   */
+  setBlockTheme(theme: BlockTheme): void {
+    // ★ C1 同口径：kernel 已 dispose → 静默忽略（避免 applyTr → get state()
+    //   复活幽灵 EditorState）。
+    if (this.disposed) return
+    this.blockTheme = theme
+    this.livePreviewOptions = { ...this.livePreviewOptions, blockTheme: this.blockTheme }
+    this.commitLivePreviewOptions()
+  }
+
+  /**
    * 块渲染器注册位 —— render 同步返回 HTMLElement（M2 无真实渲染器，注册位先行；
    * M4 mermaid / M7 katex 落地后由 UI 注入）。重复注册同 kind 覆盖；
    * 返回 Disposable 撤销注册（撤销后该 kind 即使 ready 也回中性源码占位）。
@@ -771,6 +791,8 @@ export class CM6EditorKernel implements IEditorKernel {
     this.blockRenderers = {}
     this.lazyFeatureStates = undefined
     this.lazyLabels = undefined
+    // ★ M4-c：块级主题注入位清理
+    this.blockTheme = undefined
     // ★ M3-e：图片注入位清理
     this.imageContext = undefined
     this.imageOpener = undefined

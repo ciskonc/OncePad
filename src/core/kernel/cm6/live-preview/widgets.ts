@@ -221,7 +221,11 @@ export class RenderedBlockWidget extends WidgetType {
       other.render === this.render &&
       other.ctx.source === this.ctx.source &&
       other.ctx.kind === this.ctx.kind &&
-      other.ctx.info === this.ctx.info
+      other.ctx.info === this.ctx.info &&
+      // ★ M4-c：主题参与复用判定 —— 主题切换后 widget 必须重建（渲染器收到新
+      //   ctx.theme 才能按新主题渲染 / 取消旧主题任务）。缺 undefined 与显式值
+      //   视为不同（与其余字段的全等口径一致）。
+      other.ctx.theme === this.ctx.theme
     )
   }
 

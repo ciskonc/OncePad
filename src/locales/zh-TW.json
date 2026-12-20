@@ -50,7 +50,11 @@
     "lightboxClose": "關閉",
     "lightboxImage": "圖片",
     "imageSavedToGallery": "圖片已存入筆記圖庫（文件目錄為唯讀）",
-    "imageInsertFailed": "圖片插入失敗"
+    "imageInsertFailed": "圖片插入失敗",
+    "mermaidRenderFailed": "圖表渲染失敗，已顯示原始碼",
+    "mermaidRenderTimeout": "圖表渲染超時，已顯示原始碼",
+    "mermaidTooLong": "原始碼過長，已顯示原始碼",
+    "mermaidQueueFull": "渲染佇列繁忙，已顯示原始碼"
   },
   "notes": {
     "title": "筆記",

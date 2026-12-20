@@ -18,7 +18,7 @@ import { SettingsPanel, type SettingsTab, type ShortcutTarget } from './componen
 // v1.4.2 → M1 前置 7（§3.3 色值单一数据源）：配色方案 → WCO 原生窗口按钮配色的
 // 唯一数据源 = core/theme/schemes.ts（原 SCHEME_WCO_COLORS 手写表已收敛为
 // wcoColorsFor()，8 套方案值逐项一致；default 返回 null → 走日/夜主题 fallback）
-import { COLOR_SCHEMES, wcoColorsFor, wcoFallbackFor, type ColorSchemeId } from './core/theme/schemes'
+import { COLOR_SCHEMES, wcoColorsFor, wcoFallbackFor, mermaidThemeFor, type ColorSchemeId } from './core/theme/schemes'
 import { DEFAULT_TAG_COLOR } from './core/theme/note-colors'
 import { NotesPanel, type NoteFilter } from './components/NotesPanel'
 import { EditorArea, type OutlineItem } from './components/EditorArea'
@@ -29,7 +29,13 @@ import { extFromImageFile, baseNameFromImageFile, insertImageRefs } from './lib/
 import { SearchReplacePanel } from './components/SearchReplacePanel'
 import { useSearchReplace } from './hooks/useSearchReplace'
 // ★ M1 ⑥：静默懒加载入口（探测 → 规划 → 动态 import，§7.1 / §24.4 前置 9）
-import { useFeatureLazyLoad, type LazyFeatureId } from './hooks/useFeatureLazyLoad'
+import { useFeatureLazyLoad, type LazyFeatureId, type LazyFeatureState, type LazyFeatureStates } from './hooks/useFeatureLazyLoad'
+// ★ M4-a：loader 失败收敛包装（P2-1）—— 细节进主进程日志，UI 只收固定通用码
+import {
+  convergeLoaderFailure,
+  writeRendererErrorLog,
+  LAZY_LOAD_GENERIC_ERROR,
+} from './lib/lazy-load-convergence'
 import { ExternalChangeDialog } from './components/ExternalChangeDialog'
 import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFilesPalette'
 
@@ -46,6 +52,13 @@ import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFil
 // ============================================================================
 const LAZY_LOADERS: Partial<Record<LazyFeatureId, () => Promise<unknown>>> = {
   image: () => import('./components/Lightbox'),
+  // ★ M4-a：mermaid loader —— 动态 import 路 D 渲染器模块（lib/mermaid-renderer，
+  //   独立 chunk）。失败收敛包装（P2-1）：动态 import 失败时细节经
+  //   writeRendererErrorLog 进主进程日志，仅抛固定通用码 'lazy-load-failed'
+  //   （不含 path/URL/盘符/node_modules）；UI 侧据此投影为既有本地化文案。
+  mermaid: convergeLoaderFailure('mermaid', () => import('./lib/mermaid-renderer'), {
+    writeErrorLog: writeRendererErrorLog,
+  }),
 }
 const Lightbox = lazy(() => import('./components/Lightbox'))
 
@@ -266,6 +279,29 @@ function App() {
     () => ({ loading: t('editor.lazyLoading'), failed: t('editor.lazyLoadFailed') }),
     [t],
   )
+  // ★ M4：mermaid 降级文案（失败 / 超时 / 超长 / 队列满；App i18n 生成后注入渲染器
+  //   创建处；core 与 lib 均不含用户可见文案，11 份 locale 同步）。
+  const mermaidLabels = useMemo(
+    () => ({
+      failed: t('editor.mermaidRenderFailed'),
+      timeout: t('editor.mermaidRenderTimeout'),
+      tooLong: t('editor.mermaidTooLong'),
+      queueFull: t('editor.mermaidQueueFull'),
+    }),
+    [t],
+  )
+  // ★ M4-a P2-1：loader 失败通用码投影 —— reason === 'lazy-load-failed' 的条目剥掉
+  //   reason（细节只在主进程日志），UI 只显示既有本地化 editor.lazyLoadFailed「加载
+  //   失败」，不拼接原始 message/path。status 保持不变（failed 仍是 failed）。
+  const projectedLazyStates = useMemo<LazyFeatureStates>(() => {
+    const project = (s: LazyFeatureState): LazyFeatureState =>
+      s.reason === LAZY_LOAD_GENERIC_ERROR ? { status: s.status } : s
+    return {
+      mermaid: project(lazyFeatureStates.mermaid),
+      katex: project(lazyFeatureStates.katex),
+      image: project(lazyFeatureStates.image),
+    }
+  }, [lazyFeatureStates])
   // ★ M3-d：lightbox 状态（点击图片打开；null = 关闭）。src/alt 取自被点的 <img>。
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null)
   const closeLightbox = useCallback(() => setLightboxImage(null), [])
@@ -465,6 +501,14 @@ function App() {
     themeMode === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themeMode
   // 有效配色方案：日间/夜间各一个，按当前有效模式取用（Telegram 日夜双配色模型）
   const effectiveScheme: string = effectiveMode === 'light' ? dayScheme : nightScheme
+  // ★ M4-c：mermaid 主题 —— 配色方案 id → 'dark' | 'default'（core/theme/schemes.ts
+  //   mermaidThemeFor 单一来源；亮色方案 purewhite/solarizedLight → 'default'，其余
+  //   深色 → 'dark'）。经 EditorArea → CodeMirrorEditor → kernel.setBlockTheme 注入，
+  //   mermaid 渲染器随主题切换重渲染。
+  const mermaidTheme = useMemo(
+    () => mermaidThemeFor(effectiveScheme as ColorSchemeId),
+    [effectiveScheme],
+  )
 
   // 跟随系统模式：监听系统亮暗偏好变化
   useEffect(() => {
@@ -3051,10 +3095,12 @@ function App() {
           onZoom={adjustFontSize}
           onToggleLivePreview={handleToggleLivePreview}
           onFeaturesDetected={onFeaturesDetected}
-          lazyFeatureStates={lazyFeatureStates}
+          lazyFeatureStates={projectedLazyStates}
           lazyLabels={lazyLabels}
           imageContext={imageContext}
           imageOpener={imageOpener}
+          blockTheme={mermaidTheme}
+          mermaidLabels={mermaidLabels}
           toastMessage={toastMessage}
           showLineNumbers={showLineNumbers}
           lineNumberMode={lineNumberMode}
