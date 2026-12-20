@@ -39,6 +39,9 @@ import {
 // ★ KaTeX Batch 1 / 方案 §1.4.1（安全 P1）：单文档公式数量门禁共享真源
 //   （与预览 renderMarkdown 的 isMathBudgetAllowed 同一函数/常量；live 与预览同口径）
 import { countMathTokens, MAX_MATH_TOKENS } from './core/math/scan'
+// ★ KaTeX Batch 2（方案 v3 §4.5）：预览渲染器实例 / DI 契约类型（type-only；运行时
+//   渲染器经动态 import('./lib/katex-renderer') + import('katex')，不进首屏静态链）
+import type { KatexRenderer, KatexLike } from './lib/katex-renderer'
 import { ExternalChangeDialog } from './components/ExternalChangeDialog'
 import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFilesPalette'
 
@@ -331,6 +334,59 @@ function App() {
   //   setMathBudgetExceeded → 行内层零替换 + 原子块 math 中性源码占位（live 与预览
   //   同语义：全部字面/源码，不渲前 N 个）。
   const mathBudgetAllowed = useMemo(() => countMathTokens(text) <= MAX_MATH_TOKENS, [text])
+  // ★ KaTeX Batch 2（方案 v3 §4.5）：预览渲染器实例 —— 与 CodeMirrorEditor 内 live
+  //   渲染器相互独立，共用同一 createKatexRenderer 工厂 / katex 模块缓存 / CSS 字体；
+  //   LRU **不共享** —— 有意取舍（P2⑤：避免跨组件生命周期耦合；缓存总量 2×100 有界、
+  //   各自 dispose）。null = 未就绪 / 失败 / 加载中 → 预览保持字面（renderedHtml 的
+  //   math 选项为 undefined）。
+  const [katexPreviewRenderer, setKatexPreviewRenderer] = useState<KatexRenderer | null>(null)
+  //   预览渲染器创建：katex ready 时动态 import 渲染器模块 + katex 实体（命中
+  //   LAZY_LOADERS.katex 已预取的 chunk），createKatexRenderer 写 state；renderedHtml
+  //   经 useMemo 依赖重算。cleanup 取消 + dispose；cancelled 竞态守卫（import 完成前
+  //   组件卸载 / katex 转非 ready → 不写 state）。
+  const katexPreviewReady = lazyFeatureStates.katex.status === 'ready'
+  useEffect(() => {
+    if (!katexPreviewReady) return
+    let cancelled = false
+    let renderer: KatexRenderer | null = null
+    void (async () => {
+      try {
+        const [rendererMod, katexMod] = await Promise.all([
+          import('./lib/katex-renderer'),
+          import('katex'),
+        ])
+        if (cancelled) return
+        renderer = rendererMod.createKatexRenderer({
+          // katex 0.19 经 default 导出 API 对象（含 renderToString）；KatexLike 是注入
+          // 解耦的最小结构契约，运行时兼容；类型层因参数逆变差异经断言桥接（同 Batch 1
+          // CodeMirrorEditor 的 mermaid/katex 接线）。
+          katex: (katexMod.default ?? katexMod) as unknown as KatexLike,
+          // 初始 labels 取最新 katexLabels（创建前的变化由下方 setLabels effect 兜底：
+          // 创建即最新值；创建后变化走 setLabels，不重建）
+          labels: katexLabels,
+          writeErrorLog: writeRendererErrorLog,
+        })
+        setKatexPreviewRenderer(renderer)
+      } catch (err) {
+        // 渲染器模块加载失败：细节进主进程日志，UI 不显示（预览保持字面；能力状态由
+        // loadRegistry 管理）
+        writeRendererErrorLog(
+          '[katex] preview renderer wiring failed: ' +
+            (err instanceof Error ? err.message : String(err)),
+        )
+      }
+    })()
+    return () => {
+      cancelled = true
+      setKatexPreviewRenderer(null)
+      renderer?.dispose()
+    }
+  }, [katexPreviewReady])
+  //   语言切换 → 预览渲染器 setLabels（降级文案随新语言刷新；与 live 渲染器 setLabels
+  //   同型，不重建 —— 方案 §4.5）。
+  useEffect(() => {
+    katexPreviewRenderer?.setLabels(katexLabels)
+  }, [katexPreviewRenderer, katexLabels])
   // ★ M4-a P2-1：loader 失败通用码投影 —— reason === 'lazy-load-failed' 的条目剥掉
   //   reason（细节只在主进程日志），UI 只显示既有本地化 editor.lazyLoadFailed「加载
   //   失败」，不拼接原始 message/path。status 保持不变（failed 仍是 failed）。
@@ -2479,14 +2535,24 @@ function App() {
     // ★ M3-b：图片 src 解析上下文（m3-plan §1.4）——外部文档按 docPath 把相对/绝对
     //   图片路径解析为 oncepad-img://doc/…；内部便签 docPath=null（相对路径原样，
     //   内部图库引用本就是 oncepad-img://note/… 原样透传）。Lightbox 接线属 M3-d。
+    // ★ KaTeX Batch 2（方案 v3 §4.5）：预览数学 —— 渲染器就绪时传 math 选项（math-plugin
+    //   占位 + renderToHtml 已净化产物后置注入）；未就绪 / 失败 / planned → undefined →
+    //   数学规则不注册 → 全部字面（无 loading 占位；§4.8）。数量门禁由 renderMarkdown
+    //   内部判定（isMathBudgetAllowed，与 live 同一真源），超阈值 → 全部字面（all-or-nothing）。
+    const previewRenderer = katexPreviewRenderer
     return renderMarkdown(text, {
       breaks: !typoraBlankLine,
       // ★ M3-e：复用与编辑内核**同一** imageContext 引用（上方 useMemo 稳定；预览渲染
       //   与 live 模式图片 widget 的解析口径一致）。依赖数组已覆盖其源字段
       //   fileInfo?.filePath / currentNoteId，imageContext 是它们的纯函数 → 重算时机等价。
       imageContext,
+      math: previewRenderer
+        ? { render: (tex, display) => previewRenderer.renderToHtml(tex, display) }
+        : undefined,
     })
-  }, [editorMode, text, typoraBlankLine, fileInfo?.filePath, currentNoteId])
+    // ★ KaTeX Batch 2 依赖：katexPreviewRenderer（就绪 → 重算渲染出 .katex）、katexLabels
+    //   （语言切换重算；照 M4 P2-③ 同型）。
+  }, [editorMode, text, typoraBlankLine, fileInfo?.filePath, currentNoteId, katexPreviewRenderer, katexLabels])
 
   // ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js）。
   //   v1.3.2 曾在预览态用 mark.js 做高亮 + scrollIntoView，M0b 移除 mark.js 后

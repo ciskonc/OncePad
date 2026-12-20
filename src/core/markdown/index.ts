@@ -1,6 +1,10 @@
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
 import { resolveImageSrc, type ImageContext } from '../image/resolve'
+// ★ KaTeX Batch 2 路 D（方案 v3 §4.4）：预览数学 —— 数量门禁共享真源（与 live 行内层
+//   同一函数/常量，all-or-nothing）+ markdown-it 数学规则插件（占位后置注入）。
+import { isMathBudgetAllowed } from '../math/scan'
+import { createMathPlugin, type MathToken, type MathPluginEnv } from './math-plugin'
 
 // ★ M3-b：DOMPurify URI 白名单（设计书 §20.5 P6 实测正则；m3-plan §1.4）
 // - 保留 http/https/ftp 与常见协议，新增 oncepad-img:（图片协议，§9.1）；
@@ -25,8 +29,9 @@ const SANITIZE_OPTIONS = {
 //   markdown-it 的 breaks 配置，避免"Enter 插什么"与"渲染怎么断"不一致：
 //   - breaks=true（默认，v1 习惯）：单换行渲染为 <br>（配合 Enter 插单个 \n）；
 //   - breaks=false（Typora 式）：仅空行分段（配合 Enter 插空行 \n\n）。
-// 两实例缓存（MarkdownIt 的 breaks 是构造期选项，不可变）。
-function createMarkdownIt(breaks: boolean): MarkdownIt {
+// 实例缓存（MarkdownIt 的 breaks 是构造期选项，不可变）。
+// ★ KaTeX Batch 2：增 math 参数 —— 是否注册数学规则插件（math-plugin）。
+function createMarkdownIt(breaks: boolean, math: boolean): MarkdownIt {
   const md = new MarkdownIt({
     breaks,
     html: false,
@@ -79,12 +84,21 @@ function createMarkdownIt(breaks: boolean): MarkdownIt {
     return self.renderToken(tokens, idx, options)
   }
 
+  // ★ KaTeX Batch 2 路 D：数学规则插件（math-plugin）—— 仅 math=true 时注册。
+  //   注册顺序在 data-source-line / image 规则之后（math_inline / math_block 是
+  //   新规则名，不覆盖既有；块规则 alt:['paragraph'] 中断段落见 math-plugin.ts）。
+  //   是否注册由 renderMarkdown 按数量门禁选择实例决定（超门禁 → 无数学实例 → 字面）。
+  if (math) md.use(createMathPlugin())
+
   return md
 }
 
-/** breaks=true（v1 习惯，默认）与 breaks=false（Typora 式）两实例 */
-const mdBreaks = createMarkdownIt(true)
-const mdNoBreaks = createMarkdownIt(false)
+/** 无数学规则两实例（缺省路径；与 Batch 2 前输出逐字节一致 —— 既有测试锁定） */
+const mdBreaks = createMarkdownIt(true, false)
+const mdNoBreaks = createMarkdownIt(false, false)
+/** ★ KaTeX Batch 2：带数学规则两实例（opts.math 存在且数量门禁通过时使用） */
+const mdBreaksMath = createMarkdownIt(true, true)
+const mdNoBreaksMath = createMarkdownIt(false, true)
 
 export interface RenderMarkdownOptions {
   /**
@@ -99,14 +113,102 @@ export interface RenderMarkdownOptions {
    * 经 resolveImageSrc 规则 2 原样透传）。未传时等价 { docPath: null, noteId: null }。
    */
   imageContext?: ImageContext
+  /**
+   * ★ KaTeX Batch 2 路 D（方案 v3 §4.4）：同步数学渲染（预览用）。
+   * render(tex, display) 返回**已净化**的 KaTeX HTML 串（= lib/katex-renderer 的
+   * renderToHtml；超长/失败时返回安全回退串 .katex-preview-fallback）。缺省 / 超数量
+   * 门禁（isMathBudgetAllowed）时本选项不生效（数学规则不注册 → 全部字面，既有
+   * 行为；all-or-nothing，不渲前 N 个，方案 §1.4.1 安全 P1）。
+   */
+  math?: { render: (tex: string, display: boolean) => string }
 }
 
 // 渲染 Markdown 为净化后的 HTML（使用 DOMPurify 防 XSS）
 // 每个 HTML 元素都带有 data-source-line 属性，记录对应的源码行号
 export function renderMarkdown(text: string, opts: RenderMarkdownOptions = {}): string {
-  const md = (opts.breaks ?? true) ? mdBreaks : mdNoBreaks
-  const html = md.render(text, { imageContext: opts.imageContext })
-  return DOMPurify.sanitize(html, SANITIZE_OPTIONS)
+  const useBreaks = opts.breaks ?? true
+  // ★ KaTeX Batch 2 数量门禁（方案 §1.4.1 / §4.4，安全 P1）：opts.math 存在且
+  //   isMathBudgetAllowed(text)（与 live 行内层 / detect 同一函数/常量，
+  //   MAX_MATH_TOKENS=150）才启用数学规则；超阈值 → 无数学实例 → 全部字面
+  //   （all-or-nothing，不创建占位、不调 render）。
+  const mathOn = opts.math !== undefined && isMathBudgetAllowed(text)
+  const md = mathOn
+    ? (useBreaks ? mdBreaksMath : mdNoBreaksMath)
+    : (useBreaks ? mdBreaks : mdNoBreaks)
+  const env: MathPluginEnv & { imageContext?: ImageContext } = { imageContext: opts.imageContext }
+  if (mathOn) env.__mathTokens = []
+  const html = md.render(text, env)
+  const sanitized = DOMPurify.sanitize(html, SANITIZE_OPTIONS)
+  // ★ 方案 A 后置注入（DOMPurify 之后）：把占位替换为 renderToHtml 产物（已净化）。
+  //   缺省 math / 超门禁 / 无占位 → 直接返回 sanitized（与既有路径逐字节一致）。
+  const tokens = env.__mathTokens
+  if (mathOn && opts.math && tokens && tokens.length > 0) {
+    return injectMathHtml(sanitized, tokens, opts.math.render)
+  }
+  return sanitized
+}
+
+/**
+ * ★ KaTeX Batch 2 路 D（方案 v3 §4.4 方案 A 后置注入；内部 helper，导出供
+ * preview-math.test 直测越界/伪造占位）：把 DOMPurify 净化串里的数学占位
+ * （[data-math-idx]）替换为 opts.math.render 产物（已净化 HTML）。
+ *
+ * - 占位 idx → tokens[idx]；越界 / 非数字 / 无对应 token → 安全移除占位（不抛错，
+ *   伪造防护，方案 §4.4）；
+ * - render 抛异常 / 空产物 → 回退源码文本 span（.katex-preview-fallback，textContent
+ *   构建，保留 data-source-line），整页不失败（方案 §4.8）；
+ * - 块占位 data-source-line 转移到渲染产物首个 Element（编辑/预览行号映射不丢）；
+ * - 安全写入：renderToHtml 产物已经 sanitizeKatexHtml 净化，再经 DOMParser('text/html')
+ *   + importNode 搬入（绝不用 innerHTML 注入未净化内容）；sanitized 入参本身已过
+ *   预览 DOMPurify（可信），故 container.innerHTML = sanitized 解析占位安全。
+ */
+export function injectMathHtml(
+  sanitized: string,
+  tokens: readonly MathToken[],
+  render: (tex: string, display: boolean) => string,
+): string {
+  const container = document.createElement('div')
+  container.innerHTML = sanitized
+  const phs = container.querySelectorAll('[data-math-idx]')
+  for (const ph of Array.from(phs)) {
+    const idxRaw = ph.getAttribute('data-math-idx')
+    const idx = idxRaw === null ? NaN : Number(idxRaw)
+    // 越界 / 非数字 / 无对应 token → 安全移除占位（不抛错；伪造防护）
+    const token =
+      Number.isInteger(idx) && idx >= 0 && idx < tokens.length ? tokens[idx] : undefined
+    const sourceLine = ph.getAttribute('data-source-line')
+    if (!token) {
+      ph.remove()
+      continue
+    }
+    // renderToHtml 产物（已净化）→ DOMParser + importNode 安全写入
+    let nodes: Node[] = []
+    try {
+      const html = render(token.tex, token.display)
+      const parsed = new DOMParser().parseFromString(html, 'text/html')
+      for (let child = parsed.body.firstChild; child; child = child.nextSibling) {
+        nodes.push(document.importNode(child, true))
+      }
+    } catch {
+      nodes = []
+    }
+    if (nodes.length === 0) {
+      // render 抛异常 / 空产物 → 回退源码文本（保留 data-source-line）
+      const fallback = document.createElement('span')
+      fallback.className = 'katex-preview-fallback'
+      fallback.textContent = token.tex
+      if (sourceLine !== null) fallback.setAttribute('data-source-line', sourceLine)
+      ph.replaceWith(fallback)
+      continue
+    }
+    // 块占位 data-source-line 转移到渲染产物首个 Element（行号映射不丢）
+    if (sourceLine !== null) {
+      const firstEl = nodes.find((n) => n.nodeType === 1)
+      if (firstEl) (firstEl as Element).setAttribute('data-source-line', sourceLine)
+    }
+    ph.replaceWith(...nodes)
+  }
+  return container.innerHTML
 }
 
 // 检测文本是否包含 Markdown 语法特征
