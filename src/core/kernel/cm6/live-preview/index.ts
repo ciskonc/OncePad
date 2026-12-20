@@ -35,6 +35,9 @@ export {
   //   core/image/resolve 的 ImageContext，单一来源；UI 层经本出口统一引用）
   type ImageOpener,
   type ImageContext,
+  // ★ KaTeX Batch 1 路 C：行内数学渲染器类型（UI 层经 kernel.setInlineMathRenderer 注入）
+  type InlineMathRenderer,
+  type InlineMathRenderers,
 } from './options'
 export {
   // ★ M3-e：live 模式内联图片 widget（Image 节点 → Decoration.replace）
@@ -48,6 +51,16 @@ export {
   type ImageNode,
   type ImageFieldState,
 } from './image-deco'
+export {
+  // ★ KaTeX Batch 1 路 C：行内数学识别 + 装饰 StateField（U5 同规则；不进 atomicRanges；
+  //   替换前提 = katex ready + 行内渲染器注入 + !mathBudgetExceeded）
+  inlineMathField,
+  findInlineMath,
+  computeRevealedMath,
+  InlineMathWidget,
+  type InlineMathNode,
+  type InlineMathFieldState,
+} from './inline-math-deco'
 export {
   findAtomicBlocks,
   computeRevealedBlocks,
