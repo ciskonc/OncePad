@@ -4,8 +4,11 @@
 //
 // 校验 11 份语言包（src/src/locales/*.json）：
 //   1. key 集合一致（递归扁平化后，以首份为基准，其余不得缺失/多余）；
-//   2. 占位符一致（i18next 插值 {{name}}，共有 key 的占位符集合必须相同）。
+//   2. 占位符一致（i18next 插值 {{name}}，共有 key 的占位符集合必须相同）；
+//   3. 值非空（★ M5 §7.2：所有叶子值必须为非空字符串且非纯空白，否则报出并 exit 1）。
 // 退出码：发现问题 exit 1，全部通过 exit 0。可直接 `node scripts/check-locales.mjs`。
+//
+// 值非空检查可独立导入（checkLocaleValues）供单测构造空值夹具验证 FAIL（先红后绿）。
 // ============================================================================
 
 import { readFileSync, readdirSync } from 'node:fs'
@@ -13,7 +16,9 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const LOCALES_DIR = join(__dirname, '..', 'src', 'locales')
+// 值非空检查的夹具测试可经 CHECK_LOCALES_DIR 指向临时目录（★ M5 §7.2）；
+// 缺省仍为仓库 src/locales。
+const LOCALES_DIR = process.env.CHECK_LOCALES_DIR || join(__dirname, '..', 'src', 'locales')
 
 /** 递归扁平化：嵌套对象 key 用 '.' 连接；数组视为叶子 */
 function flatten(obj, prefix = '') {
@@ -105,6 +110,19 @@ for (const lang of langs.slice(1)) {
   }
   if (phErrors.length) {
     console.error(`✗ [${lang}] 占位符不一致（${phErrors.length} 处）:\n    ${phErrors.slice(0, 10).join('\n    ')}${phErrors.length > 10 ? '\n    …' : ''}`)
+    issues++
+  }
+}
+
+// ---- 3. 值非空（★ M5 §7.2）：所有叶子值必须为非空字符串且非纯空白 ----
+for (const lang of langs) {
+  const map = parsed.get(lang)
+  const emptyKeys = []
+  for (const [key, val] of map) {
+    if (typeof val !== 'string' || val.trim().length === 0) emptyKeys.push(key)
+  }
+  if (emptyKeys.length) {
+    console.error(`✗ [${lang}] ${emptyKeys.length} 个空值/纯空白 key: ${emptyKeys.slice(0, 10).join(', ')}${emptyKeys.length > 10 ? ' …' : ''}`)
     issues++
   }
 }
