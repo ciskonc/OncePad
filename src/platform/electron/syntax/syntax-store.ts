@@ -96,12 +96,34 @@ export function createSyntaxStore (options: SyntaxStoreOptions): SyntaxStore {
 
   // --- 单条目 source 校验（非法 → invalid 码，强制停用）---------------------
   function validateEntrySource (source: unknown): { valid: boolean; entry?: SyntaxEntry; invalidCode?: string } {
+    // P1-2：非对象 source（缺失/null/字符串）提前判 invalid——避免 validateSyntaxPackage
+    // 对 undefined 走 safeStringify→undefined→utf8ByteLength(undefined) 抛 TypeError 锁死存储
+    if (!isPlainObject(source)) {
+      return { valid: false, invalidCode: SyntaxErrorCode.TYPE }
+    }
     const v = validateSyntaxPackage(source, validateOpts)
     if (!v.ok) {
       // 取首个问题的码作为 invalid 标识（结构化，不拼句子）
       return { valid: false, invalidCode: v.issues[0]?.code ?? SyntaxErrorCode.TYPE }
     }
     return { valid: true, entry: undefined }
+  }
+
+  /**
+   * P1-2：缺 source / source 非对象条目的安全占位 source。
+   * 保证 read() 产出的每个 SyntaxEntry.source 都是对象（含稳定 id/name/version），
+   * 使 upsert/update/remove 的 `e.source.id` 与面板渲染全链路不抛 TypeError；
+   * 占位 id 带索引保证唯一（remove 精确、面板 React key 不冲突），且正常包 id 格式
+   * RE_ID（^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$）不含下划线，故 __invalid_N 不撞正常包。
+   * 占位条目必带 invalid 码 + 强制停用（read() 调用处保证）。
+   */
+  function placeholderSource (index: number): SyntaxPackageSource {
+    return {
+      schemaVersion: SYNTAX_SCHEMA_VERSION,
+      id: `__invalid_${index}`,
+      name: '(invalid)',
+      version: '0.0.0',
+    }
   }
 
   // --- 整文件读取 + 校验 -----------------------------------------------------
@@ -139,8 +161,13 @@ export function createSyntaxStore (options: SyntaxStoreOptions): SyntaxStore {
     for (const item of raw.packages) {
       if (!isPlainObject(item)) continue
       const e = item as Record<string, unknown>
+      // P1-2：source 缺失/非对象时用安全占位（保证全链路 e.source.id 访问不抛 TypeError）；
+      // 占位索引取 packages.length（push 前单调递增 → 各占位 id 唯一，remove/key 不冲突）
+      const safeSource: SyntaxPackageSource = isPlainObject(e.source)
+        ? (e.source as unknown as SyntaxPackageSource)
+        : placeholderSource(packages.length)
       const base: SyntaxEntry = {
-        source: e.source as SyntaxPackageSource,
+        source: safeSource,
         enabled: e.enabled === true,
         values: isPlainObject(e.values) ? (e.values as SyntaxSettingValues) : {},
         installedAt: typeof e.installedAt === 'string' ? e.installedAt : '',

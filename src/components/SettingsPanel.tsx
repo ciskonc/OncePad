@@ -265,6 +265,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const tabsRef = useRef<HTMLDivElement>(null)
   const tabsIndicatorRef = useRef<HTMLDivElement>(null)
   const [managementSubTab, setManagementSubTab] = useState<'workspace' | 'tag' | 'advanced' | 'fileAssociation' | 'syntaxPacks'>('workspace')
+  // P1-2：语法包 ErrorBoundary 重置键——存储重置成功后递增，强制重建 ErrorBoundary（清 failed 态恢复面板）
+  const [syntaxResetKey, setSyntaxResetKey] = useState(0)
   // v1.1.1：异常日志路径（设置→管理→高级中显示，用户可快速跳转到日志目录）
   const [logsPath, setLogsPath] = useState('')
 
@@ -1353,9 +1355,25 @@ export function SettingsPanel(props: SettingsPanelProps) {
             )}
             {managementSubTab === 'syntaxPacks' && (
               <SyntaxPacksErrorBoundary
+                key={syntaxResetKey}
                 fallback={
                   <div className="settings-item">
                     <div className="setting-description">{t('settings.syntax.errIo')}</div>
+                    {/* P1-2：ErrorBoundary 兜底提供「重置存储」出口——点击调 reset 清空损坏存储，
+                        重拉运行态并重建 ErrorBoundary（key 递增清 failed 态）恢复面板 */}
+                    <div style={{ marginTop: 8 }}>
+                      <button
+                        className="btn-secondary"
+                        onClick={() => {
+                          void window.electronAPI?.syntax?.reset().then(() => {
+                            void props.onSyntaxRefresh?.()
+                            setSyntaxResetKey((k) => k + 1)
+                          })
+                        }}
+                      >
+                        {t('settings.syntax.resetAllBtn')}
+                      </button>
+                    </div>
                   </div>
                 }
               >
