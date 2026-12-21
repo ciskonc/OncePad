@@ -3,7 +3,7 @@
  *
  * 懒加载（随设置面板/预览懒 chunk，不进主 CSS 首屏）。
  * **零色值字面量**：只用现有主题语义变量（var(--…)），不写 #hex / rgb() /
- * rgba() / hsl() / 命名色值（check:arch ②c 对 src/**/*.css 零容忍；transparent
+ * rgba() / hsl() / 命名色值（check:arch ②c 对 src 下 .css 文件零容忍；transparent
  * 为「全透明」关键字，非色值，M1 收尾决策）。
  * 选择器只用宿主类（N-2）：op-container / op-container-title / op-tone-* /
  * op-block-*（仅结构占位，样式由 tone 类承担）/ op-syn-inline / op-inline-* /
