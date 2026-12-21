@@ -16,6 +16,7 @@
 import type MarkdownIt from 'markdown-it'
 import { createBaseMarkdownIt } from '../markdown/engine'
 import { createSyntaxBlocksPlugin } from './blocks-plugin'
+import { createSyntaxInlinePlugin } from './inline-plugin'
 import type { RuntimeBlockRule, RuntimeInlineRule } from './types'
 
 const instanceCache = new Map<string, MarkdownIt>()
@@ -71,7 +72,11 @@ export function getFinalInstance (
   if (blocks.length > 0) {
     md.use(createSyntaxBlocksPlugin({ blocks }))
   }
-  // M5-2b：if (inlineRules.length > 0) md.use(createSyntaxInlinePlugin({ rules: inlineRules, ... }))
+  // M5-2b-2：行内装饰插件（查表，不执行用户正则）；env.__opSyntax 由
+  // preview-renderer 在 render 时注入（tables/values/rules/metrics）。
+  if (inlineRules.length > 0) {
+    md.use(createSyntaxInlinePlugin({ rules: inlineRules }))
+  }
   instanceCache.set(key, md)
   return md
 }
