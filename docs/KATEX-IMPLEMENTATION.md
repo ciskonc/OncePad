@@ -1,6 +1,6 @@
 # OncePad v2 · KaTeX 实施记录（数学公式）
 
-> 状态：**Batch 1 + Batch 2 实施完成并落主线（main = `2569249`）；L2 r2 22/23 PASS（K15 未验证，非 KaTeX 引入）；两席对抗审查 PASS（无 P0/P1）；待用户终审与推送授权**（2026-12-21）
+> 状态：**Batch 1 + Batch 2 实施完成并落主线（main = `2569249`）；L2 r2 22/23 PASS；两席对抗审查 PASS（无 P0/P1）；2026-12-21 遗留项收尾完成（K15 已修复并经 L2 r3 真实 Electron 复验 PASS、`injectMathHtml` @internal 标注、占位清理、woff2 归因订正、mermaid 嵌套 katex 登记已接受风险、§9 八项待决全部已决，见 §七）；分支 `fix/katex-leftover` 待 lead 派 L2 验证者复验后推 fork**（2026-12-21）
 > 规格：设计书 `docs/architecture-v2-design.md` §8.2 / §16 M7 行 / §18 D13；方案 `docs/working/plan-katex-v3-20261221.md`（§1.2 统一扫描、§1.4.1 数量门禁、§3 live 设计、§4 预览模式、§9 用户裁决）
 > 证据：Batch 0 实测索引 `05_CACHE/agent_ws/oncepad/compat-matrix-oncepad_20261220-1819/out/katex-batch0/MANIFEST.md`（权威数据 `out/20261221-004055/phaseA-results.json`）；L2 证据 `05_CACHE/agent_ws/oncepad/l2-katex-r1_20261221-0246/out/`；主线门禁 `05_CACHE/agent_ws/oncepad/fix-katex-l2r1_20261221-0341/out/main-gate.log`、`integrate-katex-b1_20261221-0151/verify-gate{,-b2}.log`；用户裁决 `docs/working/user-decisions-20261220.md`
 > 说明：KaTeX 的 L2 r2 与两席审查**记录文件尚未归档到 `docs/reviews/`**（该目录现有记录属 M4 系列）；本文引用的结论口径来自实施方与审查方交付记录，归档由主 agent 负责。
@@ -69,7 +69,7 @@
 
 - **r1（Batch 2 合入后）**：发现 P1 配对缺陷（见 §二.9）→ 修 `b81fb41` → K1/K2/K3 容器复跑 PASS；变异自检三组（`sab-budget` / `sab-lengthgate` / `sab-trust-sanitize`）证据留存。
 - **r2（main `2569249`）**：**23 条运行时断言 22 PASS / 0 FAIL / 1 UNVERIFIED**——K15（Ctrl+/ live↔source 切换）属 M1 既有命令链路、非 KaTeX 引入，另开小任务；全程 **0 console error / 0 pageerror / 0 CSP 违规**；反自证 mutation（trust-sanitize / lengthgate / budget）均使对应断言精确 FAIL；主题跟随经标题栏按钮驱动 PASS；预览阈值内 150 个公式不冻结、超阈值 155 全字面且两模式一致。
-- **P3 观察（记录不判失败）**：① 产物 woff2 计数 19（包内含 Size3 woff2；**归因订正**——缺失的具体 woff2 未从 build.log 确认，woff/ttf 各 20 齐全且回退可用，`fontsCheckSize3=false` 更可能是按需加载未使用而非文件缺失）；② 行内层为全文档线性扫描（已知限制）；③ 两份渲染器 LRU 不共享（有意取舍，见 §三.5）。
+- **P3 观察（记录不判失败）**：① 产物 woff2 计数 19 —— **精确归因（2026-12-21 遗留收尾）**：缺的是 `KaTeX_Size3-Regular.woff2`（包内 3624 B，是 katex 全部 60 个字体文件中**唯一** < Vite 默认 `assetsInlineLimit` 4096 B 者），被 Vite 内联为 base64 data URI 嵌入 katex CSS chunk，**并非文件缺失或功能缺陷**（Size3 的 woff 4420 B / ttf 7588 B 均 > 4096 故独立输出，woff/ttf 各 20 齐全；其余 woff2 最小 5208 B 亦 > 4096）。订正此前「Size3 无 woff2 变体」与「`fontsCheckSize3=false` 因文件缺失」的错误归因——包内确有 Size3 woff2，check=false 系测试文档未触发 Size3 按需加载（字体数据在 CSS 中以 data URI 存在，需要时浏览器正常解码）；② 行内层为全文档线性扫描（已知限制）；③ 两份渲染器 LRU 不共享（有意取舍，见 §三.5）。
 
 ### 4.3 对抗审查落实
 
@@ -77,29 +77,71 @@
 
 ### 4.4 未做 / 保持登记
 
-K15（Ctrl+/ 切换）另开小任务；IME 组合态自动化、另存为 / P1-1 保存竞态 E2E 沿用 M4 登记；detect `~~~` 口径无专项 L2（单测覆盖）。
+K15（Ctrl+/ 切换）已在 2026-12-21 遗留收尾中定位根因并修复（见 §七；M1 既有 `kernel.open()` 重置动态命令 keymap 缺陷，非 KaTeX 引入）；IME 组合态自动化、另存为 / P1-1 保存竞态 E2E 沿用 M4 登记；detect `~~~` 口径无专项 L2（单测覆盖）。
 
 ## 五、当前状态与用户裁决
 
 - **当前状态**：Batch 1 + Batch 2 + L2 r1 P1 修复已落主线（main `2569249`），门禁与 L2 r2 通过、两席审查 PASS；**待用户终审与推送授权**（沿用 M4 的 fork 推送口径：需用户明确授权）。
 - **已定（方案 §9「已定（不再待决）」）**：预览模式本轮做（用户 2026-12-21）；对抗审查 2 席（技术可行性 / 安全边界，千问 high）；既有「加载失败」文案保持现状（用户 2026-12-20）；行内数学纳入本轮；安全 P1 数量门禁全部落实（all-or-nothing，初值 200 经 Batch 0 校准 → **定稿 150**）；`maxExpand:200`（语料通过）；`trust:false` 表述订正（不产生危险输出）；禁 `ADD_TAGS annotation/semantics`；`stripUriAttrs` 含 `action`；`detect.hasMath` 对齐；两份渲染器 LRU 不共享为有意取舍；size-gate 基线 358.42 KB。
-- **仍待用户裁决（方案 §9 原文口径）**：
-  1. `output`：`'htmlAndMathml'`（已按 Batch 0 实测拍板）还是 `'html'`；
-  2. `strict:'ignore'` vs `'warn'`；`throwOnError:true` 自捕获降级是否接受；
-  3. 新文案 keys/措辞（`katexRenderFailed` / `katexTooLong`）是否有异议；行内失败只回退源码不显原因是否接受；
-  4. 字体是否只打包 woff2（建议保留全量，P2）；
-  5. `createKatexLoader` / `createMermaidLoader` 占位是否清理（被 `render.test.ts` 锁定；建议本轮只加注释，另开 P2 并同步改测试）；
-  6. KaTeX 里程碑编号 / 实施记录命名（本记录暂用 `KATEX-IMPLEMENTATION.md`）；
-  7. 预览未就绪时显示字面 `$...$`、就绪后自动重渲染（无 loading 占位）的交互是否接受；
-  8. `MAX_MATH_TOKENS` 最终值（**已按实测定稿 150**）及其 all-or-nothing 语义是否接受。
+- **已决结论（2026-12-21，lead 按用户「遗留都做完」授权裁决；对应方案 §9「仍待用户裁决」逐项）**：
+  1. `output`：**定稿 `'htmlAndMathml'`**（Batch 0 实测拍板，理由见 §三.1；退路 `output:'html'` 实测亦可行）；
+  2. **`strict:'ignore'`**（避免 `console.warn` 噪音）；**`throwOnError:true` 自捕获降级接受**（ParseError 由渲染器自 catch → 源码 + 通用原因，不用 `false` 的红色 katex-error）；
+  3. **文案保持**：`editor.katexRenderFailed`=「公式渲染失败，已显示源码」、`editor.katexTooLong`=「公式源码过长，已显示源码」；**行内失败只回退源码不显原因接受**（避免段落流噪声；块级失败才显 note）；
+  4. **字体全量打包**（woff/woff2/ttf 三份保留，不限于 woff2）；产物 woff2=19 的精确结论见 §4.2 P3 观察 ①（Size3 woff2 被 Vite 内联，非文件缺失）；
+  5. **`createKatexLoader` / `createMermaidLoader` 占位清理完成**（2026-12-21，commit `0371f34`）：死占位与 `LazyLoader`/`LazyRenderContext` 接口无生产调用方，一并移除；`render.test.ts` 对应占位契约测试同步移除（真实三态/收敛契约由 `useFeatureLazyLoad.test.ts` 与 loadRegistry 覆盖，非弱化）；详见 §七；
+  6. **里程碑命名**：KaTeX 接入作为独立里程碑（不占用 M5 编号，路线图更新时再定）；实施记录沿用 `KATEX-IMPLEMENTATION.md`；
+  7. **预览未就绪时显示字面 `$...$`、就绪后自动重渲染（无 loading 占位）的交互接受**（自动重渲染链路已在 L2 r2 验证）；
+  8. **`MAX_MATH_TOKENS = 150` 定稿确认**（Batch 0 真 Electron 实测：200 token 最坏密集排布 211.7 ms 超 ~150 ms 软预算，150 token 138.8 ms 在预算内）；**all-or-nothing 语义接受**（超阈值整份文档字面，不渲前 N 个）。
 
 ## 六、残余风险与登记项
 
 | # | 项 | 处置 |
 |---|---|---|
-| 1 | mermaid 嵌套 katex@0.16.47 与本项目 0.19.1 并存（重复版本，供应链面扩大） | P3 登记；后续可评估 mermaid 升级后复评 |
+| 1 | mermaid 嵌套 katex@0.16.47 与本项目 0.19.1 并存（重复版本，供应链面扩大） | **已接受残余风险（2026-12-21 遗留收尾评估，详见 §七）**：无可平滑升级至 katex ≥0.19 的 mermaid 稳定版（12.x 仍用 0.18、13.0.0 架构重构无顶层 katex 依赖）；11→13 跨两个大版本需重做并重验 M4 集成，风险远大于收益。复评触发条件：mermaid 发布使用 katex ≥0.19 且 API 与 M4 集成兼容的稳定版，或嵌套 katex 被证实造成实际安全/体积问题 |
 | 2 | 行内数学全文档线性扫描（大文档开销） | 已知限制登记；如成瓶颈再走增量/视口化（参照 U8 模式） |
 | 3 | 两份渲染器 LRU 不共享（缓存命中各自计算） | 有意取舍登记（§三.5） |
 | 4 | `output:'htmlAndMathml'` 依赖 DOMPurify mathMl profile 默认剥除 annotation/semantics | 已有硬规则禁止 `ADD_TAGS` 回退；若上游 profile 行为变化需重评（退路 `output:'html'`） |
-| 5 | K15（Ctrl+/ 切换）未在本轮验证 | 属 M1 既有命令链路，另开小任务 |
+| 5 | K15（Ctrl+/ 切换）未在本轮验证 | **已修复（2026-12-21 遗留收尾，commit `a255fd6`）**：根因为 M1 既有 `kernel.open()` 重建 state 时重置动态命令 keymap/resolver（非 KaTeX 引入），详见 §七 |
 | 6 | 数量门禁为 all-or-nothing（超 150 整份字面） | 方案 §9 已定语义；若用户要求「渲前 N 个」需改共享扫描口径 |
+
+## 七、2026-12-21 遗留项收尾（fix/katex-leftover）
+
+> 分支 `fix/katex-leftover`（基于 main `841e61f`，即 KaTeX 接入 + 实施记录已推送 fork 的状态）。lead 按用户「遗留都做完」授权，对方案 §9 全部待决项作出裁决（结论见 §五「已决结论」），并收尾下列遗留项。提交链：`a255fd6`（K15 修复）→ `9315844`（injectMathHtml @internal）→ `0371f34`（占位清理）→ 本节文档。**不 push**（待 lead 派 L2 验证者复验 K15/全量后推 fork）。
+
+### 7.1 K15：Ctrl+/（oncepad.toggleLiveSource）真实 Electron 不触发 —— 已修复
+
+**现象**（L2 r2 唯一 UNVERIFIED）：Ctrl+/ 三种注入（press / downUp / dispatch）均不触发 live↔source 切换，而 Ctrl+A 对照有效；code↔preview（`.mode-toggle-btn`，App 侧 DOM 驱动）正常。
+
+**根因**（M1 ⑤ 既有命令链路缺陷，**非 KaTeX 引入**）：App 打开 / 切换文件时 `documentId` 变化（`App.tsx` `documentId = fileInfo?.filePath ?? currentNoteId ?? draftDocumentId`）→ `CodeMirrorEditor` 文档同步 effect 调 `kernel.open()` → `open()` 以 `buildExtensions()` 重建整套扩展集。`buildBaseExtensions` 中 `commandKeymapCompartment` 初值硬编码 `keymap.of([])`、`linePrefixResolverCompartment` 初值硬编码 `null`，故 `open()` 之前 `registerCommand` / `onLinePrefixSuggestion` 写入 compartment 的动态 keymap / resolver 被重置，且 `open()` 后无路径重新同步（`syncCommandKeymap` / `syncPrefixResolver` 仅由 `registerCommand` / `dispose` / `onLinePrefixSuggestion` 自身触发）。Ctrl+A 属 `defaultKeymap`（`buildExtensions` 静态包含）故不受影响 —— 与 L2「Ctrl+A 有效、Ctrl+/ 三种注入均不触发」证据完全吻合。`kernel-m1.test.ts` 单测只测 `getCommand().run()`，未覆盖 `open()` 后的 keymap 路径，故通过却未暴露此缺陷。**排除项**：Electron `Menu.setApplicationMenu(null)`（无菜单 accelerator）+ `DEFAULT_SHORTCUT='Alt+Q'`（非 Ctrl+/），非全局快捷键 / accelerator 抢占；亦非 Xvfb/Playwright 对符号键的注入限制（Ctrl+A 对照有效、修复后 press 单次即触发）。
+
+**修复**（`a255fd6`）：`kernel.open()` 重建 state 后重新 `syncCommandKeymap()` + `syncPrefixResolver()`，把 commands / prefixCallbacks 两个镜像重新装回 compartment。新增 `src/core/kernel/cm6/kernel-open-command-keymap.test.ts` 2 项（jsdom + 真实 EditorView + 真实 keydown 派发）锁定：registerCommand(Mod-/) 后 open()，Ctrl+/ 仍触发；onLinePrefixSuggestion 后 open()，resolver facet 仍非 null。**先红**（修复前 open() 后 calls 停在 1 / resolver 为 null）**后绿**。
+
+**复核**（L2 r3，容器 `oncepad-l2-electron:latest` 真实 Electron 45.7.0 / Chromium 156 / Xvfb，commit `0371f34`）：**K15 PASS** —— `sourceSwitchWorked=true`（press 单次注入即切换，renderedMath 3→0）、`sourceShowsRaw=true`（source 显示 `$$`/`$` 原文）、`restored=true`（切回 live 恢复渲染）、`modeTogglePass=true`；**K1 / K2 / K3 / K5 全 PASS（KaTeX 块渲染 / 多公式 / 中文 / 行内无回归）**；5 断言 **0 console error / 0 pageerror / 0 dialog / 0 CSP 违规**。证据：`05_CACHE/agent_ws/oncepad/fix-katex-leftover_20261221-0846/out/evidence/2026-12-21T1-10-20Z-0371f34/`（K15.json / K1·K2·K3·K5.json / SUMMARY.json + 截图）。
+
+### 7.2 injectMathHtml 标注 @internal（`9315844`）
+
+最终审查席 2 P3 登记落实：`core/markdown/index.ts` 的 `injectMathHtml` JSDoc 增信任约束说明（**仅受信任内部 API：调用方必须传入已净化 HTML 串**；唯一生产调用方 `renderMarkdown` 传入前已 DOMPurify，render 产物已 `sanitizeKatexHtml`）+ `@internal` 标签。**无行为变更**，函数名 / 导出保持不变（不影响 `preview-math.test.ts` 直测越界/伪造占位）。
+
+### 7.3 woff2=19 精确归因（订正此前错误归因）
+
+产物 `dist-renderer/assets` 的 KaTeX woff2 计数 19（woff / ttf 各 20）。**精确归因**：缺的是 `KaTeX_Size3-Regular.woff2` —— 包内 3624 B，是 katex 全部 60 个字体文件中**唯一** < Vite 默认 `assetsInlineLimit`（4096 B）者，被 Vite 内联为 base64 data URI 嵌入 `katex-renderer-*.css`。**容器产物实证**：assets 中 Size3 仅有 `KaTeX_Size3-Regular-*.woff` / `*.ttf`（无 woff2）；katex CSS 中恰好 **1** 个 `data:font/woff2` 内联、0 个 `data:font/woff`。Size3 的 woff（4420 B）/ ttf（7588 B）> 4096 故独立输出；其余 19 个 woff2 最小 5208 B 亦 > 4096。**非文件缺失 / 功能缺陷** —— Size3 字体数据在 CSS 中以 data URI 存在，浏览器需要时正常解码（CSP `font-src 'self' data:` 覆盖）。订正此前「Size3 无 woff2 变体」与「`fontsCheckSize3=false` 因文件缺失」的错误归因（包内确有 Size3 woff2；check=false 系测试文档未触发 Size3 按需加载）。**决策：不修复** —— 内联是 Vite 对小资产的正常优化（减少请求），改 `assetsInlineLimit` 会影响全局资产打包，风险大于收益。
+
+### 7.4 mermaid 嵌套 katex@0.16.47 —— 已接受残余风险（不改依赖）
+
+评估（`npm view`，2026-12-21）：mermaid@12.4.1 依赖 katex `^0.18.0`（仍 < 0.19）；mermaid@13.0.0（最新）顶层 dependencies **无 katex**（架构重构为 38 个 `@mermaid-js/*` 子包，katex 下沉 / 机制改变）。**不存在可平滑升级到 katex ≥0.19 的 mermaid 稳定版**；当前 11.17.2 依赖 `^0.16.47`（与顶层精确锁 0.19.1 冲突 → npm 嵌套 0.16.47）。11→13 跨两个大版本 + 架构重构，M4 集成（render API / 主题 / 有界队列 / `lib/mermaid-renderer.ts`）需重做并重验，风险远大于「消除嵌套 katex 双版本」的收益。**决策：不改依赖**，登记为已接受残余风险（§六.1）。复评触发条件：mermaid 发布使用 katex ≥0.19 且 API 与 M4 集成兼容的稳定版，或嵌套 katex 被证实造成实际安全 / 体积问题。
+
+### 7.5 createKatexLoader 占位清理 —— 清理完成（`0371f34`）
+
+方案 §9 待决第 5 项落地。`core/markdown/index.ts` 的 `createMermaidLoader` / `createKatexLoader` 占位与 `LazyLoader` / `LazyRenderContext` 接口**无任何生产调用方**（真实懒加载入口为 `App.tsx` 的 `LAZY_LOADERS`，经 `useFeatureLazyLoad` 的 `loaders` 注入状态机；hook 从不调用占位），属 M0a 死代码，一并移除。`render.test.ts` 对应占位契约测试同步移除（**先红**：移除导出后 `createKatexLoader is not a function`；**后绿**：15 tests 过）；真实三态 / 收敛 / unavailable-vs-failed 契约由 `useFeatureLazyLoad.test.ts` 与 `core/feature/loadRegistry` 测试覆盖，**非弱化**。`useFeatureLazyLoad{,.test}.ts` 与 `lib/markdown.ts` 过时注释同步更新。**决策：清理完成**。
+
+### 7.6 门禁与验证（2026-12-21）
+
+| 项 | 结果 |
+|---|---|
+| 本机 `npm test` | **99 文件 / 1618 tests passed**（exit 0；基线 98/1618 + K15 新增 2 - 占位移除 2） |
+| 本机 `tsc --noEmit` | exit 0 |
+| 容器构建（`oncepad-l2-electron:latest`，`0371f34`，build-inside.sh） | npm ci + electron + `npm run build` exit 0；index.html 无 katex 引用；assets 有独立 katex chunk（gzip 77.57 / 77.96 KB）+ 独立 `katex-renderer-*.css`；产物 woff2=19 / woff=20 / ttf=20 |
+| 容器全量门禁（`verify-docker.ps1 -Install -Path <wt>`，node:24-bookworm-slim） | **exit 0**：build（tsc + vite + electron 类型门禁）/ `npm test` **99 文件通过** / `check:locales` **11 份 × 324 key**（基准 de）/ `check:arch` 通过 / `size:gate` **首屏 gzip 360.94 KB ≤ 450 KB**（余量 89.06 KB） |
+| L2 r3 复跑（真实 Electron，`0371f34`） | **K15 PASS + K1/K2/K3/K5 PASS（5/5）**，0 console/page error、0 dialog、0 CSP 违规（§7.1） |
+
+门禁原始日志：`out/gate-full.log`（verify-docker）、`out/build-k15.log`（容器构建）；K15 证据 `out/evidence/2026-12-21T1-10-20Z-0371f34/`。

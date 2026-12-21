@@ -149,6 +149,11 @@ export function renderMarkdown(text: string, opts: RenderMarkdownOptions = {}): 
 }
 
 /**
+ * ★ 仅受信任内部 API（@internal）：调用方必须传入**已净化**的 HTML 串 —— 唯一
+ * 生产调用方 renderMarkdown 传入前已经 DOMPurify.sanitize（SANITIZE_OPTIONS），
+ * render 回调产物亦已经 sanitizeKatexHtml 净化；不得对未净化串调用本函数。
+ * （2026-12-21 遗留项收尾标注；安全边界见方案 §4.4 与最终审查席 2 P3 登记。）
+ *
  * ★ KaTeX Batch 2 路 D（方案 v3 §4.4 方案 A 后置注入；内部 helper，导出供
  * preview-math.test 直测越界/伪造占位）：把 DOMPurify 净化串里的数学占位
  * （[data-math-idx]）替换为 opts.math.render 产物（已净化 HTML）。
@@ -161,6 +166,8 @@ export function renderMarkdown(text: string, opts: RenderMarkdownOptions = {}): 
  * - 安全写入：renderToHtml 产物已经 sanitizeKatexHtml 净化，再经 DOMParser('text/html')
  *   + importNode 搬入（绝不用 innerHTML 注入未净化内容）；sanitized 入参本身已过
  *   预览 DOMPurify（可信），故 container.innerHTML = sanitized 解析占位安全。
+ *
+ * @internal
  */
 export function injectMathHtml(
   sanitized: string,
@@ -246,42 +253,13 @@ export function detectMarkdownSyntax(text: string): boolean {
 }
 
 // ============================================================================
-// Mermaid / KaTeX 懒加载入口（设计书 §8.1 / §8.2）
+// Mermaid / KaTeX 懒加载入口 —— 已迁移至 App 层（2026-12-21 遗留项收尾清理）
 //
-// M0a 只预留接口与占位，**不引入 mermaid / katex 依赖**（体积预算 §4.2：
-// 二者均不进启动关键路径）。实现归属：
-//   - mermaid：M4（§8.1：`await import('mermaid')` + Vite manualChunks 拆包；
-//     每张图必须唯一 id —— §20.5 P4 实测相同 id 连渲会互相覆盖）；
-//   - KaTeX：M7（§8.2：76 KB gzip，离线字体，与 mermaid 同批懒加载）。
-// 主题跟随由 core/theme/schemes.ts 统一给出（§8.1「主题」行）。
+// M0a 曾在此预留 createMermaidLoader / createKatexLoader 占位与 LazyLoader /
+// LazyRenderContext 接口（load 抛错防误用，留给 M4/M7 替换）。mermaid（M4）与
+// KaTeX（Batch 1/2）落地后，真实懒加载入口为 App.tsx 的 LAZY_LOADERS
+// （convergeLoaderFailure 包装，经 useFeatureLazyLoad 的 loaders 注入状态机）；
+// 上述占位与接口已无任何生产调用方，属死代码，一并移除。真实懒加载的三态 /
+// 收敛 / unavailable-vs-failed 契约由 useFeatureLazyLoad.test.ts 与
+// core/feature/loadRegistry 测试覆盖（占位契约测试的移除非弱化）。
 // ============================================================================
-
-/** 懒加载句柄：load 异步取回实现，isLoaded 同步判断是否已就绪 */
-export interface LazyLoader<T> {
-  load(): Promise<T>
-  isLoaded(): boolean
-}
-
-/** 懒加载渲染上下文（M4 实现时填充：容器元素、唯一 id 分配器、主题） */
-export interface LazyRenderContext {
-  /** 每张图唯一 id（自增计数器或时间戳；§8.1 硬要求） */
-  nextId(): string
-  /** mermaid theme：'dark' | 'default'，由 theme/schemes.ts 给出 */
-  theme: 'dark' | 'default'
-}
-
-/** mermaid 懒加载入口占位（M4 落地；现在调用会抛错，防止误用） */
-export function createMermaidLoader(): LazyLoader<unknown> {
-  return {
-    load: () => Promise.reject(new Error('[oncepad] mermaid lazy-load is reserved for M4 (see docs/architecture-v2-design.md §8.1)')),
-    isLoaded: () => false,
-  }
-}
-
-/** KaTeX 懒加载入口占位（M7 落地） */
-export function createKatexLoader(): LazyLoader<unknown> {
-  return {
-    load: () => Promise.reject(new Error('[oncepad] KaTeX lazy-load is reserved for M7 (see docs/architecture-v2-design.md §8.2)')),
-    isLoaded: () => false,
-  }
-}

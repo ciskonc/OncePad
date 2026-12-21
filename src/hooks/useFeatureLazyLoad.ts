@@ -8,11 +8,12 @@
 //
 // 诚实边界：真实渲染模块的落点在后续里程碑 ——
 //   mermaid → M4（§8.1）、katex → M7（§8.2）、图片解码 → M3（§9）。
-//   ★ M2 设计纠正：hook **不注册任何 loader**（占位 createMermaidLoader /
-//   createKatexLoader 保持原样，core/markdown 不改，留给 M4/M7 替换），故 M2
-//   探测到特征后三个能力均为 **unavailable**（「本构建未提供该能力」），而非
-//   failed（「加载失败」）——避免 UI 把「未提供」误显示为「功能坏了」。M4/M7/M3
-//   经 register 注入真实 loader 后，同一链路即生效，无需改动本结构。
+//   ★ M2 设计纠正：hook **不注册任何 loader**（真实 loader 经 options.loaders 由
+//   App 注入、register 注册），故 M2 探测到特征后三个能力均为 **unavailable**
+//   （「本构建未提供该能力」），而非 failed（「加载失败」）——避免 UI 把「未提供」
+//   误显示为「功能坏了」。M4/M7/M3 经 register 注入真实 loader 后，同一链路即生效，
+//   无需改动本结构。（M0a 占位 createMermaidLoader / createKatexLoader 已于
+//   2026-12-21 清理：hook 从未调用它们，真实入口在 App 的 LAZY_LOADERS。）
 //
 // §7.3：用户可见的只有「设置里可关自动加载（autoLoad=false）、手动加载某个
 //   能力（load(feature)）」。autoLoad=false 时探测到特征只规划（planned）。
@@ -101,10 +102,9 @@ export function useFeatureLazyLoad(options: UseFeatureLazyLoadOptions = {}): Fea
   const [states, setStates] = useState<LazyFeatureStates>(INITIAL_STATES)
 
   // 状态机实例（惰性创建一次）。★ M2 设计纠正：不注册任何 loader —— 真实渲染
-  // 模块（mermaid M4 / katex M7 / 图片解码 M3）落地时才经 register 注入；占位
-  // createMermaidLoader / createKatexLoader 保持原样（core/markdown 不改），hook
-  // 不调用它们。因此三个能力探测到特征后 ensure → unavailable（本构建未提供），
-  // 而非 failed（加载失败）。
+  // 模块（mermaid M4 / katex M7 / 图片解码 M3）落地时才经 register 注入（M0a 占位
+  // createMermaidLoader / createKatexLoader 已于 2026-12-21 清理，hook 从未调用）。
+  // 因此三个能力探测到特征后 ensure → unavailable（本构建未提供），而非 failed。
   const registryRef = useRef<FeatureLoadRegistry | null>(null)
   if (registryRef.current === null) {
     registryRef.current = createFeatureLoadRegistry()
