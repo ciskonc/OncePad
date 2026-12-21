@@ -122,6 +122,8 @@ export interface AppInfo {
   arch: string
 }
 
+import type { SyntaxPort } from './core/syntax/port'
+
 export interface ElectronAPI {
   getHistory: () => Promise<HistoryEntry[]>
   saveToHistory: (text: string) => Promise<HistoryEntry[]>
@@ -133,6 +135,9 @@ export interface ElectronAPI {
   settings: SettingsPort
   // ★ M3-a：图片资产端口（内部图库 / 文档同级 assets/；方案 §1.3）。
   assets: AssetsPort
+  // ★ M5 L0：语法包端口（方案 §5.2，8 方法 = 7 invoke + 1 send）。类型契约派生自
+  //   core/syntax/port（preload 与渲染层同源）。
+  syntax: SyntaxPort
   getSystemFonts: () => Promise<string[]>
   hideWindow: () => Promise<void>
   closeWindow: () => Promise<void>

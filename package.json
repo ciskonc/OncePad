@@ -140,6 +140,7 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-i18next": "^17.0.8",
+    "safe-regex": "2.1.1",
     "uuid": "^14.0.1"
   },
   "allowScripts": {

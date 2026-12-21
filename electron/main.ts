@@ -21,6 +21,13 @@ import { registerAssetsIpc } from '../src/platform/electron/assets/ipc-assets'
 //   配置模型/规范化、StorePort 文件实现、设置类 IPC 注册均落在 settings/ 下。
 import { createConfigStore, type ConfigStore } from '../src/platform/electron/settings/config-store'
 import { registerSettingsIpc } from '../src/platform/electron/settings/ipc-settings'
+// ★ M5 L0：语法包域 —— 存储（<userData>/syntax-packs.json 原子写 + 校验门禁）、
+//   IPC（7 invoke + 1 send + sender 鉴权 属主窗口+主帧）、白名单诊断日志。
+//   safe-regex 仅校验期注入（运行时预览/分析路径零调用）；主进程字节计量用 Buffer.byteLength。
+import safeRegex from 'safe-regex'
+import { createSyntaxStore } from '../src/platform/electron/syntax/syntax-store'
+import { registerSyntaxIpc } from '../src/platform/electron/syntax/syntax-ipc'
+import { isTrustedSyntaxSender } from '../src/platform/electron/syntax/sender'
 import { normalizeFontName, DEFAULT_SHORTCUT, shouldCopyOnHide } from '../src/platform/electron/settings/config-normalize'
 import type { AppConfig } from '../src/core/model/index'
 import { validateNote } from '../src/core/config/schema'
@@ -1720,6 +1727,31 @@ app.whenReady().then(() => {
     registerIpc: (channel, handler) => {
       ipcMain.handle(channel, handler)
     },
+  })
+
+  // ★ M5 L0：syntax 域 IPC 接线（方案 §5.2）。存储原子写 + 校验门禁；sender 鉴权
+  //   （属主窗口 + 主帧）；诊断日志白名单（writeErrorLog 等价，不经渲染层通用通道）；
+  //   safe-regex 仅校验期注入；导入导出由主进程对话框自选自读自写（渲染层无路径）。
+  const syntaxStore = createSyntaxStore({
+    filePath: path.join(app.getPath('userData'), 'syntax-packs.json'),
+    utf8ByteLength: (s) => Buffer.byteLength(s, 'utf8'),
+    safeRegex: (re) => safeRegex(re),
+  })
+  registerSyntaxIpc({
+    store: syntaxStore,
+    registerIpc: (channel, handler) => {
+      ipcMain.handle(channel, handler)
+    },
+    registerSend: (channel, handler) => {
+      ipcMain.on(channel, handler)
+    },
+    dialog: {
+      showOpenDialog: (owner, opts) => dialog.showOpenDialog(owner as BrowserWindow, opts as never),
+      showSaveDialog: (owner, opts) => dialog.showSaveDialog(owner as BrowserWindow, opts as never),
+    },
+    isTrustedSender: (event) => isTrustedSyntaxSender(event, windows, (wc) => BrowserWindow.fromWebContents(wc as never)),
+    ownerWindow: (event) => BrowserWindow.fromWebContents(event.sender as never),
+    log: (line) => writeErrorLog('WARN', line),
   })
 
   // IPC handlers

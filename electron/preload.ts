@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { Note, NoteQuery, FileMeta, AssetSaveRequest } from '../src/types'
+// ★ M5 L0：syntax 端口通道名同源 core/syntax/port（与主进程 registerSyntaxIpc 一致）
+import { SYNTAX_CHANNELS } from '../src/core/syntax/port'
 
 contextBridge.exposeInMainWorld('electronAPI', {
   getHistory: () => ipcRenderer.invoke('get-history'),
@@ -20,6 +22,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     save: (req: AssetSaveRequest) => ipcRenderer.invoke('assets:save', req),
     list: (noteId: string) => ipcRenderer.invoke('assets:list', noteId),
     delete: (uri: string) => ipcRenderer.invoke('assets:delete', uri),
+  },
+  // ★ M5 L0：语法包端口（方案 §5.2，8 方法 = 7 invoke + 1 send）。类型契约
+  //   SyntaxPort（types.d.ts 的 ElectronAPI.syntax 派生自 core/syntax/port）。
+  syntax: {
+    state: () => ipcRenderer.invoke(SYNTAX_CHANNELS.state),
+    upsert: (source: unknown, replace?: boolean) => ipcRenderer.invoke(SYNTAX_CHANNELS.upsert, source, replace),
+    update: (id: string, patch: { enabled?: boolean; values?: Record<string, string | boolean> }) =>
+      ipcRenderer.invoke(SYNTAX_CHANNELS.update, id, patch),
+    remove: (id: string) => ipcRenderer.invoke(SYNTAX_CHANNELS.remove, id),
+    reset: () => ipcRenderer.invoke(SYNTAX_CHANNELS.reset),
+    importDialog: () => ipcRenderer.invoke(SYNTAX_CHANNELS.import),
+    exportDialog: (id: string) => ipcRenderer.invoke(SYNTAX_CHANNELS.export, id),
+    report: (event: unknown) => ipcRenderer.send(SYNTAX_CHANNELS.report, event),
   },
   getSystemFonts: () => ipcRenderer.invoke('get-system-fonts'),
   hideWindow: () => ipcRenderer.invoke('hide-window'),

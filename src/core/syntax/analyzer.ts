@@ -37,6 +37,9 @@ import type {
   SyntaxBudget,
 } from './types'
 import type { InlineTables, InlineRuleTable } from './inline-plugin'
+import type { SyntaxDiagEvent } from './port'
+// 诊断事件类型真源在 port（IPC 契约层）；此处 re-export 供 analyzer 消费方（测试等）使用
+export type { SyntaxDiagEvent }
 import {
   MAX_MATCHES_PER_TOKEN,
   MAX_MATCHES_PER_RULE_DOC,
@@ -65,16 +68,6 @@ export interface WorkerHandle {
 }
 
 export type TimerHandle = ReturnType<typeof setTimeout>
-
-/** 白名单诊断事件（§5.2.2）；主进程 syntax-log 再格式化落盘 */
-export interface SyntaxDiagEvent {
-  kind: 'rule-fused' | 'rule-worker-error' | 'worker-unavailable' | 'budget-exhausted' | 'doc-too-large' | 'render-fallback'
-  pkgId?: string
-  ruleId?: string
-  reason?: 'timeout' | 'worker-error' | 'rule-error' | 'boot-timeout' | 'consecutive-failures' | 'render-error' | 'budget-time' | 'budget-matches' | 'budget-capture' | 'decoration-cap' | 'text-too-large' | 'other'
-  elapsedMs?: number
-  textLength?: number
-}
 
 export interface AnalyzerDeps {
   now: () => number
