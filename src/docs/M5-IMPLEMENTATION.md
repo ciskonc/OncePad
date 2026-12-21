@@ -1,6 +1,6 @@
 # OncePad v2 · M5 实施记录（L0 声明式语法包）
 
-> 状态：**M5-3 全部代码完成 + M5-4 验收进行中**（P0-F 容器全量门禁全绿 exit=0 / 变异验证 12 项已执行 / L2 真实 Electron S1–S4 4/4 PASS / P0-E 配色收尾完成 / syntax.css 注释泄漏修复），分支 `feat/m5-syntax-packs-20261222`，本机 1928 测试全绿 + 容器门禁全绿。剩余（详见 §6.4）：L2 S5（A-P0-1 完整组合）/S8（熔断）/S9（Worker 不可用）/S15（完整预算反自证）、P0-D 8000 span 纯渲染压测、M5-0 P0-D/F 完整校准、AOS 侧文档回写建议、两席复审——以上为后续轮次。
+> 状态：**M5-3 全部代码完成 + M5-4 验收收口**（P0-F 容器全量门禁全绿 exit=0 / 变异验证 12 项 + M7/M8 缺口补齐变异 RED / L2 真实 Electron S1–S5/S8/S9 **7/7 PASS 0 error** / P0-E 配色收尾完成 / syntax.css 注释泄漏修复），分支 `feat/m5-syntax-packs-20261222`，本机 1934 测试全绿 + 容器门禁全绿（121 文件 / size:gate 首屏 gzip 365.73 KB ≤ 450 KB）。剩余（详见 §6.4 UNVERIFIED）：L2 S15 完整反自证（L2 级）/ P0-D 8000 span 纯压测 / 搜索高亮绘制层验证 / 切文档旧帧交互、M5-0 P0-D/F 完整校准、AOS 侧文档回写建议、两席复审——以上为后续轮次。
 > 规格：设计书 `docs/architecture-v2-design.md`（AOS 项目文档区）§10；唯一实施依据 `docs/working/plan-m5-20261221-v2.1.md`（两席复审通过稿，取代 v1/v2）；用户定案 U1–U12 见方案 §0。
 > 证据：M5-0 探针原始产物在实施工作区 `out/probe/`（P0-A/B/C 的 JSON/日志；由 lead 决定是否归档）；本记录内联关键数据。
 > 基线：`main = fork/main = 024bb04`（M1–M3 cleanup 已合入）；本分支基于 `024bb04`。
@@ -128,8 +128,10 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 | M5-3 预览协调器 `b60afdb` | +14（preview-coordinator） | exit 0 | 通过 | 通过 |
 | M5-3 App 预览接线 `45e57cc` | 无新测试（App 层受限，见 §6.3） | exit 0 | 通过 | 通过 |
 | M5-3 P0-E 配色 `0f9805b` | +7（optone-contrast） | exit 0 | 通过（含 ②b 生成区一致） | 通过 |
+| M5-4 验收文档 `5ff051b` | 文档（无新测试） | exit 0 | 通过 | 通过 |
+| M7/M8 补测 `5c95fa9` | +6（scan-backref 4 + syntax-store-limits 2） | exit 0 | 通过 | 通过 |
 
-既有断言只读未改（唯 `semantic.test.ts` day/night 排除白名单同步——--op-tone-* 属日/夜语义色非固定效果色，必要同步非削弱）；新增 `SettingsPanel` syntax props 一律可选；`core/syntax/index.ts` 空壳已替换为真实导出。**累计至 HEAD `0f9805b`：119 文件 / 1928 测试全绿，双 tsc（渲染层 + 主进程）/ check:arch（含 ②b 生成区一致 + ②c 零色值）/ check:locales（11×423）全过。**
+既有断言只读未改（唯 `semantic.test.ts` day/night 排除白名单同步——--op-tone-* 属日/夜语义色非固定效果色，必要同步非削弱）；新增 `SettingsPanel` syntax props 一律可选；`core/syntax/index.ts` 空壳已替换为真实导出。**累计至 HEAD `5c95fa9`：121 文件 / 1934 测试全绿，双 tsc（渲染层 + 主进程）/ check:arch（含 ②b 生成区一致 + ②c 零色值）/ check:locales（11×423）全过；容器门禁 `verify-docker.ps1 -Install` 复核 exit=0（121 文件 / 1934 测试 / size:gate 首屏 gzip 365.73 KB ≤ 450 KB）。**
 
 ### 5.2 容器门禁（M5-4 P0-F，**已跑，全绿 exit=0**）
 `solution/verify-docker.ps1 -Path <worktree> -Install`（node:24-bookworm-slim，tar 打包 305 文件 + 独立 node_modules 卷）：`npm ci` + `npm run build`（tsc && vite build）+ `npm test`（testTimeout=30000）+ `check:locales` + `check:arch` + `size:gate` **全部 exit=0**。详见 §6.4 P0-F。本机原生 build/size:gate 受杀软干扰 esbuild（`system_info.md`），故须进容器；P0-A/L2 另用 `oncepad-l2-electron:latest`（Electron 45.7.0 / Chromium 156 / Xvfb）。
@@ -184,26 +186,30 @@ node:24-bookworm-slim，tar 打包 305 文件 + 独立 node_modules 卷（oncepa
 - **靠探针=1**：worker scheme 改 `data:` 被 CSP 拦——P0-A 已证（`dataUrlBlocked:true` + `worker-src` CSP 违规记录，§三 P0-A）。
 - 教训：工作树文件 CRLF（core.autocrlf），多行 find 须用 `\r\n` 或改单行替换（M2 首跑 NEEDLE_MISS 根因）。
 
-#### L2 真实 Electron S1–S4（`oncepad-l2-electron:latest` + playwright-core `_electron` + Xvfb，**4/4 PASS，0 error**）
-脚手架 `out/scaffold/drive-syn.mjs` + `entry-syn.sh`（playwright-core 自 l2-katex scaffold 复用）；宿主编排 `out/l2-build.ps1`；证据 `out/evidence/2026-12-21T22-28-32Z/`（S1–S4 各 JSON+PNG + summary.json）。包注入：prewrite `<userData>/syntax-packs.json`（App 启动 `syntax.state()` 即加载，避免 reload/UI 操作）。
+#### L2 真实 Electron S1–S5/S8/S9（`oncepad-l2-electron:latest` + playwright-core `_electron` + Xvfb，**7/7 PASS，0 error**）
+脚手架 `out/scaffold/drive-syn.mjs` + `entry-syn.sh`（playwright-core 自 l2-katex scaffold 复用）；宿主编排 `out/l2-build.ps1`；证据 `out/evidence/2026-12-21T22-37-28Z/`（S1–S5/S8/S9 各 JSON+PNG + summary.json）。包注入：prewrite `<userData>/syntax-packs.json`（App 启动 `syntax.state()` 即加载，避免 reload/UI 操作）。
 - **S1 无包默认零变化 PASS**：`:::note`/`#123` 字面，无 `.op-container`/`.op-syn-inline`，0 console/pageerror/CSP。
 - **S2 块容器生效 PASS**：注入启用块容器包 → `:::note` 渲染为 `.op-container.op-tone-info`（containers=1, toneInfo=1）。
-- **S3 行内装饰生效 PASS**：`#123` → `.op-syn-inline`/`.op-link`（A-P0-1 简化）。
+- **S3 行内装饰生效 PASS**：`#123` → `.op-syn-inline`/`.op-link`。
 - **S4 重复段落预算 PASS**：12000 候选 → 装饰稳定 2000（Worker 预算约束）≤ 8000 硬上限，渲染稳定（连续 3 次轮询不增长），0 error，耗时 ~1.3s。
+- **S5 完整组合（A-P0-1）PASS**：blocks+inline 同包（`:::warn` + `#(\d+)`）→ 容器渲染（toneWarning=1）+ 容器内 `#123`、相邻段落 `#456`、容器外 `#789` **全部装饰**（inline/links/anchors 各 3，decorated=6）——行内规则在块容器内/外/相邻均生效（A-P0-1 对齐）。
+- **S8 熔断真实复现 PASS**：慢向量 `(a|aa)+$` × `a`×30+`X` 经真实 Worker（RULE_TIMEOUT_MS=20ms）→ 超时 terminate → 规则停用 → 原文显示 + 持久提示「语法包规则「l2.slow / slow」已停用（匹配超时），相关文本按原文显示。」；noDecor + clean。**稳定复现**（非后门，慢向量指数回溯远超 20ms）。
+- **S9 Worker 不可用回落 PASS**：预览渲染前 `window.Worker=undefined`（仅 L2 脚本内，无生产后门）→ 预览非空含原文（`#123` 字面）+ 无 L0 装饰 + 不崩溃；**App 集成**：提示条 `.op-syntax-notice-bar` 为 `.md-preview` 的**兄弟节点**（sibling=true）+ 含 `role=status`（roleStatus=true）live region。
 - 教训链（固化进脚本）：① CM6 注入须 `ClipboardEvent('paste')`+DataTransfer（`execCommand` 对 CM6 无效）；② 测试文档须含标准 MD 语法（`# Doc` 前缀）否则 `detectMarkdownSyntax` 不命中 → 模式切换按钮不显示 → 预览不出现；③ S4 轮询须等渲染**稳定**（装饰数连续不增长），不能以 htmlLength 或首个装饰为完成标志。
 
 #### P0-D 状态（部分覆盖）
 - **已覆盖**：重复段落 12000 候选 → 装饰 ≤8000 + 渲染稳定 + 耗时（L2 S4）；8000「触顶恰 8000、DOM 计数一致」由单测 occurrences-budget.test 严格锁定（M3 变异反证）。
 - **UNVERIFIED（后续轮次）**：真实 Electron 下 8000 span 纯渲染/布局耗时与峰值内存独立压测；50/100/300 KB 分位耗时；64 规则最坏；init 序列化 / done 输出计时校准。当前 limits 阈值用 §4.5 初值，P0-D 完整实测后只能收紧。
 
-#### UNVERIFIED / 剩余项（如实，不谎报为通过）
-1. **L2 S5**（块容器内/外/相邻段落行内装饰完整 A-P0-1 组合）——本轮仅 S3 简化行内，完整组合未测。
-2. **L2 S8 熔断真实复现**（P0-C 慢向量 → 超时停用 + 原文 + 手动重检/冷却）——需真实 Worker 超时注入，未测。
-3. **L2 S9 Worker 不可用/异常回落非空预览**——未测。
-4. **L2 S15 完整预算反自证**（去 occurrences 加权/去装饰上限的 L2 级反证）——单测层已由变异验证覆盖（M2/M3 RED），L2 级未做。
-5. **P0-D 8000 span 纯压测 + 分位耗时 + 64 规则最坏 + init/done 计时**（见上）。
-6. **App 层集成**（renderedHtml 合成 docKey 校验、搜索高亮异步重跑、提示条 live region 播报、切文档旧帧不显示、懒 chunk file://+CSP 加载）——jsdom 不可测；本轮 S1–S4 覆盖预览渲染主路径，但搜索高亮/提示条播报/切文档旧帧未单独断言。
-7. **P0-F 懒 CSS 在 file://+CSP 下加载**——首屏组成已核对（index.html 干净 + 懒 chunk 分离），CSP 下懒加载未单独断言。
+#### UNVERIFIED / 剩余项（逐项更新；如实，不谎报为通过）
+1. **L2 S5 完整组合** → **PASS**（本轮补齐，见上；A-P0-1 容器内/外/相邻装饰，decorated=6）。
+2. **L2 S8 熔断真实复现** → **PASS**（本轮补齐；慢向量 `(a|aa)+$`×a30+X 经真实 Worker 20ms 超时熔断 + 中文提示 + 原文显示，稳定复现，非后门）。
+3. **L2 S9 Worker 不可用回落** → **PASS**（本轮补齐；预览非空含原文 + 无装饰 + 提示条 `.op-syntax-notice-bar` 兄弟节点/role=status）。
+4. **L2 S15 完整预算反自证**（去 occurrences 加权/去装饰上限的 L2 级反证）——主断言（候选>8000 → DOM ≤8000）已由 S4 覆盖；反证变异在**单测层**已由 M2/M3 RED 锁定（`out/mutation-results.json`）；**L2 级反证未做**（需临时变异构建，成本高且单测层已充分锁定，如实注明 L2 仅主断言）。
+5. **P0-D 8000 span 纯压测 + 分位耗时 + 64 规则最坏 + init/done 计时**（见 P0-D 节）——**UNVERIFIED**（单测 occurrences-budget.test 严格锁定 8000 触顶 + DOM 计数一致；L2 S4 测预算约束下真实渲染 ≤8000）。
+6. **App 层集成**：提示条 live region/兄弟节点 + 无 CSP 错误 → **PASS**（S9 noticeBar sibling=true/roleStatus=true；全部 L2 断言 cspErrorsOf=0，含懒 chunk file://+CSP 加载无 CSP 违规）。**搜索高亮异步重跑** → **UNVERIFIED**（CSS Custom Highlight API 为绘制层，DOM 无节点可断言，需绘制层验证/人工验收）；**切文档旧帧不显示** → **UNVERIFIED**（需多文档快速切换交互；协调器 seq+docKey 守卫已由单测 preview-coordinator.test 14 测锁定）。
+7. **变异缺口 M7/M8** → **PASS**（本轮补齐：scan-backref.test 4 测 + syntax-store-limits.test 2 测；变异重跑 M7 调用点短路 / M8 MAX_PACKAGES 短路均 RED，`out/m7m8-retry.mjs`）。M10 jobId 独立锁定按 lead 非强制跳过（gen 层兜底，重建用例断言 gen 递增）。
+8. **P0-F 懒 CSS 在 file://+CSP 下加载** → 无 CSP/console 错误（全部 L2 断言 cspErrorsOf=0；首屏组成已核对 index.html 干净 + 懒 chunk 分离）。
 
 ## 七、下一步建议（排队）
 
