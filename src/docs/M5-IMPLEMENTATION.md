@@ -1,6 +1,6 @@
 # OncePad v2 · M5 实施记录（L0 声明式语法包）
 
-> 状态：**实施进行中（M5-0 探针 / M5-1 / M5-2a 全部 / M5-2b 全部 / M5-3 后端（存储/IPC/日志/鉴权/main·preload·types 接线/safe-regex 锁版）完成并提交，分支 `feat/m5-syntax-packs-20261222`）**；M5-3 UI/i18n（SyntaxPacksPanel + SettingsPanel 子页 + App 预览协调器 + 11 locale `settings.syntax.*` + check-locales 值非空）、M5-4（门禁/L2/文档回写）、M5-0 补 P0-D/F 排队。
+> 状态：**实施进行中（M5-0 探针 / M5-1 / M5-2a 全部 / M5-2b 全部 / M5-3 后端 / M5-3 i18n（99 键 ×11 locale）/ M5-3 校验基础设施（syntax-validate + safe-regex 依赖门禁）/ M5-3 settings UI（SyntaxPacksPanel + SettingsPanel 懒加载子页 + 14 测试）完成并提交，分支 `feat/m5-syntax-packs-20261222`，1907 测试全绿）**；剩余：M5-3 App 预览接线（syntaxRuntime 单源 + 预览协调器调用 `renderWithSyntaxPacks`，高风险预览重构，详见 §6.3）、配色 P0-E 收尾、M5-4（门禁/L2/文档回写）、M5-0 补 P0-D/F。
 > 规格：设计书 `docs/architecture-v2-design.md`（AOS 项目文档区）§10；唯一实施依据 `docs/working/plan-m5-20261221-v2.1.md`（两席复审通过稿，取代 v1/v2）；用户定案 U1–U12 见方案 §0。
 > 证据：M5-0 探针原始产物在实施工作区 `out/probe/`（P0-A/B/C 的 JSON/日志；由 lead 决定是否归档）；本记录内联关键数据。
 > 基线：`main = fork/main = 024bb04`（M1–M3 cleanup 已合入）；本分支基于 `024bb04`。
@@ -15,6 +15,10 @@
 | M5-2b-2 行内装饰插件 | `inline-plugin.ts`（`op_syntax_inline` 查表规则：linkLevel/起始符守卫、N-1 装饰硬上限 8000、每 token 每规则 200、leadGuard 核心区间、`resolveActionUrl`/`expandTemplate` 主线程重算 href、`<a>` 仅 class+href、escapeHtml）；`compiler.ts` 追加 inline 注册。21 单测（手工 tables） | `9c25456` |
 | M5-2b-3/4 analyzer + 完整 preview-renderer | `analyzer.ts`（集中 Worker 状态机 gen/sessionCounter/单调 jobId/cachedHash，D-M5-26；occurrences 加权预算 + raw 硬上限，N-1；20ms watchdog + terminate + 会话停用 `fusedSession`；冷却重检 `retryState`（30s/每会话 3 次）；single-flight superseded；dispose；`createBlobWorker` ?raw+Blob URL）；`preview-renderer.ts` 完整编排（干跑收集 contents+occurrences+contentHash → N-4 超限不干跑不建 Worker → analyzer.analyze → 终渲注入 `env.__opSyntax`（tables/values 按包/rules/metrics）→ 装饰触顶聚合提示 → metrics/budget/notices；unavailable/superseded 回落 baseline）；`compiler.getDryInstance`（A-P0-1 对齐干跑实例）；`engine.renderWithInstance` 增 extraEnv；`inline-plugin` values 改按包（pkgId→values）。测试：analyzer.test 18（状态机/init 一次/同哈希复用/异哈希重发/超时熔断重建/加权预算/冷却重检/superseded/dispose）+ preview-renderer.test 10 + dry-final-alignment.test 13（A-P0-1 对齐向量 + 变异锚点 + occurrences）+ occurrences-budget.test 3（加权估算 vs 实际装饰 vs DOM 计数交叉校验）。**M5-2b 全部完成** | `9331de3` |
 | M5-3 后端（存储/IPC/日志/鉴权/接线/safe-regex） | `core/syntax/port.ts`（IPC 契约 SyntaxPort 8 方法 + SyntaxDiagEvent 移此，见偏差 9）；`platform/electron/syntax/`：`syntax-store.ts`（`<userData>/syntax-packs.json` 原子写 tmp→fsync→rename、损坏/超限/高版本降级只读锁写、reset `.bak-<epochMs>` 备份 N-7、单条目 invalid 隔离、values/启用冲突名/上限门禁、N-5 `Buffer.byteLength`）、`syntax-log.ts`（白名单诊断格式化，禁正文/捕获/参数/URL/path，单行防注入）、`sender.ts`（`isTrustedSyntaxSender` 属主窗口+主帧，fromWebContents 注入可测）、`syntax-ipc.ts`（7 invoke + 1 send + 统一 sender 鉴权 + 入参逐字段校验 + 主进程对话框自选自读自写）；`electron/main.ts`/`preload.ts`/`src/types.d.ts` 接线；`safe-regex@2.1.1` 精确锁版入 package.json（仅校验期注入，运行时零调用）。50 后端单测（store 17 + log 11 + sender 7 + ipc 15） | `f7b7490` |
+| check-locales 值非空门禁 | `scripts/check-locales.mjs` 第 3 项检查（所有叶子值非空字符串且非纯空白）+ `CHECK_LOCALES_DIR` 参数化；`src/lib/gates.locales.test.ts` 夹具双向验证（现网 PASS / 空值 FAIL）。先红后绿 | `b2aa89a` |
+| M5-3 i18n 数据 | 11 份 locale `settings.syntax.*` 子树 99 键（35 错误码映射 errJsonParse…errValidation + 64 界面文案），值非空、占位符跨语言一致（生成脚本 gate + check-locales）；check-locales 报 11×423。生成工具在工作区 out/（不提交） | `054d5cc` |
+| M5-3 校验基础设施 | `src/lib/syntax-validate.ts`（`validateSyntaxPackText`：静态 import validate.ts，safe-regex 经 dynamic import 懒加载，渲染层静态图不含 safe-regex；TextEncoder 字节计量 N-5；抛异常保守拒绝）；`src/lib/safe-regex.d.ts`（渲染层模块声明）；`src/lib/syntax-deps.test.ts`（依赖门禁：safe-regex@2.1.1 精确版本 package/lock/node_modules + MIT 许可 + 渲染层静态图无 safe-regex + dynamic 懒加载点存在，7 测） | `936125c` |
+| M5-3 settings UI | `src/components/SyntaxPacksPanel.tsx`（受控单源面板：runtime/fused/onRefresh/onRecheck props，不自调 state()，写经 window.electronAPI.syntax 后 onRefresh；空态 + 填入示例仅填不存 / 包列表（名称/id@version/规则摘要/状态徽标/启用开关）/ 启用确认 role=alertdialog + describeActionTargets 域名摘要取消不写 / 参数表单 string·boolean·enum + N-6 origin 变化提示 + 明文备份警示 / 编辑器 textarea + 校验·保存 + 错误码·path·line/col + 同 id 覆盖确认 / 导入·导出对话框 / 删除·重置确认含数量·不可撤销·备份警示 / 熔断 + 重新检测冷却·上限禁用 / storeError 横幅；`SyntaxPacksContainer` 受控/默认双模式；错误码→i18n key 显式映射；A11y；无硬编码色值）；`SettingsPanel.tsx`（management 第 5 子页「语法包」+ React.lazy + Suspense + SyntaxPacksErrorBoundary 兜底 + 可选 syntax props）；`SyntaxPacksPanel.test.ts` 14 测（jsdom+act+createRoot+真实 zh-CN i18n+mock electronAPI.syntax+mock validateSyntaxPackText） | `e849051` |
 
 > M5-2a 的 UI 接线（App 预览异步化 + SettingsPanel 语法包子页）与 M5-3 UI/i18n 一并交付（见 §四 偏差 2 与 §6.3）。**M5-2b 已全部完成**；**M5-3 后端已完成**（存储/IPC/日志/鉴权/接线/safe-regex）；M5-3 UI/i18n 待补。
 
@@ -106,9 +110,14 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 | M5-2a `b1d2650` | 105 文件 / 1751 | exit 0 | 通过 | 通过 |
 | M5-2b-1 `ce6b415` | 106 文件 / 1773 | exit 0 | 通过 | 通过 |
 | M5-2b-2 `9c25456` | 107 文件 / 1794 | exit 0 | 通过 | 11×324 通过 |
-| M5-2b-3/4 `9331de3` | **109 文件 / 1832** | exit 0 | 通过 | 11×324 通过 |
+| M5-2b-3/4 `9331de3` | 109 文件 / 1832 | exit 0 | 通过 | 11×324 通过 |
+| M5-3 后端 `f7b7490` | +50（store/log/sender/ipc） | exit 0 | 通过 | 通过 |
+| check-locales `b2aa89a` | +4（夹具） | exit 0 | 通过 | 11×324 通过 |
+| M5-3 i18n `054d5cc` | locale 数据（无新测试） | exit 0 | 通过 | **11×423** 通过 |
+| M5-3 校验基础设施 `936125c` | +7（syntax-deps） | exit 0 | 通过 | 通过 |
+| M5-3 settings UI `e849051` | +14（SyntaxPacksPanel） | exit 0 | 通过 | 通过 |
 
-既有断言只读未改；新增 `SettingsPanel` props 一律可选（M5-3 落地）；`core/syntax/index.ts` 空壳已替换为真实导出（无调用方）。
+既有断言只读未改；新增 `SettingsPanel` syntax props 一律可选（不传 runtime 时 `SyntaxPacksContainer` 默认自管，过渡到 App 接线）；`core/syntax/index.ts` 空壳已替换为真实导出。**累计至 HEAD `e849051`：1907 测试全绿，双 tsc（渲染层 + 主进程）/ check:arch / check:locales（11×423）全过。**
 
 ### 5.2 未跑（待 M5-4）
 容器全量门禁（`npm run build` + `size:gate` ≤450 KB）与独立 L2（S1–S15）：**本轮未跑**。本机原生 build/size:gate 受杀软干扰 esbuild（`system_info.md`），须进容器（`solution/verify-docker.ps1 -Path <worktree>` 或 `oncepad-l2-electron:latest`）。P0-A 已在容器验证 Worker 路线（§三）。
@@ -127,16 +136,33 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 - **`renderWithSyntaxPacks(text, opts, runtime, analyzerOpt?) → Promise<SyntaxRenderResult>`**：M6 导出唯一入口；M5-3 App 预览协调器调用（App 持 syntaxRuntime 单源，写后 onSyntaxRefresh）。
 - **limits 常量**（§4.5）。
 
-### 6.3 待 M5-3/M5-4
-1. **变异验证**（§9.2 关键项，M5-4）：去 occurrences 加权 / 去 `MAX_DECORATIONS_PER_DOC` / 关看门狗 / `run` 附带 contents / jobId 重建归零 等逐条「破坏 → 断言变红」记录（「干跑改纯 base」锚点已由 dry-final-alignment 负向用例锁定）。
-2. **UI 接线**（M5-3）：App `syntaxRuntime` 单源（B-P1-6）+ 预览协调器（`syntaxPreview` 状态、`currentKey` 引用相等、requestSeq 双重验收、>120ms loading、提示条 `.md-preview` 兄弟节点 `role=status` 稳定 key）+ SettingsPanel 语法包懒加载子页 + 启用确认域名展示 + N-6 参数域名提示 + N-7 备份明文警示。
-3. **存储/IPC**（M5-3）：`syntax-store`/`syntax-ipc`（8 方法 + sender 鉴权）/`syntax-log`（白名单）+ main/preload/types 接线（safe-regex 注入 + `Buffer.byteLength`）。
+### 6.3 M5-3 剩余：App 预览接线（高风险）+ 配色收尾 + 变异验证
+
+**已完成（M5-3）**：后端存储/IPC/日志/鉴权/接线/safe-regex（`f7b7490`）；i18n 99 键 ×11 locale（`054d5cc`）；校验基础设施（`936125c`）；settings UI——SyntaxPacksPanel 全套管理交互（空态/示例/列表/启用确认域名摘要/参数表单 N-6/编辑器校验/导入导出/删除重置确认/熔断重检/storeError 横幅）+ SettingsPanel 懒加载子页 + SyntaxPacksErrorBoundary + 14 测试（`e849051`）。
+
+**剩余——App 预览接线（M5-3 核心，高风险预览重构，交接点）**：
+- 现状：`App.tsx:2531` 的 `renderedHtml` 是**同步 useMemo**（`if (editorMode!=='preview') return ''`，调 `renderMarkdown`），`EditorArea.tsx:257-261` 经 `dangerouslySetInnerHTML` 同步消费；`App.tsx:3175-3183` 传 `renderedHtml` 给 EditorArea。
+- `renderWithSyntaxPacks(text, opts, runtime, analyzerOpt?)` 已就绪（`preview-renderer.ts:112`；**无包时回退 `renderMarkdown` 逐字节一致**，preview-renderer.ts:122；unavailable/superseded 回落 baseline）。
+- 接线需求（方案 §7）：App 持 `syntaxRuntime{loaded,revision,packages}` 单源（调 `syntax.state()`，写后 `onSyntaxRefresh` 重拉）+ `syntaxPreview` 协调器在 preview 模式且有启用包时调 `renderWithSyntaxPacks`。
+- **关键风险（必须处理，否则回归）**：
+  1. **同步→异步**：`renderedHtml` 需从同步 useMemo 改异步 state；无包路径必须保留同步回退（零变化）。
+  2. **搜索高亮时序**：`App.tsx:2562` 搜索高亮 useEffect 依赖 `[editorMode, text, searchReplace.*]` 操作 previewRef DOM；异步化后 DOM 更新滞后于 effect，高亮停留旧 DOM 且不重跑。须把「当前生效预览 html」纳入依赖（异步 html 更新时重跑高亮）。
+  3. **竞态守卫**：快速切换文档/编辑时旧异步结果不得覆盖新结果（currentNoteId/filePath key 或 requestId）。
+  4. **KaTeX/math 协调**：renderMarkdown 内部处理 math 占位 + 后置注入；renderWithSyntaxPacks 亦处理 mathRegistered——两者需协调。
+  5. **提示条**：EditorArea 在 `.md-preview` 前渲染兄弟节点（`role=status aria-live=polite`、稳定 key、loading 不占 live region）。
+  6. **测试覆盖缺口**：预览渲染路径无单测，异步重构后「测试全绿」不能证明无回归——建议同轮补预览渲染/搜索高亮集成测试。
+- **建议方案**：保留同步基线（无包零变化）+ 有包异步覆盖（竞态守卫）+ 搜索高亮加生效 html 依赖 + 单独提交并跑全量门禁。
+
+**配色 P0-E 收尾**：完整测 9 套 scheme × day/night 的 tone 文字与边条对比度；不达标按方案 §6.5 仅在 `core/theme/semantic.ts` 增/调 `--op-tone-*` day/night（不散落色值，过色值门禁），记录前后对比度。有界探针已发现 success/warning 边条 day 对比度 2.75/2.15 < 3:1（§三 P0-E）。
+
+**变异验证**（M5-4，§9.2 关键项）：去 occurrences 加权 / 去 `MAX_DECORATIONS_PER_DOC` / 关看门狗 / `run` 附带 contents / jobId 重建归零 等逐条「破坏 → 断言变红」记录（「干跑改纯 base」锚点已由 dry-final-alignment 负向用例锁定）。
 
 ## 七、下一步建议（排队）
 
-1. **M5-3**：`syntax-store`/`syntax-ipc`（8 方法 + sender 鉴权）/`syntax-log`（白名单）+ main/preload/types 接线（safe-regex 注入 + `Buffer.byteLength`）+ `SyntaxPacksPanel`（懒加载）+ App 受控单源 + 预览协调器接线（调用 `renderWithSyntaxPacks`）+ 启用确认域名展示 + N-6/N-7 + i18n 11×约 70–80 键（`settings.syntax.*`）+ `check-locales` 值非空。
-2. **M5-0 补 P0-D/E/F**：时间/内存校准（含重复段落 + 8000 span）、主题对比度、构建产物形态；阈值回填（只收紧）。
-3. **M5-4**：容器全量门禁（`-Install` 若需）→ 独立 L2 S1–S15（含 S15 重复段落样本与反自证变异）→ 变异验证（§6.3）→ 文档回写（设计书 §10.2/§10.3/§10.4/§10.5/§11/§15/§16/§17 R12–R14/§18 D16/§22；README/README_CN 用户小节，**含 §四.7 终止符起始限制**）→ 两席复审 → 用户终审 → 授权后 push fork。
+1. **M5-3 App 预览接线**（剩余核心，高风险预览重构）：详见 §6.3。App `syntaxRuntime` 单源 + 预览协调器调用 `renderWithSyntaxPacks` + 搜索高亮时序 + 竞态守卫 + 提示条。建议同轮补预览渲染/搜索高亮集成测试；单独提交并跑全量门禁（lead 要求：不破坏现有预览/搜索/导出占位/主题/KaTeX/Mermaid/懒加载）。
+2. **配色 P0-E 收尾**：9 套 scheme × 日夜对比度完整测量；不达标仅 `semantic.ts` 调 `--op-tone-*`（§6.3）。
+3. **M5-0 补 P0-D/F**：时间/内存校准（重复段落 + 8000 span，容器实测）、构建产物形态；阈值回填（只收紧）。
+4. **M5-4**：容器全量门禁（`-Install` 若需）→ 独立 L2 S1–S15 → 变异验证（§6.3）→ 文档回写（设计书 §10.2/§10.3/§10.4/§10.5/§11/§15/§16/§17 R12–R14/§18 D16/§22；README/README_CN 用户小节，**含 §四.7 终止符起始限制**）→ 两席复审 → 用户终审 → 授权后 push fork。
 
 ## 八、非目标（明确不做，方案 §11）
 
