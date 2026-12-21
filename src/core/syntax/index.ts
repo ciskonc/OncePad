@@ -1,21 +1,16 @@
 // ============================================================================
-// core/syntax/index.ts —— 声明式语法包（设计书 §10 / M5）
+// core/syntax/index.ts —— M5 L0 声明式语法包统一入口（方案 v2.1 §5.1）
 //
-// M0a：占位。M5 落地：L0 语法包 schema 解析 → 注册为 markdown-it 规则，
-// 含 ReDoS 双重防护（§10.3：安装期静态扫描 + 运行期 Worker 熔断）。
-// M0a 不引入任何依赖、不注册任何规则（编辑器与渲染管线行为不变）。
+// M5-1 起导出真实模块，替换 M0a 占位（旧 SyntaxPackage 接口与
+// registerSyntaxPackage no-op 无任何调用方，已移除）。纯 ES2020 re-export，
+// 主进程（syntax-store/syntax-ipc 经 validate/regex-scan）与渲染层共用。
+// 渲染期模块（blocks-plugin/compiler/preview-renderer/analyzer/inline-plugin）
+// 在 M5-2 落地后按需补充导出（懒 chunk 入口直接 import 具体文件，不经此聚合）。
 // ============================================================================
 
-/** L0 声明式语法包的最小形状（§10.2 schema 草案；M5 细化） */
-export interface SyntaxPackage {
-  id: string
-  name: string
-  version: string
-  /** 块容器 / 行内语法的声明式规则（M5 定义具体 schema） */
-  rules: unknown[]
-}
-
-/** 语法包注册入口占位（M5 实现；现在调用为 no-op） */
-export function registerSyntaxPackage(_pkg: SyntaxPackage): void {
-  // M5：schema 校验 → markdown-it 规则注册 → ReDoS 护栏
-}
+export * from './types'
+export * from './limits'
+export * from './errors'
+export * from './validate'
+export * from './regex-scan'
+export * from './rules-order'
