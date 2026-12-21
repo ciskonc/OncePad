@@ -1,0 +1,83 @@
+/* ============================================================================
+ * core/syntax/syntax.css —— M5 L0 声明式语法包样式（方案 v2.1 §6.5）
+ *
+ * 懒加载（随设置面板/预览懒 chunk，不进主 CSS 首屏）。
+ * **零色值字面量**：只用现有主题语义变量（var(--…)），不写 #hex / rgb() /
+ * rgba() / hsl() / 命名色值（check:arch ②c 对 src/**/*.css 零容忍；transparent
+ * 为「全透明」关键字，非色值，M1 收尾决策）。
+ * 选择器只用宿主类（N-2）：op-container / op-container-title / op-tone-* /
+ * op-block-*（仅结构占位，样式由 tone 类承担）/ op-syn-inline / op-inline-* /
+ * op-link / op-syntax-notice。主题切换（9 套配色/日夜）由 CSS 变量即时跟随。
+ * ========================================================================== */
+
+/* --- 块容器（结构化 ::: 容器；tone 类提供背景与左边条） --- */
+.op-container {
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  border-left: 3px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+/* 嵌套容器收紧外边距 */
+.op-container .op-container {
+  margin: 6px 0;
+}
+
+.op-container-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+  color: var(--text-primary);
+}
+
+/* tone → 现有主题变量映射（§6.5 表；只用已存在变量） */
+.op-tone-neutral {
+  background: var(--bg-secondary);
+  border-left-color: var(--border);
+}
+
+.op-tone-info {
+  background: var(--accent-tint-1);
+  border-left-color: var(--accent);
+}
+
+.op-tone-success {
+  background: var(--success-tint-1);
+  border-left-color: var(--success);
+}
+
+.op-tone-warning {
+  background: var(--bg-secondary);
+  border-left-color: var(--warning);
+}
+
+.op-tone-danger {
+  background: var(--danger-tint-1);
+  border-left-color: var(--danger);
+}
+
+/* --- 行内装饰 / 链接（M5-2b 消费；宿主类，零色值） --- */
+.op-syn-inline {
+  border-radius: 3px;
+  padding: 0 2px;
+  background: var(--accent-tint-1);
+}
+
+.op-link {
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+  background: transparent;
+  padding: 0;
+}
+
+/* --- 预览顶部持久提示条（§6.4.5 兄弟节点 role=status） --- */
+.op-syntax-notice {
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 6px 10px;
+  margin: 6px 0;
+}
