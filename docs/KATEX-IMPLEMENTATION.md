@@ -1,6 +1,6 @@
 # OncePad v2 · KaTeX 实施记录（数学公式）
 
-> 状态：**Batch 1 + Batch 2 实施完成并落主线（main = `2569249`）；L2 r2 22/23 PASS；两席对抗审查 PASS（无 P0/P1）；2026-12-21 遗留项收尾完成（K15 已修复并经 L2 r3 真实 Electron 复验 PASS、`injectMathHtml` @internal 标注、占位清理、woff2 归因订正、mermaid 嵌套 katex 登记已接受风险、§9 八项待决全部已决，见 §七）；分支 `fix/katex-leftover` 待 lead 派 L2 验证者复验后推 fork**（2026-12-21）
+> 状态：**KaTeX 接入已闭环并推送 fork main = `b068cff`；用户 2026-12-21 晚终审确认（独立里程碑，不占 M5），见 §八**（历史过程：Batch 1 + Batch 2 实施完成并落主线 `2569249` → L2 r2 22/23 PASS、两席对抗审查 PASS（无 P0/P1）→ 2026-12-21 遗留项收尾（K15 修复并经 L2 r3 真实 Electron 复验 PASS、`injectMathHtml` @internal 标注、占位清理、woff2 归因订正、mermaid 嵌套 katex 登记已接受风险、§9 八项待决全部已决，分支 `fix/katex-leftover`，见 §七）→ L2 r3 全量复验 23/23 PASS 后合入主线并推送 fork）
 > 规格：设计书 `docs/architecture-v2-design.md` §8.2 / §16 M7 行 / §18 D13；方案 `docs/working/plan-katex-v3-20261221.md`（§1.2 统一扫描、§1.4.1 数量门禁、§3 live 设计、§4 预览模式、§9 用户裁决）
 > 证据：Batch 0 实测索引 `05_CACHE/agent_ws/oncepad/compat-matrix-oncepad_20261220-1819/out/katex-batch0/MANIFEST.md`（权威数据 `out/20261221-004055/phaseA-results.json`）；L2 证据 `05_CACHE/agent_ws/oncepad/l2-katex-r1_20261221-0246/out/`；主线门禁 `05_CACHE/agent_ws/oncepad/fix-katex-l2r1_20261221-0341/out/main-gate.log`、`integrate-katex-b1_20261221-0151/verify-gate{,-b2}.log`；用户裁决 `docs/working/user-decisions-20261220.md`
 > 说明：KaTeX 的 L2 r2 与两席审查**记录文件尚未归档到 `docs/reviews/`**（该目录现有记录属 M4 系列）；本文引用的结论口径来自实施方与审查方交付记录，归档由主 agent 负责。
@@ -81,7 +81,7 @@ K15（Ctrl+/ 切换）已在 2026-12-21 遗留收尾中定位根因并修复（�
 
 ## 五、当前状态与用户裁决
 
-- **当前状态**：Batch 1 + Batch 2 + L2 r1 P1 修复已落主线（main `2569249`），门禁与 L2 r2 通过、两席审查 PASS；**待用户终审与推送授权**（沿用 M4 的 fork 推送口径：需用户明确授权）。
+- **当前状态**：Batch 1 + Batch 2 + L2 r1 P1 修复已落主线（main `2569249`），门禁与 L2 r2 通过、两席审查 PASS；其后遗留收尾（§七）经 L2 r3 全量复验 23/23 PASS 合入主线，并已按用户授权推送 fork main `b068cff`；**用户 2026-12-21 晚终审确认，见 §八**。
 - **已定（方案 §9「已定（不再待决）」）**：预览模式本轮做（用户 2026-12-21）；对抗审查 2 席（技术可行性 / 安全边界，千问 high）；既有「加载失败」文案保持现状（用户 2026-12-20）；行内数学纳入本轮；安全 P1 数量门禁全部落实（all-or-nothing，初值 200 经 Batch 0 校准 → **定稿 150**）；`maxExpand:200`（语料通过）；`trust:false` 表述订正（不产生危险输出）；禁 `ADD_TAGS annotation/semantics`；`stripUriAttrs` 含 `action`；`detect.hasMath` 对齐；两份渲染器 LRU 不共享为有意取舍；size-gate 基线 358.42 KB。
 - **已决结论（2026-12-21，lead 按用户「遗留都做完」授权裁决；对应方案 §9「仍待用户裁决」逐项）**：
   1. `output`：**定稿 `'htmlAndMathml'`**（Batch 0 实测拍板，理由见 §三.1；退路 `output:'html'` 实测亦可行）；
@@ -145,3 +145,11 @@ K15（Ctrl+/ 切换）已在 2026-12-21 遗留收尾中定位根因并修复（�
 | L2 r3 复跑（真实 Electron，`0371f34`） | **K15 PASS + K1/K2/K3/K5 PASS（5/5）**，0 console/page error、0 dialog、0 CSP 违规（§7.1） |
 
 门禁原始日志：`out/gate-full.log`（verify-docker）、`out/build-k15.log`（容器构建）；K15 证据 `out/evidence/2026-12-21T1-10-20Z-0371f34/`。
+
+## 八、终审确认（2026-12-21 晚）
+
+- **用户终审确认**：M4（Mermaid）+ KaTeX（4+1）闭环通过，用户于 2026-12-21 晚终审确认（原话：「后面部分继续做吧：终审确认 KaTeX 接入」）。
+- **里程碑定性**：KaTeX 记为**独立里程碑、不占 M5**（用户澄清）；设计书 §16 里程碑表与 §18 D13 已同步订正。
+- **最终状态**：main = fork/main = `b068cff`。§七所述「**不 push**（待 lead 派 L2 验证者复验 K15/全量后推 fork）」为当时状态，作为历史保留；其后 L2 r3 全量复验通过、合入主线并推送 fork。
+- **最终验收证据**：L2 r3（真实 Electron 45.7.0）23/23 PASS、0 UNVERIFIED、0 console/CSP；容器门禁 99 文件 1618 tests、首屏 gzip 360.94 KB；两席最终审查（技术可行性 / 安全边界，对象 main `2569249`）无 P0/P1。证据：`05_CACHE/agent_ws/oncepad/l2-katex-r1_20261221-0246/out/evidence/2026-12-21T1-20-18Z-b068cff/SUMMARY.json`（sha=b068cff，total=23 / pass=23 / fail=0）。
+- **下一里程碑顺序（用户定）**：M5（L0 声明式语法包，方案撰写中）→ M6（导出 HTML+PDF）→ M7 余项（i18n 全量同步 + Win/Linux 打包）。
