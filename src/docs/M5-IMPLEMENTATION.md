@@ -1,6 +1,6 @@
 # OncePad v2 · M5 实施记录（L0 声明式语法包）
 
-> 状态：**M5-3 全部代码完成 + M5-4 验收收口**（P0-F 容器全量门禁全绿 exit=0 / 变异验证 12 项 + M7/M8 缺口补齐变异 RED / L2 真实 Electron S1–S5/S8/S9 **7/7 PASS 0 error** / P0-E 配色收尾完成 / syntax.css 注释泄漏修复），分支 `feat/m5-syntax-packs-20261222`，本机 1934 测试全绿 + 容器门禁全绿（121 文件 / size:gate 首屏 gzip 365.73 KB ≤ 450 KB）。剩余（详见 §6.4 UNVERIFIED）：L2 S15 完整反自证（L2 级）/ P0-D 8000 span 纯压测 / 搜索高亮绘制层验证 / 切文档旧帧交互、M5-0 P0-D/F 完整校准、AOS 侧文档回写建议、两席复审——以上为后续轮次。
+> 状态：**M5-3 全部代码完成 + M5-4 验收收口 + 两席终审修复进行中**。两席实施终审：席 A 通过（无 P0/P1）；席 B 有条件通过（3 项 P1 必修 + 若干 P2）。**本轮已修复并提交**（`74b9b1c`）：P2-1 preview-renderer NUL 字节（git 二进制误判）→ 转义 `'\u0000'`；P1-2 store 缺 source/非法条目安全占位（`__invalid_N` 强制停用，全链路 `e.source.id` 不抛 TypeError）+ validateEntrySource 非对象提前判 invalid + SettingsPanel ErrorBoundary「重置存储」出口 + 5 store 测试。**本机全套验证全绿（1939 测试 / 双 tsc / check:arch / check:locales 423）**。分支 `feat/m5-syntax-packs-20261222`。**待后续轮次**（席 B P1 必修，因实施上下文容量限制本轮未完成，详见 §6.5 交接）：P1-2 panel 层测试（invalid 渲染不崩 / ErrorBoundary reset 可达）、P1-3 行内规则终止符起始校验期判定 + 11 locale 提示 + panel 显示 + 测试、P1-1「重新检测」UI 入口（App 持有/暴露 fused/retry 状态 + recheck 回调透传，违反 U4/U9）、P2-2/3/5 及席 B 易做项、最终容器门禁复跑。此前 M5-4 验收结论（P0-F 门禁 exit=0 / 变异 12 项 / L2 S1–S5/S8/S9 7/7 PASS / P0-E 配色）见 §6.4。
 > 规格：设计书 `docs/architecture-v2-design.md`（AOS 项目文档区）§10；唯一实施依据 `docs/working/plan-m5-20261221-v2.1.md`（两席复审通过稿，取代 v1/v2）；用户定案 U1–U12 见方案 §0。
 > 证据：M5-0 探针原始产物在实施工作区 `out/probe/`（P0-A/B/C 的 JSON/日志；由 lead 决定是否归档）；本记录内联关键数据。
 > 基线：`main = fork/main = 024bb04`（M1–M3 cleanup 已合入）；本分支基于 `024bb04`。
@@ -210,6 +210,37 @@ node:24-bookworm-slim，tar 打包 305 文件 + 独立 node_modules 卷（oncepa
 6. **App 层集成**：提示条 live region/兄弟节点 + 无 CSP 错误 → **PASS**（S9 noticeBar sibling=true/roleStatus=true；全部 L2 断言 cspErrorsOf=0，含懒 chunk file://+CSP 加载无 CSP 违规）。**搜索高亮异步重跑** → **UNVERIFIED**（CSS Custom Highlight API 为绘制层，DOM 无节点可断言，需绘制层验证/人工验收）；**切文档旧帧不显示** → **UNVERIFIED**（需多文档快速切换交互；协调器 seq+docKey 守卫已由单测 preview-coordinator.test 14 测锁定）。
 7. **变异缺口 M7/M8** → **PASS**（本轮补齐：scan-backref.test 4 测 + syntax-store-limits.test 2 测；变异重跑 M7 调用点短路 / M8 MAX_PACKAGES 短路均 RED，`out/m7m8-retry.mjs`）。M10 jobId 独立锁定按 lead 非强制跳过（gen 层兜底，重建用例断言 gen 递增）。
 8. **P0-F 懒 CSS 在 file://+CSP 下加载** → 无 CSP/console 错误（全部 L2 断言 cspErrorsOf=0；首屏组成已核对 index.html 干净 + 懒 chunk 分离）。
+
+### 6.5 两席终审修复交接（本轮已修 P2-1/P1-2 核心；余项交接后续轮次）
+
+本轮（席 B 有条件通过反馈）已修复并提交 `74b9b1c`，本机全套验证全绿（1939 测试 / 双 tsc / check:arch / check:locales 423）：
+- **P2-1**：`preview-renderer.ts` contentHashOf 分隔符含字面 NUL（0x00）致 git 判二进制 → 改转义 `'\u0000'`（运行时同一 U+0000，哈希不变，24 测绿）。
+- **P1-2 核心**：`syntax-store.ts` read() 对缺/非对象 source 条目用安全占位 source（`placeholderSource()` → `__invalid_<n>`，强制停用，不撞 RE_ID `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`）；`validateEntrySource` 对非对象 source 提前判 invalid（避免 `validateSyntaxPackage(undefined)`→`safeStringify(undefined)`→`utf8ByteLength(undefined)` 抛 TypeError 锁死存储）；`SettingsPanel.tsx` SyntaxPacksErrorBoundary 加 `key={syntaxResetKey}` 重置 + fallback「重置存储」按钮（调 `syntax.reset()` + `onSyntaxRefresh` + 重建边界）。`syntax-store-invalid.test.ts` 5 测（缺 source/字符串/null → read 不抛 + invalid 徽标 + 强制停用 + 占位 id 唯一；remove 精确不误删正常包；upsert/update 可用）。
+
+**待后续轮次（席 B P1 必修，本轮因实施上下文容量限制未完成；以下为设计方案与文件:行交接）**：
+
+1. **P1-2 panel 层测试**：invalid/缺 source 条目在 `SyntaxPacksPanel.tsx` 渲染不崩（占位 source 有 id/name/version，`ruleCounts` 用 `??`，理论安全，需测试锁定）；ErrorBoundary「重置存储」入口可达（点击调 reset + 重建恢复面板）。
+
+2. **P1-3 行内规则终止符起始校验期判定**（静默失效，安全相关）：
+   - 机制：markdown-it text 规则贪婪消费，纯字母/中文起始模式（`TODO`/`BUG-123`/`CVE`）在正文永不命中，但校验器仍通过，仅 README 写着（§四.7）。
+   - 设计：`validate.ts` inline 校验（约 V:417-437，`scanUserPattern` 调用后）加判定——pattern 可匹配首字符集与 markdown-it inline 终止符集（`` ` \ * _ ~ [ ] ! < & $ : @ # `` 等 + 空白）无交集 → 告警/错误（新增 `E_SYNTAX_INLINE_TERMINATOR` 或复用现有码）；**不误伤** `#123`（`#` 起始）、lookbehind `(?<!...)`、leadGuard 回退（N-3）。
+   - i18n：新码映射 11 locale（`settings.syntax.errInlineTerminator` 或类似），check-locales 值非空；可复用 `out/gen-i18n-errors.mjs` 脚本模式（CRLF + gate）。
+   - panel：编辑器/帮助展示本地化提示。测试：TODO/CVE/中文起始被标警示，`#123`/lookbehind/反引号不被误解。
+   - 更新 README/实施记录与实际一致。
+
+3. **P1-1「重新检测」UI 入口**（违反用户已定 U4/U9）：
+   - 现状：`App.tsx`（SettingsPanel 调用处）只传 `syntaxRuntime`/`onSyntaxRefresh`，未传 `syntaxFused`/`syntaxRecheckInfo`/`onSyntaxRecheck`；`SettingsPanel.tsx`（约 1371-1374）已声明透传给 Container→Panel；`SyntaxPacksPanel.tsx` RecheckButton 条件 `status==='fused' && onRecheck` 而 `fused` 恒 `{}`，按钮永不出现；后端 `analyzer.recheck`/`isFused`/`retryState` 无调用方；预览提示条只有文案无按钮。
+   - 设计：① `analyzer.ts` Analyzer 接口加 `listFused()`/`getRetry(ruleKey)`（`fusedSession`/`retryState` 是 createAnalyzer 闭包内 Map，约 AN:173-174）；② `preview-renderer.ts` 导出 `getSyntaxFusedState()`/`getSyntaxRecheckInfo()`/`recheckSyntaxRule(ruleKey)`（访问模块级 `moduleAnalyzer`，约 PR:70-83）；③ App 持 `syntaxFused`/`syntaxRecheckInfo` state + `handleSyntaxRecheck`，预览渲染后（`syntaxPreview` 更新）刷新并传 SettingsPanel；④ 可选预览提示条加同一重检按钮（注意兄弟节点/role/稳定 key，不引入新问题）。
+   - 测试：fused 状态显示 + 点击调用 onRecheck + 冷却/上限禁用；L2：复用 S8 真实熔断后点「重新检测」→ 状态变化（冷却需等 30s 按真实逻辑验证禁用并说明，**不伪造**）。修正本记录中关于重检已交付的表述。
+
+4. **P2（席 A/B，低成本高价值）**：
+   - **P2-2**：`syntax-store.reset()` 写空态失败被 catch 后仍返回 `{backupCreated}` 假成功 → 失败抛出/返回失败，syntax-ipc 回 `STORE_WRITE`（不吞），补测试。
+   - **P2-3**：`upsert` 替换已启用包时重校验容器名冲突/启用上限（不因替换绕过），补测试。
+   - **P2-5**：read() schemaVersion `<1` 也拒绝/按高版本只读降级（现只拒 `>1`，syntax-store.ts read 顶层校验 `sv > SYNTAX_SCHEMA_VERSION`）。
+   - **席 B 易做项**：regex-scan verdictCache 不缓存语法错误（错误码不漂移）；syntax-ipc 结果 code 先校验格式再入日志；提示条 key 用 kind+pkg+rule+reason 派生而非序号；`entry.values` 更新语义明确（合并 vs 全量替换，补测试或文档）；M2/M7/M8 重跑结果写入同一 `out/mutation-results.json` 注明 sha。
+   - **P2-4（建议）**：`preview-renderer.test` 补「容器内装饰」向量作为 M1 变异目标（当前 M1 变异点未触达被测路径），重跑 M1 应 RED 并记录。
+
+5. **最终容器门禁**：全部 P1 修完后跑 `verify-docker.ps1 -Path <wt> -Install` 确认 exit 0 / size ≤450KB；重跑受影响 L2（至少 S8 + 新重检按钮场景；改 store/panel 相关的 L2 也复跑），证据入工作区 out/。
 
 ## 七、下一步建议（排队）
 
