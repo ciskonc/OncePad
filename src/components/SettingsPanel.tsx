@@ -16,7 +16,8 @@ const LazySyntaxPacksContainer = lazy(() =>
 )
 
 /** 懒加载兜底：语法包 chunk 加载 / 渲染失败时显示降级文案，不崩主设置页 */
-class SyntaxPacksErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+// export 供 P1-2 错误边界测试直接验证机制（getDerivedStateFromError → fallback）
+export class SyntaxPacksErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError (): { failed: boolean } {
     return { failed: true }
