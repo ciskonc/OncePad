@@ -1,6 +1,6 @@
 # OncePad v2 · M5 实施记录（L0 声明式语法包）
 
-> 状态：**实施进行中（M5-0 探针 / M5-1 / M5-2a 全部 / M5-2b 全部 / M5-3 后端 / M5-3 i18n（99 键 ×11 locale）/ M5-3 校验基础设施（syntax-validate + safe-regex 依赖门禁）/ M5-3 settings UI（SyntaxPacksPanel + SettingsPanel 懒加载子页 + 14 测试）完成并提交，分支 `feat/m5-syntax-packs-20261222`，1907 测试全绿）**；剩余：M5-3 App 预览接线（syntaxRuntime 单源 + 预览协调器调用 `renderWithSyntaxPacks`，高风险预览重构，详见 §6.3）、配色 P0-E 收尾、M5-4（门禁/L2/文档回写）、M5-0 补 P0-D/F。
+> 状态：**实施进行中（M5-0 探针 / M5-1 / M5-2a 全部 / M5-2b 全部 / M5-3 全部代码完成并提交——后端 + i18n（99 键 ×11 locale）+ 校验基础设施 + settings UI（SyntaxPacksPanel）+ App 预览接线（syntaxRuntime 单源 + 懒加载协调器 + 提示条）+ P0-E 配色收尾（--op-tone-* 合规边条），分支 `feat/m5-syntax-packs-20261222`，1928 测试全绿）**；剩余：M5-4（容器门禁/L2/变异验证/文档回写）、M5-0 补 P0-D/F、P0-E 交叉组合 wider 问题产品决策（见 §三 P0-E）、App 层集成测试受限项入 L2（见 §6.3）。
 > 规格：设计书 `docs/architecture-v2-design.md`（AOS 项目文档区）§10；唯一实施依据 `docs/working/plan-m5-20261221-v2.1.md`（两席复审通过稿，取代 v1/v2）；用户定案 U1–U12 见方案 §0。
 > 证据：M5-0 探针原始产物在实施工作区 `out/probe/`（P0-A/B/C 的 JSON/日志；由 lead 决定是否归档）；本记录内联关键数据。
 > 基线：`main = fork/main = 024bb04`（M1–M3 cleanup 已合入）；本分支基于 `024bb04`。
@@ -19,8 +19,11 @@
 | M5-3 i18n 数据 | 11 份 locale `settings.syntax.*` 子树 99 键（35 错误码映射 errJsonParse…errValidation + 64 界面文案），值非空、占位符跨语言一致（生成脚本 gate + check-locales）；check-locales 报 11×423。生成工具在工作区 out/（不提交） | `054d5cc` |
 | M5-3 校验基础设施 | `src/lib/syntax-validate.ts`（`validateSyntaxPackText`：静态 import validate.ts，safe-regex 经 dynamic import 懒加载，渲染层静态图不含 safe-regex；TextEncoder 字节计量 N-5；抛异常保守拒绝）；`src/lib/safe-regex.d.ts`（渲染层模块声明）；`src/lib/syntax-deps.test.ts`（依赖门禁：safe-regex@2.1.1 精确版本 package/lock/node_modules + MIT 许可 + 渲染层静态图无 safe-regex + dynamic 懒加载点存在，7 测） | `936125c` |
 | M5-3 settings UI | `src/components/SyntaxPacksPanel.tsx`（受控单源面板：runtime/fused/onRefresh/onRecheck props，不自调 state()，写经 window.electronAPI.syntax 后 onRefresh；空态 + 填入示例仅填不存 / 包列表（名称/id@version/规则摘要/状态徽标/启用开关）/ 启用确认 role=alertdialog + describeActionTargets 域名摘要取消不写 / 参数表单 string·boolean·enum + N-6 origin 变化提示 + 明文备份警示 / 编辑器 textarea + 校验·保存 + 错误码·path·line/col + 同 id 覆盖确认 / 导入·导出对话框 / 删除·重置确认含数量·不可撤销·备份警示 / 熔断 + 重新检测冷却·上限禁用 / storeError 横幅；`SyntaxPacksContainer` 受控/默认双模式；错误码→i18n key 显式映射；A11y；无硬编码色值）；`SettingsPanel.tsx`（management 第 5 子页「语法包」+ React.lazy + Suspense + SyntaxPacksErrorBoundary 兜底 + 可选 syntax props）；`SyntaxPacksPanel.test.ts` 14 测（jsdom+act+createRoot+真实 zh-CN i18n+mock electronAPI.syntax+mock validateSyntaxPackText） | `e849051` |
+| M5-3 预览协调器（测试先行） | `src/core/syntax/preview-coordinator.ts`（可单测纯函数协调器：单调 seq 竞态守卫 / 异常回退 renderMarkdown 基线 / >120ms loading 阈值 / cancel；依赖注入 render/baseline/setTimer 确定性单测）；`preview-coordinator.test.ts` 14 测（hasEnabledPacks / 正序反序竞态旧帧不显示 / 异常回退 / loading 阈值 / cancel / notices 透传）。App.tsx 3500+ 行无集成 harness，协调逻辑提取为可测纯函数先行锁基线 | `b60afdb` |
+| M5-3 App 预览接线 | `App.tsx`：syntaxRuntime 单源（挂载拉 syntax.state()，SettingsPanel 受控 syntaxRuntime+onSyntaxRefresh）+ renderedHtml 拆同步 baselineHtml（无包逐字节一致）+ 懒加载协调器异步路径（dynamic import preview-coordinator，preview-renderer/analyzer/worker 不进首屏；hasEnabledPacks 内联）+ 三重竞态守卫（协调器 seq + 本地 cancelled + docKey 旧文档帧不显示）+ 异常回退合成 render-fallback 提示 + 搜索高亮 effect 依赖加 renderedHtml（异步完成后基于新 DOM 重跑）；`EditorArea.tsx`：可选 syntaxNotices/syntaxLoading + 提示条（.md-preview 兄弟前置节点、稳定 key、role=status aria-live=polite、loading aria-hidden 不占 live region、kind→noticeXxx 显式映射）；`preview-coordinator.ts` 接入 syntax.css（随懒 chunk）；`syntax.css` notice-bar 容器 + loading spinner（零色值）。受限：App 层集成（renderedHtml 合成/搜索高亮重跑）jsdom 不可测，入 L2 | `45e57cc` |
+| M5-3 P0-E 配色收尾 | 完整测量 `out/probe/p0e-full.mjs`（9 scheme × day/night 90 组合，建模 App.css 生成区解析顺序）：规范组合边条失败仅 day success（2.65–2.93）/warning（2.14–2.40）×3 浅色容器；`semantic.ts` 增 `--op-tone-{info,success,warning,danger}`（info/danger/night 沿用通用值=零变化；success/warning day 保持色相加深 #3b9327/#b77418，search-optone.mjs 搜索合规最浅值）；`gen-scheme-css.mjs` 重生成 App.css 区（门禁 ②b 校验一致）；`syntax.css` 4 处边条改引用 --op-tone-*；`optone-contrast.test.ts` 7 测锁定（规范组合 ≥3:1 / 只加深契约 / 零变化契约 / 引用契约 / 生成区含值）；`semantic.test.ts` day/night 排除白名单同步。修复后规范组合边条失败归零（success 3.08–3.41 / warning 3.10–3.49）。交叉组合 wider 问题与 solarized 文字对比度如实记录（§三 P0-E） | `0f9805b` |
 
-> M5-2a 的 UI 接线（App 预览异步化 + SettingsPanel 语法包子页）与 M5-3 UI/i18n 一并交付（见 §四 偏差 2 与 §6.3）。**M5-2b 已全部完成**；**M5-3 后端已完成**（存储/IPC/日志/鉴权/接线/safe-regex）；M5-3 UI/i18n 待补。
+> M5-2a 的 UI 接线（App 预览异步化 + SettingsPanel 语法包子页）与 M5-3 UI/i18n 一并交付（见 §四 偏差 2 与 §6.3）。**M5-3 全部代码完成**（后端 + i18n + 校验基础设施 + settings UI + App 预览接线 + P0-E 配色）；剩余 M5-4 与受限项见 §6.3 / §七。
 
 ## 二、关键设计（实施口径）
 
@@ -80,7 +83,13 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 
 ### P0-D/E/F（**待补**，校准类，不阻塞已提交代码）
 - **P0-D** 时间/内存校准（50/100/300 KB 分位耗时、64 规则最坏、重复段落 1000×50、8000 span 渲染/内存）：当前阈值用 §四.5 初值；P0-D 实测后**只能收紧**并回填 `M5-IMPLEMENTATION` 与 `limits.ts`。
-- **P0-E** 主题 tone 对比度（**有界初步证据，`out/probe/p0e-contrast.mjs` → `P0-E-result.json`**）：① **变量存在性通过**——syntax.css 全部 10 个 `var()`（--border/--bg-secondary/--text-primary/--accent-tint-1/--accent/--success-tint-1/--success/--warning/--danger-tint-1/--danger）均在 `SEMANTIC_VARS` ∪ `LIGHT_CONTAINER_VARS` 定义，运行时无缺变量失效；② **day 模式文字对比度全部达标**（--text-primary on 各 tone 背景，tint 混合近似）：neutral/warning 6.57、info 6.17、success 6.36、danger 6.24（均 ≥4.5:1）；③ **发现**：边条强调色 on --bg-secondary（day）中 **success 2.75、warning 2.15 低于 3:1 非文本目标**（info 3.53、danger 4.46 达标）。**待补/待决**：night 模式 + 完整 9 scheme × 日/夜 tint 混合对比度需 `schemes.ts` 调色板 + 真实渲染；若完整实测确认边条不达标，按方案 §6.5 仅在 `semantic.ts` 增 `--op-tone-*` day/night 成对值（**不在 syntax.css 写色值**），属配色变更，需 lead/用户确认后实施（本轮未擅自改 semantic.ts）。
+- **P0-E** 主题 tone 对比度（**完整测量 + 修复完成，`0f9805b`**）。证据链：有界初探 `out/probe/p0e-contrast.mjs` → `P0-E-result.json`；完整测量 `out/probe/p0e-full.mjs` → `P0-E-full-result-before.json`（修复前）/ `P0-E-full-result.json`（修复后）；合规值搜索 `out/probe/search-optone.mjs`；回归门禁 `src/core/theme/optone-contrast.test.ts`（7 测）。
+  - **① 变量存在性通过**：syntax.css 全部 `var()` 均在 `SEMANTIC_VARS` ∪ `LIGHT_CONTAINER_VARS` 定义，运行时无缺变量失效。
+  - **② 完整测量建模**（90 组合 = 9 scheme × day/night）：容器背景按 App.css 生成区实际解析顺序——非 default scheme 的 `html.scheme-X :is(.editor-container,…)` 块优先于 `.light`/`:root` 继承（dayScheme/nightScheme 下拉无浅深限制，18 组合全可达）；语义色与 scheme 正交仅随 day/night；tone 背景按 syntax.css 实际取值（success/danger/info 为 tint 混容器、warning/neutral 为纯容器）。
+  - **③ 修复前发现**：规范组合边条失败仅 **day success（2.65–2.93）/ warning（2.14–2.40）× 3 浅色容器**（default .light / purewhite / solarizedLight）；night 全达标（5.52–13.97）；info/danger day 达标（3.29–4.70）。
+  - **④ 修复**（方案 §6.5）：`semantic.ts` 增 `--op-tone-{info,success,warning,danger}` day/night 成对值——info/danger 与全部 night 沿用通用语义色（**视觉零变化**）；success/warning 的 day 保持色相/饱和度加深（`#40a02b→#3b9327`、`#df8e1d→#b77418`，搜索得「合规最浅值」，边际 3.1）；`gen-scheme-css.mjs` 重生成 App.css 区（门禁 ②b 校验一致）；syntax.css 4 处边条改引用 `var(--op-tone-*)`（neutral 保持 `--border`）。
+  - **⑤ 修复后**：规范组合边条失败**归零**（success 3.08–3.41 / warning 3.10–3.49 / info 3.29–3.66 / danger 4.21–4.70；night 5.19–13.97）。`optone-contrast.test.ts` 锁定：规范组合 ≥3:1、只加深契约、零变化契约、syntax.css 引用契约、生成区含值；`semantic.test.ts` day/night 排除白名单同步（--op-tone-* 属日/夜语义色非固定效果色）。
+  - **⑥ 如实记录的已知边界（不在本次修复范围）**：**(a) 交叉组合 wider 问题**——day 模式配深色 scheme / night 模式配浅色 scheme 共 20 项既有边条失败（1.04–2.94，如 purewhite/night 1.17–2.0、zenburn/day 1.9–2.45），系既有主题系统问题（任何语义色均受影响，非 M5 引入）；固定 day/night 值数学上无法同时满足浅/深容器，需产品决策（限制 scheme 选择器浅深 / scheme 与模式联动 / 接受现状）；day 加深使 monokai/day/success 从临界达标波动至 2.94（临界，属该 wider 范围）。**(b) solarizedDark/solarizedLight 文字对比度 4.09–4.39 < 4.5**——既有 `--text-primary` 取值问题，改之影响全局，如实记录不改。
 - **P0-F** 构建产物形态（`index.html` 无 syntax/worker 引用、懒 chunk 含 worker 源、主进程 bundle 增量、懒 CSS 在 `file://`+CSP 下加载）：待容器 build 时核验（M5-4 门禁一并）。
 
 ## 四、实施期裁决与偏差
@@ -116,8 +125,11 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 | M5-3 i18n `054d5cc` | locale 数据（无新测试） | exit 0 | 通过 | **11×423** 通过 |
 | M5-3 校验基础设施 `936125c` | +7（syntax-deps） | exit 0 | 通过 | 通过 |
 | M5-3 settings UI `e849051` | +14（SyntaxPacksPanel） | exit 0 | 通过 | 通过 |
+| M5-3 预览协调器 `b60afdb` | +14（preview-coordinator） | exit 0 | 通过 | 通过 |
+| M5-3 App 预览接线 `45e57cc` | 无新测试（App 层受限，见 §6.3） | exit 0 | 通过 | 通过 |
+| M5-3 P0-E 配色 `0f9805b` | +7（optone-contrast） | exit 0 | 通过（含 ②b 生成区一致） | 通过 |
 
-既有断言只读未改；新增 `SettingsPanel` syntax props 一律可选（不传 runtime 时 `SyntaxPacksContainer` 默认自管，过渡到 App 接线）；`core/syntax/index.ts` 空壳已替换为真实导出。**累计至 HEAD `e849051`：1907 测试全绿，双 tsc（渲染层 + 主进程）/ check:arch / check:locales（11×423）全过。**
+既有断言只读未改（唯 `semantic.test.ts` day/night 排除白名单同步——--op-tone-* 属日/夜语义色非固定效果色，必要同步非削弱）；新增 `SettingsPanel` syntax props 一律可选；`core/syntax/index.ts` 空壳已替换为真实导出。**累计至 HEAD `0f9805b`：119 文件 / 1928 测试全绿，双 tsc（渲染层 + 主进程）/ check:arch（含 ②b 生成区一致 + ②c 零色值）/ check:locales（11×423）全过。**
 
 ### 5.2 未跑（待 M5-4）
 容器全量门禁（`npm run build` + `size:gate` ≤450 KB）与独立 L2（S1–S15）：**本轮未跑**。本机原生 build/size:gate 受杀软干扰 esbuild（`system_info.md`），须进容器（`solution/verify-docker.ps1 -Path <worktree>` 或 `oncepad-l2-electron:latest`）。P0-A 已在容器验证 Worker 路线（§三）。
@@ -136,33 +148,29 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 - **`renderWithSyntaxPacks(text, opts, runtime, analyzerOpt?) → Promise<SyntaxRenderResult>`**：M6 导出唯一入口；M5-3 App 预览协调器调用（App 持 syntaxRuntime 单源，写后 onSyntaxRefresh）。
 - **limits 常量**（§4.5）。
 
-### 6.3 M5-3 剩余：App 预览接线（高风险）+ 配色收尾 + 变异验证
+### 6.3 M5-3 完成状态与剩余交接点
 
-**已完成（M5-3）**：后端存储/IPC/日志/鉴权/接线/safe-regex（`f7b7490`）；i18n 99 键 ×11 locale（`054d5cc`）；校验基础设施（`936125c`）；settings UI——SyntaxPacksPanel 全套管理交互（空态/示例/列表/启用确认域名摘要/参数表单 N-6/编辑器校验/导入导出/删除重置确认/熔断重检/storeError 横幅）+ SettingsPanel 懒加载子页 + SyntaxPacksErrorBoundary + 14 测试（`e849051`）。
+**已完成（M5-3 全部代码）**：后端存储/IPC/日志/鉴权/接线/safe-regex（`f7b7490`）；i18n 99 键 ×11 locale（`054d5cc`）；校验基础设施（`936125c`）；settings UI——SyntaxPacksPanel 全套管理交互 + SettingsPanel 懒加载子页 + 14 测试（`e849051`）；**App 预览接线**（协调器测试先行 `b60afdb` + 接线 `45e57cc`）；**P0-E 配色收尾**（`0f9805b`，§三 P0-E 完整数据）。
 
-**剩余——App 预览接线（M5-3 核心，高风险预览重构，交接点）**：
-- 现状：`App.tsx:2531` 的 `renderedHtml` 是**同步 useMemo**（`if (editorMode!=='preview') return ''`，调 `renderMarkdown`），`EditorArea.tsx:257-261` 经 `dangerouslySetInnerHTML` 同步消费；`App.tsx:3175-3183` 传 `renderedHtml` 给 EditorArea。
-- `renderWithSyntaxPacks(text, opts, runtime, analyzerOpt?)` 已就绪（`preview-renderer.ts:112`；**无包时回退 `renderMarkdown` 逐字节一致**，preview-renderer.ts:122；unavailable/superseded 回落 baseline）。
-- 接线需求（方案 §7）：App 持 `syntaxRuntime{loaded,revision,packages}` 单源（调 `syntax.state()`，写后 `onSyntaxRefresh` 重拉）+ `syntaxPreview` 协调器在 preview 模式且有启用包时调 `renderWithSyntaxPacks`。
-- **关键风险（必须处理，否则回归）**：
-  1. **同步→异步**：`renderedHtml` 需从同步 useMemo 改异步 state；无包路径必须保留同步回退（零变化）。
-  2. **搜索高亮时序**：`App.tsx:2562` 搜索高亮 useEffect 依赖 `[editorMode, text, searchReplace.*]` 操作 previewRef DOM；异步化后 DOM 更新滞后于 effect，高亮停留旧 DOM 且不重跑。须把「当前生效预览 html」纳入依赖（异步 html 更新时重跑高亮）。
-  3. **竞态守卫**：快速切换文档/编辑时旧异步结果不得覆盖新结果（currentNoteId/filePath key 或 requestId）。
-  4. **KaTeX/math 协调**：renderMarkdown 内部处理 math 占位 + 后置注入；renderWithSyntaxPacks 亦处理 mathRegistered——两者需协调。
-  5. **提示条**：EditorArea 在 `.md-preview` 前渲染兄弟节点（`role=status aria-live=polite`、稳定 key、loading 不占 live region）。
-  6. **测试覆盖缺口**：预览渲染路径无单测，异步重构后「测试全绿」不能证明无回归——建议同轮补预览渲染/搜索高亮集成测试。
-- **建议方案**：保留同步基线（无包零变化）+ 有包异步覆盖（竞态守卫）+ 搜索高亮加生效 html 依赖 + 单独提交并跑全量门禁。
+**App 预览接线实现**（原 §6.3 风险清单的解决方式）：
+- `App.tsx` syntaxRuntime 单源：挂载拉 `syntax.state()`，SettingsPanel 受控（`syntaxRuntime` + `onSyntaxRefresh`，写后重拉）；预览不读盘。
+- `renderedHtml` 拆分：`baselineHtml` 同步 useMemo（无启用包时逐字节一致 = M5 前行为，零变化）+ 有包时懒加载协调器异步路径。
+- 懒加载边界：协调器经 `dynamic import('./core/syntax/preview-coordinator')` 加载（→ preview-renderer → analyzer → worker 均不进首屏 bundle）；`hasEnabledPacks` 内联一行（不静态 import 协调器）；type-only import 编译期 erased。
+- 竞态三重守卫：协调器单调 seq（旧帧 superseded）+ 本地 cancelled（卸载/依赖变化不 setState）+ docKey（currentNoteId\0filePath，切文档时旧文档帧在 renderedHtml 合成处即失效）。
+- 回退：协调器渲染异常 → 同步 renderMarkdown 基线 + 合成 render-fallback notice（提示条持久反馈）；懒加载失败 → catch 后保持基线，不崩溃不空白。
+- loading：协调器 >120ms 阈值才置 syntaxLoading；spinner aria-hidden 不占 live region。
+- 提示条：EditorArea 可选 `syntaxNotices`/`syntaxLoading`；`.md-preview` 的 React 兄弟前置节点、稳定 key、`role=status aria-live=polite`；kind→`settings.syntax.noticeXxx` 显式映射（无字符串拼接）。
+- 搜索高亮时序：effect 依赖加 `renderedHtml`（异步语法渲染完成后基于新 DOM 重跑；effect 只读 DOM/设高亮不改 text/html，无循环）。
 
-**配色 P0-E 收尾**：完整测 9 套 scheme × day/night 的 tone 文字与边条对比度；不达标按方案 §6.5 仅在 `core/theme/semantic.ts` 增/调 `--op-tone-*` day/night（不散落色值，过色值门禁），记录前后对比度。有界探针已发现 success/warning 边条 day 对比度 2.75/2.15 < 3:1（§三 P0-E）。
+**受限项（入 L2，jsdom 不可测不强造）**：App 层集成行为——renderedHtml 合成（docKey 校验）、搜索高亮异步重跑、懒加载 chunk 在 `file://`+CSP 下加载、提示条 live region 实际播报——App.tsx 3500+ 行无集成 harness，jsdom 无法可靠覆盖；协调器逻辑已 14 单测锁定、渲染核心已有 74+ 单测。**L2（S 系列）应含真实 Electron 下的预览集成验证**：有包文档预览生效、快速切文档/编辑无旧帧闪现、搜索高亮在异步渲染后正确、提示条出现/消失、无包文档与 M5 前逐字节一致。
 
 **变异验证**（M5-4，§9.2 关键项）：去 occurrences 加权 / 去 `MAX_DECORATIONS_PER_DOC` / 关看门狗 / `run` 附带 contents / jobId 重建归零 等逐条「破坏 → 断言变红」记录（「干跑改纯 base」锚点已由 dry-final-alignment 负向用例锁定）。
 
 ## 七、下一步建议（排队）
 
-1. **M5-3 App 预览接线**（剩余核心，高风险预览重构）：详见 §6.3。App `syntaxRuntime` 单源 + 预览协调器调用 `renderWithSyntaxPacks` + 搜索高亮时序 + 竞态守卫 + 提示条。建议同轮补预览渲染/搜索高亮集成测试；单独提交并跑全量门禁（lead 要求：不破坏现有预览/搜索/导出占位/主题/KaTeX/Mermaid/懒加载）。
-2. **配色 P0-E 收尾**：9 套 scheme × 日夜对比度完整测量；不达标仅 `semantic.ts` 调 `--op-tone-*`（§6.3）。
-3. **M5-0 补 P0-D/F**：时间/内存校准（重复段落 + 8000 span，容器实测）、构建产物形态；阈值回填（只收紧）。
-4. **M5-4**：容器全量门禁（`-Install` 若需）→ 独立 L2 S1–S15 → 变异验证（§6.3）→ 文档回写（设计书 §10.2/§10.3/§10.4/§10.5/§11/§15/§16/§17 R12–R14/§18 D16/§22；README/README_CN 用户小节，**含 §四.7 终止符起始限制**）→ 两席复审 → 用户终审 → 授权后 push fork。
+1. **M5-0 补 P0-D/F**：时间/内存校准（重复段落 + 8000 span，容器实测）、构建产物形态（懒 chunk 含 worker 源、懒 CSS 在 `file://`+CSP 下加载）；阈值回填（只收紧）。
+2. **M5-4**：容器全量门禁（`-Install` 若需）→ 独立 L2 S1–S15（**含 §6.3 受限项：真实 Electron 预览集成验证**）→ 变异验证（§6.3）→ 文档回写（设计书 §10.2/§10.3/§10.4/§10.5/§11/§15/§16/§17 R12–R14/§18 D16/§22；README/README_CN 用户小节，**含 §四.7 终止符起始限制**）→ 两席复审 → 用户终审 → 授权后 push fork。
+3. **P0-E 交叉组合 wider 问题产品决策**（§三 P0-E ⑥a）：dayScheme/nightScheme 与日/夜模式正交可选导致 20 项既有交叉组合边条失败（非 M5 引入）——选项：限制 scheme 选择器浅深 / scheme 与模式联动 / 接受现状并文档说明。solarizedDark/Light 文字对比度 4.09–4.39（§三 P0-E ⑥b）同此决策。
 
 ## 八、非目标（明确不做，方案 §11）
 
