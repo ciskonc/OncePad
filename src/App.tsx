@@ -14,6 +14,15 @@ import { DEFAULT_TOGGLE_SHORTCUT, DEFAULT_NEW_SHORTCUT, DEFAULT_COPY_SHORTCUT, N
 import { normalizeFontName } from './lib/format'
 import { useAutoSave } from './hooks/useAutoSave'
 import { SettingsPanel, type SettingsTab, type ShortcutTarget } from './components/SettingsPanel'
+// ★ M5 L0：语法包运行态单源（B-P1-6）—— App 调 syntax.state() 拉取并持有；
+//   设置面板受控传入，写后经 onSyntaxRefresh 重拉；预览不读盘（单源在此）。
+//   type-only import 不进运行时静态图（面板/校验器仍走各自懒 chunk）。
+import type { SyntaxRuntime } from './core/syntax/preview-renderer'
+// ★ M5 L0：语法预览协调器 + 提示类型。协调器/preview-renderer/analyzer/worker 经
+//   dynamic import 懒加载（有启用包 + preview 模式才进懒 chunk），均不进首屏 bundle；
+//   此处仅 type-only import（编译期 erased，零运行时依赖）。
+import type { SyntaxNotice } from './core/syntax/types'
+import type { PreviewCoordinator } from './core/syntax/preview-coordinator'
 
 // v1.4.2 → M1 前置 7（§3.3 色值单一数据源）：配色方案 → WCO 原生窗口按钮配色的
 // 唯一数据源 = core/theme/schemes.ts（原 SCHEME_WCO_COLORS 手写表已收敛为
@@ -147,6 +156,12 @@ function App() {
   const [workspaceContextMenu, setWorkspaceContextMenu] = useState<{ wsId: string; wsName: string; x: number; y: number } | null>(null)
   // 笔记列表右键菜单：{ entry, x, y } | null
   const [noteContextMenu, setNoteContextMenu] = useState<{ entry: NoteIndexEntry; x: number; y: number } | null>(null)
+  // === M5 L0 语法包运行态（单源，B-P1-6）===
+  // App 持有唯一 syntax.state() 结果；设置面板受控传入（不传则容器自管，过渡兼容）；
+  // 写操作（upsert/update/remove/reset/import）成功后 onSyntaxRefresh 重拉本单源；
+  // 预览渲染只读本单源，不直接读盘。revision 单调递增供预览协调器识别版本。
+  const [syntaxRuntime, setSyntaxRuntime] = useState<SyntaxRuntime>({ loaded: false, revision: 0, packages: [] })
+  const syntaxRevRef = useRef(0)
   // === 标签状态 ===
   const [tags, setTags] = useState<Tag[]>([])
   const [tagInput, setTagInput] = useState('')
@@ -693,6 +708,32 @@ function App() {
   useEffect(() => {
     setMainAreaZoom(`${uiScale}%`)
   }, [uiScale])
+
+  // ★ M5 L0：拉取语法包运行态单源（syntax.state()）。写操作（设置面板 upsert/update/
+  // remove/reset/import）成功后亦调它重拉；revision 单调递增供预览协调器识别版本。
+  // loaded 表示已完成一次拉取（失败也置 true：packages 空 + storeError，面板显示横幅）。
+  const refreshSyntaxRuntime = useCallback(async () => {
+    const api = window.electronAPI?.syntax
+    if (!api) return
+    try {
+      const result = await api.state()
+      syntaxRevRef.current += 1
+      const revision = syntaxRevRef.current
+      if (result.ok) {
+        setSyntaxRuntime({ loaded: true, revision, packages: result.state.packages, storeError: result.storeError })
+      } else {
+        setSyntaxRuntime({ loaded: true, revision, packages: [], storeError: result.code })
+      }
+    } catch {
+      syntaxRevRef.current += 1
+      setSyntaxRuntime({ loaded: true, revision: syntaxRevRef.current, packages: [], storeError: 'E_SYNTAX_IO' })
+    }
+  }, [])
+
+  // 初始化：加载语法包运行态（单源；预览只读本单源，不直接读盘）
+  useEffect(() => {
+    void refreshSyntaxRuntime()
+  }, [refreshSyntaxRuntime])
 
   // 初始化：加载工作区、标签、配置（不再加载旧 history）
   useEffect(() => {
@@ -2528,7 +2569,9 @@ function App() {
   }, [currentNote, tags])
 
   // === MD 渲染 HTML（仅在预览模式下计算） ===
-  const renderedHtml = useMemo(() => {
+  // ★ M5 L0：同步基线 —— 无启用包时使用，与 M5 前逐字节一致（同一 renderMarkdown 入口、
+  //   同一选项与依赖）。有启用包时本值仍计算（作为异步语法渲染完成前 / 回退时的兜底）。
+  const baselineHtml = useMemo(() => {
     if (editorMode !== 'preview') return ''
     // ★ M1 ④：Typora 式空行 ↔ markdown-it breaks 一致（§5.2）：
     //   空行模式（插 \n\n 分段）→ breaks=false（单换行不断行）；默认（插 \n）→ breaks=true。
@@ -2553,6 +2596,101 @@ function App() {
     // ★ KaTeX Batch 2 依赖：katexPreviewRenderer（就绪 → 重算渲染出 .katex）、katexLabels
     //   （语言切换重算；照 M4 P2-③ 同型）。
   }, [editorMode, text, typoraBlankLine, fileInfo?.filePath, currentNoteId, katexPreviewRenderer, katexLabels])
+
+  // ★ M5 L0：是否有启用且非 invalid 的语法包（决定走异步语法渲染还是同步基线）。
+  //   内联一行（与 preview-coordinator.hasEnabledPacks 同口径）——不静态 import 协调器，
+  //   避免 preview-renderer/analyzer/worker 进首屏 bundle（懒加载见下方 effect）。
+  const hasSyntaxPacks = syntaxRuntime.loaded
+    && syntaxRuntime.packages.some((e) => e.enabled && !e.invalid)
+
+  // 文档标识：切文档时旧文档的语法结果立即失效（renderedHtml 合成处按 docKey 校验，
+  //   旧文档帧绝不显示；协调器 seq 另防同文档内快速编辑的旧帧）。
+  const syntaxDocKey = `${currentNoteId}\u0000${fileInfo?.filePath ?? ''}`
+
+  // 语法预览异步结果（仅 hasSyntaxPacks 时使用；docKey 关联文档防旧文档帧）
+  const [syntaxPreview, setSyntaxPreview] = useState<{
+    docKey: string
+    html: string
+    notices: SyntaxNotice[]
+    status: 'syntax' | 'fallback'
+  } | null>(null)
+  const [syntaxLoading, setSyntaxLoading] = useState(false)
+  // 懒加载协调器实例缓存（首次「有包 + preview」时 dynamic import preview-coordinator）
+  const syntaxCoordRef = useRef<PreviewCoordinator | null>(null)
+
+  // ★ M5 L0：异步语法渲染（preview 模式 + 有启用包）。
+  //   懒加载：首次有包才 dynamic import preview-coordinator（→ preview-renderer →
+  //   analyzer → worker，均不进首屏）。竞态：协调器单调 seq + 本地 cancelled 双保险，
+  //   旧文档（docKey 不符）/ 旧帧（superseded）/ 卸载（cancelled）一律不显示。
+  //   回退：渲染异常 → 协调器内部回落 renderMarkdown 基线（status fallback）→ 提示条持久提示；
+  //   懒加载失败 → 本 effect catch 后保持基线（syntaxPreview 置 null），不崩溃不空白。
+  //   loading：协调器 >120ms 未完成才置 syntaxLoading（短渲染不闪；loading 不占 live region）。
+  useEffect(() => {
+    if (editorMode !== 'preview' || !hasSyntaxPacks) {
+      setSyntaxPreview(null)
+      setSyntaxLoading(false)
+      return
+    }
+    let cancelled = false
+    const docKey = syntaxDocKey
+    const previewRenderer = katexPreviewRenderer
+    const renderOpts = {
+      breaks: !typoraBlankLine,
+      imageContext,
+      math: previewRenderer
+        ? { render: (tex: string, display: boolean) => previewRenderer.renderToHtml(tex, display) }
+        : undefined,
+    }
+    const run = async (): Promise<void> => {
+      try {
+        let coord = syntaxCoordRef.current
+        if (!coord) {
+          const mod = await import('./core/syntax/preview-coordinator')
+          if (cancelled) return
+          coord = mod.createPreviewCoordinator()
+          syntaxCoordRef.current = coord
+        }
+        const result = await coord.request(text, renderOpts, syntaxRuntime, () => {
+          if (!cancelled) setSyntaxLoading(true)
+        })
+        if (cancelled || result.superseded) return
+        // 协调器异常回退 / renderer unavailable 回退（status=fallback 且无 notices）→
+        // 合成 render-fallback 提示，保证提示条有持久反馈（方案 §6.4.5 兄弟节点 role=status）
+        const notices = result.status === 'fallback' && result.notices.length === 0
+          ? [{ kind: 'render-fallback' as const }]
+          : result.notices
+        setSyntaxPreview({ docKey, html: result.html, notices, status: result.status })
+        setSyntaxLoading(false)
+      } catch {
+        // 懒加载失败 / 未预期异常：保持基线渲染，不崩溃不空白
+        if (!cancelled) {
+          setSyntaxPreview(null)
+          setSyntaxLoading(false)
+        }
+      }
+    }
+    void run()
+    return () => {
+      cancelled = true
+      syntaxCoordRef.current?.cancel()
+    }
+  }, [editorMode, hasSyntaxPacks, text, typoraBlankLine, imageContext, currentNoteId, fileInfo?.filePath, katexPreviewRenderer, katexLabels, syntaxRuntime, syntaxDocKey])
+
+  // ★ M5 L0：renderedHtml 合成 —— 无包 → 同步基线（零变化）；有包 → 语法结果
+  //   （仅当 docKey 匹配当前文档，防旧文档帧），否则基线兜底。
+  const renderedHtml = useMemo(() => {
+    if (editorMode !== 'preview') return ''
+    if (!hasSyntaxPacks) return baselineHtml
+    return syntaxPreview && syntaxPreview.docKey === syntaxDocKey
+      ? syntaxPreview.html
+      : baselineHtml
+  }, [editorMode, hasSyntaxPacks, baselineHtml, syntaxPreview, syntaxDocKey])
+
+  // ★ M5 L0：当前生效文档的语法提示（仅 docKey 匹配当前文档才用，防旧文档提示串台）
+  const currentSyntaxNotices: SyntaxNotice[] =
+    hasSyntaxPacks && syntaxPreview && syntaxPreview.docKey === syntaxDocKey
+      ? syntaxPreview.notices
+      : []
 
   // ★ P1-11：预览态搜索高亮（CSS Custom Highlight API，不重新引入 mark.js）。
   //   v1.3.2 曾在预览态用 mark.js 做高亮 + scrollIntoView，M0b 移除 mark.js 后
@@ -2649,7 +2787,10 @@ function App() {
       if (best) best.scrollIntoView({ block: 'center' })
     }
     return clear
-  }, [editorMode, text, searchReplace.state.isActive, searchReplace.state.query, searchReplace.state.options, searchReplace.state.currentIndex, searchReplace.state.matches])
+    // ★ M5 L0：依赖 renderedHtml（实际生效 html）——有启用包时预览经协调器异步渲染，
+    //   DOM 在异步完成后才更新；搜索高亮须基于新 DOM 重跑（原仅依赖 text 会停留旧 DOM）。
+    //   renderedHtml 为 useMemo 引用内容变才变；本 effect 只读 DOM/设高亮，不改 text/html，无循环。
+  }, [editorMode, text, renderedHtml, searchReplace.state.isActive, searchReplace.state.query, searchReplace.state.options, searchReplace.state.currentIndex, searchReplace.state.matches])
 
   // === 大纲：★ P0-2 走内核契约 getOutline()（Lezer tree extractOutline） ===
   //   替代初版的逐行正则（漏解析 setext 标题 / ~~~ 围栏 / 缩进代码块，§3.4 承诺修复）。
@@ -3181,6 +3322,9 @@ function App() {
           editorFormat={editorFormat}
           hasMarkdownSyntax={hasMarkdownSyntax}
           renderedHtml={renderedHtml}
+          // ★ M5 L0：语法包预览提示条（docKey 校验后的当前文档提示 + loading 阈值指示）
+          syntaxNotices={currentSyntaxNotices}
+          syntaxLoading={syntaxLoading}
           indentType={indentType}
           indentSize={indentSize}
           highlightBandY={highlightBandY}
@@ -3439,6 +3583,10 @@ function App() {
             onRenameTag={handleRenameTag}
             onUpdateTagColor={handleUpdateTagColor}
             onDeleteTag={handleDeleteTagFromSettings}
+            // ★ M5 L0：语法包运行态单源（受控）—— 面板不自调 syntax.state()，
+            //   写成功后 onSyntaxRefresh 重拉本单源并驱动预览刷新。
+            syntaxRuntime={syntaxRuntime}
+            onSyntaxRefresh={refreshSyntaxRuntime}
           />
         )}
       </div>

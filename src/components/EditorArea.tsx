@@ -38,6 +38,8 @@ import type {
 import type { MermaidRendererLabels } from '../lib/mermaid-renderer'
 // ★ KaTeX Batch 1：KaTeX 降级文案类型（type-only；与 mermaid 同透传链路）
 import type { KatexRendererLabels } from '../lib/katex-renderer'
+// ★ M5 L0：语法包预览提示类型（type-only；App 经预览协调器产出后透传至本层提示条）
+import type { SyntaxNotice } from '../core/syntax/types'
 
 // 大纲项：标题级别 + 文本 + 所在行号（App.tsx 引用此类型）
 export type OutlineItem = { level: number; text: string; line: number }
@@ -52,6 +54,9 @@ interface EditorAreaProps {
   editorFormat: NoteFormat
   hasMarkdownSyntax: boolean
   renderedHtml: string
+  // ★ M5 L0：语法包预览提示（App 经协调器产出；可选——无启用包时不传或为空）
+  syntaxNotices?: SyntaxNotice[]
+  syntaxLoading?: boolean
   indentType: 'space' | 'tab'
   indentSize: number
   highlightBandY: number
@@ -126,6 +131,8 @@ export function EditorArea(props: EditorAreaProps) {
     editorFormat,
     hasMarkdownSyntax,
     renderedHtml,
+    syntaxNotices,
+    syntaxLoading,
     indentType,
     indentSize,
     highlightBandY,
@@ -251,6 +258,32 @@ export function EditorArea(props: EditorAreaProps) {
           katexLabels={katexLabels}
           mathBudgetExceeded={mathBudgetExceeded}
         />
+
+        {/* ★ M5 L0：语法包预览提示条（.md-preview 的 React 兄弟前置节点，稳定 key）。
+            notices/fallback 文案在 role=status aria-live=polite live region 内；
+            loading 指示 aria-hidden（>120ms 才出现，不占 live region，不打扰屏幕阅读器）。
+            样式 .op-syntax-notice / .op-syntax-loading 来自 syntax.css（随协调器懒加载）。
+            文案 kind→settings.syntax.noticeXxx 显式映射（不做字符串拼接，方案 §7.2）。 */}
+        {editorMode === 'preview' && (syntaxLoading || (syntaxNotices !== undefined && syntaxNotices.length > 0)) && (
+          <div className="op-syntax-notice-bar" aria-busy={syntaxLoading || undefined}>
+            {syntaxLoading && <span className="op-syntax-loading" role="presentation" aria-hidden="true" />}
+            <div role="status" aria-live="polite">
+              {(syntaxNotices ?? []).map((n, i) => (
+                <div key={`op-syntax-notice-${i}`} className="op-syntax-notice">
+                  {n.kind === 'rule-fused' || n.kind === 'rule-worker-error'
+                    ? t('settings.syntax.noticeRuleFused', { pkg: n.pkgId ?? '', rule: n.ruleId ?? '' })
+                    : n.kind === 'worker-unavailable'
+                      ? t('settings.syntax.noticeUnavailable')
+                      : n.kind === 'budget-exhausted'
+                        ? (n.reason === 'decoration-cap' ? t('settings.syntax.noticeDecorationCap') : t('settings.syntax.noticeBudgetExhausted'))
+                        : n.kind === 'doc-too-large'
+                          ? t('settings.syntax.noticeDocTooLarge')
+                          : t('settings.syntax.noticeRenderFallback')}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* MD 预览区：阅读模式下显示渲染后的 HTML。
             拦截 <a> 点击走系统浏览器（Electron 默认窗口内导航会卡死）。 */}
