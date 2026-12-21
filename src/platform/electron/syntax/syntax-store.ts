@@ -61,6 +61,7 @@ export interface SyntaxStore {
   upsert: (source: unknown, replace?: boolean) => StoreUpsertResult
   update: (id: string, patch: { enabled?: boolean; values?: Record<string, string | boolean> }) => StoreOpResult
   remove: (id: string) => StoreOpResult
+  /** 备份尽力 + 写空态；写空态失败**抛出**（P2-2：不假成功；IPC 层转 STORE_WRITE） */
   reset: () => { backupCreated: boolean }
 }
 
@@ -153,7 +154,9 @@ export function createSyntaxStore (options: SyntaxStoreOptions): SyntaxStore {
       return { schemaVersion: SYNTAX_SCHEMA_VERSION, packages: [], storeError: SyntaxErrorCode.STORE_CORRUPT }
     }
     const sv = raw.schemaVersion
-    if (typeof sv !== 'number' || sv > SYNTAX_SCHEMA_VERSION) {
+    // P2-5（席 A/B）：<1 的异常旧版本与 >1 的高版本同样拒绝（只读降级锁写），
+    // 不按 v1 静默处理——避免未知 schema 的条目被当作合法 v1 消费
+    if (typeof sv !== 'number' || sv < 1 || sv > SYNTAX_SCHEMA_VERSION) {
       return { schemaVersion: SYNTAX_SCHEMA_VERSION, packages: [], storeError: SyntaxErrorCode.STORE_VERSION }
     }
     // 逐条目校验（非法隔离为 invalid，强制停用）
@@ -258,6 +261,24 @@ export function createSyntaxStore (options: SyntaxStoreOptions): SyntaxStore {
     if (existingIdx >= 0) {
       if (!replace) return { ok: false, code: SyntaxErrorCode.CONFLICT_ID }
       const old = packages[existingIdx]
+      // P2-3（席 A/B）：替换保留 enabled 时重校验容器名冲突与启用上限——
+      // 不得借「替换」绕过 update(enabled:true) 的同套检查（替换后语义等价于
+      // 以新 source 保持启用）。冲突名集合排除自身（normalized.id）。
+      if (old.enabled && !old.invalid) {
+        const names = containerNamesOfEnabled(packages, normalized.id)
+        for (const b of normalized.blocks ?? []) {
+          if (names.has(b.name)) return { ok: false, code: SyntaxErrorCode.CONFLICT_NAME }
+        }
+        const cur = countEnabled(packages) // 含旧条目自身（仍 enabled）
+        const oldBlocks = (old.source.blocks ?? []).length
+        const oldInline = (old.source.inline ?? []).length
+        const nextBlocks = (normalized.blocks ?? []).length
+        const nextInline = (normalized.inline ?? []).length
+        if (cur.blocks - oldBlocks + nextBlocks > MAX_ENABLED_BLOCKS
+          || cur.inline - oldInline + nextInline > MAX_ENABLED_INLINE_RULES) {
+          return { ok: false, code: SyntaxErrorCode.ENABLE_LIMIT }
+        }
+      }
       const keptValues = filterValidValues(normalized, old.values)
       // 替换保留 enabled 与仍合法的 values；invalid 状态清除（新 source 已校验）
       packages[existingIdx] = {
@@ -297,6 +318,9 @@ export function createSyntaxStore (options: SyntaxStoreOptions): SyntaxStore {
     const entry = packages[idx]
 
     // values 校验（只接受已声明键 + 类型/长度/枚举）
+    // 语义（席 B P2-3 文档化）：patch.values 为**全量替换**——r.clean 仅含本次提交
+    // 的合法键，未提交的其他已声明参数值会被丢弃（回默认空）。面板参数区每次
+    // 提交全部已声明键的草稿值，与该语义一致；调用方若需保留未提交键须自行合并。
     if (patch.values !== undefined) {
       if (entry.invalid) return { ok: false, code: entry.invalid }
       const r = validateValues(entry.source, patch.values)
@@ -364,12 +388,10 @@ export function createSyntaxStore (options: SyntaxStoreOptions): SyntaxStore {
         backupCreated = false
       }
     }
-    try {
-      writeStore([])
-    } catch {
-      // 写空态失败：返回但 backupCreated 已尽力
-      return { backupCreated }
-    }
+    // P2-2（席 A/B）：写空态失败必须向上抛出（syntax-ipc 捕获后回 STORE_WRITE），
+    // 不得 catch 后假成功——磁盘满/只读 userData 时重置「成功」但 storeError 仍在，
+    // 用户无从感知。备份失败仍不阻止重置（仅 backupCreated:false）。
+    writeStore([])
     return { backupCreated }
   }
 

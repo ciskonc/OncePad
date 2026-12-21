@@ -156,7 +156,10 @@ export function scanUserPattern(pattern: string, flags: string, deps: ScanDeps):
       compileOk = false
     }
     verdict = 'reject'
-    verdictCache.set(cacheKey, 'reject')
+    // 席 B P2-2：语法错误（compileOk=false）**不写**结论缓存——若缓存为 reject，
+    // 同一非法 pattern 二次校验会命中缓存返回 REGEX_UNSAFE 而非 REGEX_SYNTAX
+    // （错误码失真，用户看到误导性文案）。语法错误罕见，重复编译成本可接受。
+    if (compileOk) verdictCache.set(cacheKey, 'reject')
     return {
       ok: false,
       issue: {

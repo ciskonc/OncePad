@@ -6,7 +6,7 @@
 // N-8 连续 state 不重扫 safe-regex（verdictCache）；N-5 多字节按字节拒绝。
 // ============================================================================
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -196,6 +196,22 @@ describe('syntax-ipc —— N-7 reset 响应', () => {
     expect(r).not.toHaveProperty('filePath')
     expect(r).not.toHaveProperty('backupPath')
     expect(JSON.stringify(r)).not.toContain(dir)
+  })
+
+  it('reset 写空态失败 → STORE_WRITE（P2-2：store 抛出不假成功）', async () => {
+    setup()
+    await invokeHandlers.get(SYNTAX_CHANNELS.upsert)!(fakeEvent, pack())
+    // 原子写 rename 失败（模拟磁盘满）；store.reset() 抛出 → IPC catch 转 STORE_WRITE
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('ENOSPC: no space left on device')
+    })
+    try {
+      const r = await invokeHandlers.get(SYNTAX_CHANNELS.reset)!(fakeEvent) as Record<string, unknown>
+      expect(r.ok).toBe(false)
+      expect(r.code).toBe('E_SYNTAX_STORE_WRITE')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

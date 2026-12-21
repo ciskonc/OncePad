@@ -268,8 +268,11 @@ export function EditorArea(props: EditorAreaProps) {
           <div className="op-syntax-notice-bar" aria-busy={syntaxLoading || undefined}>
             {syntaxLoading && <span className="op-syntax-loading" role="presentation" aria-hidden="true" />}
             <div role="status" aria-live="polite">
-              {(syntaxNotices ?? []).map((n, i) => (
-                <div key={`op-syntax-notice-${i}`} className="op-syntax-notice">
+              {(syntaxNotices ?? []).map((n) => (
+                // 席 B P2-5：key 由通知标识（kind+pkgId+ruleId+reason）派生而非序号——
+                // 列表换序时 React 复用同一 DOM 节点，aria-live 不重复播报（方案 §6.4.5）。
+                // analyzer 通知按 ruleKey 去重，四元组唯一；聚合提示无 pkg/rule 亦各一。
+                <div key={`op-syntax-notice-${n.kind}-${n.pkgId ?? ''}-${n.ruleId ?? ''}-${n.reason ?? ''}`} className="op-syntax-notice">
                   {n.kind === 'rule-fused' || n.kind === 'rule-worker-error'
                     ? t('settings.syntax.noticeRuleFused', { pkg: n.pkgId ?? '', rule: n.ruleId ?? '' })
                     : n.kind === 'worker-unavailable'

@@ -14,7 +14,7 @@
 
 import fs from 'node:fs'
 import type { SyntaxStore } from './syntax-store'
-import { formatSyntaxDiag, formatSenderRejected } from './syntax-log'
+import { formatSyntaxDiag, formatSenderRejected, formatStoreRejected } from './syntax-log'
 import { SyntaxErrorCode, E_SYNTAX_VALIDATION } from '../../../core/syntax/errors'
 import { MAX_PACKAGE_BYTES } from '../../../core/syntax/limits'
 import { SYNTAX_CHANNELS } from '../../../core/syntax/port'
@@ -81,8 +81,9 @@ export function registerSyntaxIpc (deps: SyntaxIpcDeps): void {
       const result = store.upsert(source, replace === true)
       if (result.ok) return { ok: true, id: result.id }
       if (result.code === E_SYNTAX_VALIDATION) return { ok: false, code: E_SYNTAX_VALIDATION, issues: (result as { issues: unknown[] }).issues }
-      // 存储侧拒绝：记码
-      log(`[syntax] kind=store-rejected code=${result.code}`)
+      // 存储侧拒绝：记码（席 B P2-4：统一走 formatStoreRejected 的码格式校验，
+      // 当前码来自内部枚举，防御未来自由文本码入日志）
+      log(formatStoreRejected(result.code))
       return { ok: false, code: result.code }
     } catch {
       return { ok: false, code: SyntaxErrorCode.IO }
@@ -101,7 +102,7 @@ export function registerSyntaxIpc (deps: SyntaxIpcDeps): void {
     }
     try {
       const result = store.update(id, { enabled: p.enabled as boolean | undefined, values: p.values as Record<string, string | boolean> | undefined })
-      if (!result.ok) log(`[syntax] kind=store-rejected code=${result.code}`)
+      if (!result.ok) log(formatStoreRejected(result.code))
       return result
     } catch {
       return { ok: false, code: SyntaxErrorCode.IO }
@@ -114,7 +115,7 @@ export function registerSyntaxIpc (deps: SyntaxIpcDeps): void {
     if (!validId(id)) return { ok: false, code: SyntaxErrorCode.NOT_FOUND }
     try {
       const result = store.remove(id)
-      if (!result.ok) log(`[syntax] kind=store-rejected code=${result.code}`)
+      if (!result.ok) log(formatStoreRejected(result.code))
       return result
     } catch {
       return { ok: false, code: SyntaxErrorCode.IO }

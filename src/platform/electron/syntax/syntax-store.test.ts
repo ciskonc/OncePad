@@ -7,7 +7,7 @@
 // safe-regex 注入 fake（真值见 P0-B）；utf8ByteLength 用 Buffer.byteLength。
 // ============================================================================
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -38,6 +38,15 @@ function pack (over: Record<string, unknown> = {}): Record<string, unknown> {
     blocks: [{ kind: 'container', name: 'note', title: 'Note', tone: 'info' }],
     inline: [{ id: 'issue', pattern: 'TODO', flags: 'u', action: { type: 'openUrl', url: '{settings.issueBase}$1' } }],
     ...over,
+  }
+}
+
+// P2-3：生成含 n 条 inline 规则（blocks 为空）的包，用于启用上限替换重校验
+function inlinePack (id: string, n: number): Record<string, unknown> {
+  return {
+    schemaVersion: 1, id, name: id, version: '1.0.0',
+    blocks: [],
+    inline: Array.from({ length: n }, (_, i) => ({ id: `r${i}`, pattern: 'x', flags: 'u' })),
   }
 }
 
@@ -96,6 +105,41 @@ describe('syntax-store —— 基本读写', () => {
     expect(r.ok).toBe(false)
     expect((r as { code: string }).code).toBe('E_SYNTAX_NOT_FOUND')
   })
+
+  it('替换已启用包：容器名与他启用包冲突 → CONFLICT_NAME（不借替换绕过；P2-3）', () => {
+    store.upsert(pack({ id: 'p1', blocks: [{ kind: 'container', name: 'note', title: 'Note', tone: 'info' }] }))
+    store.upsert(pack({ id: 'p2', blocks: [{ kind: 'container', name: 'other', title: 'Other', tone: 'info' }] }))
+    store.update('p1', { enabled: true })
+    store.update('p2', { enabled: true })
+    // 把 p2 替换为容器名 note（与已启用 p1 冲突）的新 source
+    const r = store.upsert(pack({ id: 'p2', blocks: [{ kind: 'container', name: 'note', title: 'Note', tone: 'info' }] }), true)
+    expect(r.ok).toBe(false)
+    expect((r as { code: string }).code).toBe('E_SYNTAX_CONFLICT_NAME')
+    // 原 p2 保持不变（替换被拒，不落盘）
+    const e = store.read().packages.find((x) => x.source.id === 'p2')
+    expect(e?.source.blocks?.[0].name).toBe('other')
+    expect(e?.enabled).toBe(true)
+  })
+
+  it('替换已启用包：新规则数超启用上限 → ENABLE_LIMIT（不借替换绕过；P2-3）', () => {
+    // pa 启用 1 条 inline；pb..pe 启用合计 63 → 全局 64 满（MAX_ENABLED_INLINE_RULES=64）
+    store.upsert(inlinePack('pa', 1))
+    store.upsert(inlinePack('pb', 16))
+    store.upsert(inlinePack('pc', 16))
+    store.upsert(inlinePack('pd', 16))
+    store.upsert(inlinePack('pe', 15))
+    for (const id of ['pa', 'pb', 'pc', 'pd', 'pe']) {
+      expect(store.update(id, { enabled: true }).ok).toBe(true)
+    }
+    // 替换 pa 为 16 条 inline：64 - 1 + 16 = 79 > 64 → 拒绝（不得借替换绕过上限）
+    const r = store.upsert(inlinePack('pa', 16), true)
+    expect(r.ok).toBe(false)
+    expect((r as { code: string }).code).toBe('E_SYNTAX_ENABLE_LIMIT')
+    // pa 保持原状（1 条，仍启用）
+    const e = store.read().packages.find((x) => x.source.id === 'pa')
+    expect(e?.source.inline).toHaveLength(1)
+    expect(e?.enabled).toBe(true)
+  })
 })
 
 describe('syntax-store —— update（enabled/values 校验）', () => {
@@ -153,6 +197,22 @@ describe('syntax-store —— reset 与备份（N-7）', () => {
     expect(r.backupCreated).toBe(false)
     expect(store.read().packages).toHaveLength(0)
   })
+
+  it('reset 写空态失败 → 抛出（不假成功；P2-2 席 A/B）', () => {
+    store.upsert(pack())
+    // 原子写最后一步 rename 失败（模拟磁盘满/只读）；writeStore 异常必须向上传播
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('ENOSPC: no space left on device')
+    })
+    try {
+      expect(() => store.reset()).toThrow(/ENOSPC/)
+    } finally {
+      spy.mockRestore()
+    }
+    // 原子写失败不损坏旧数据（tmp 已清、原文件完好）
+    expect(store.read().packages).toHaveLength(1)
+    expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toHaveLength(0)
+  })
 })
 
 describe('syntax-store —— 损坏/超限/高版本降级只读', () => {
@@ -177,6 +237,17 @@ describe('syntax-store —— 损坏/超限/高版本降级只读', () => {
     fs.writeFileSync(filePath, JSON.stringify({ schemaVersion: 2, packages: [] }))
     const s = store.read()
     expect(s.storeError).toBe('E_SYNTAX_STORE_VERSION')
+  })
+
+  it('异常低版本 schemaVersion<1 → STORE_VERSION + 锁写（P2-5 席 A/B）', () => {
+    fs.writeFileSync(filePath, JSON.stringify({ schemaVersion: 0, packages: [] }))
+    const s = store.read()
+    expect(s.storeError).toBe('E_SYNTAX_STORE_VERSION')
+    expect(s.packages).toHaveLength(0)
+    // 锁写：upsert 拒绝（不按 v1 静默消费未知 schema）
+    const r = store.upsert(pack())
+    expect(r.ok).toBe(false)
+    expect((r as { code: string }).code).toBe('E_SYNTAX_STORE_VERSION')
   })
 
   it('单条目 invalid 隔离（其余正常）', () => {

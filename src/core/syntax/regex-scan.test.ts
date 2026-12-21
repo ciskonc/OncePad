@@ -168,6 +168,16 @@ describe('N-8 校验期结论缓存（精确键 flags+\\0+pattern）', () => {
     scanUserPattern('TODO', 'u', { safeRegex: counting })
     expect(calls).toBe(2)
   })
+  it('语法错误不写缓存：二次校验仍 REGEX_SYNTAX（错误码不漂移，席 B P2-2）', () => {
+    const r1 = scanUserPattern('(unclosed', 'u', deps)
+    const r2 = scanUserPattern('(unclosed', 'u', deps)
+    expect(r1.ok).toBe(false)
+    expect(r2.ok).toBe(false)
+    expect(r1.issue?.code).toBe(SyntaxErrorCode.REGEX_SYNTAX)
+    // 修复前：首次把语法错误缓存为 reject → 二次命中缓存返回 REGEX_UNSAFE（失真）
+    expect(r2.issue?.code).toBe(SyntaxErrorCode.REGEX_SYNTAX)
+    expect(verdictCacheSize()).toBe(0) // 语法错误条目不入缓存
+  })
 })
 
 describe('patternHash（D-M5-24）', () => {
