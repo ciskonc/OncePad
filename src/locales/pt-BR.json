@@ -324,6 +324,7 @@
       "errRegexSyntax": "Sintaxe de expressão regular inválida. Corrija e tente novamente.",
       "errRegexFlags": "Flags de regex inválidos (apenas u ou iu são permitidos).",
       "errRegexUnsafe": "A regex tem risco de retrocesso catastrófico (falhou na verificação de segurança). Simplifique o padrão.",
+      "errInlineTerminator": "O núcleo desta regra inline não começa com um terminador ou espaço e pode não ter efeito no texto. Faça-o começar com um terminador como #.",
       "errConflictId": "Já existe um pacote de sintaxe com o mesmo id. Confirme a substituição para sobrescrever.",
       "errConflictName": "O nome do container conflita com um pacote de sintaxe habilitado (os nomes devem ser únicos entre pacotes habilitados).",
       "errEnableLimit": "O número de habilitações excede o limite (limites globais em pacotes / blocos / regras inline).",

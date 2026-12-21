@@ -324,6 +324,7 @@
       "errRegexSyntax": "Syntaxe d'expression régulière invalide. Veuillez corriger et réessayer.",
       "errRegexFlags": "Flags de regex invalides (seuls u ou iu sont autorisés).",
       "errRegexUnsafe": "La regex présente un risque de retour arrière catastrophique (analyse de sécurité échouée). Veuillez simplifier le motif.",
+      "errInlineTerminator": "Le cœur de cette règle inline ne commence pas par un terminateur ou un espace et peut ne pas s'appliquer dans le texte. Faites-le commencer par un terminateur tel que #.",
       "errConflictId": "Un paquet de syntaxe avec le même id existe déjà. Confirmez le remplacement pour écraser.",
       "errConflictName": "Le nom du conteneur entre en conflit avec un paquet de syntaxe activé (les noms doivent être uniques entre les paquets activés).",
       "errEnableLimit": "Le nombre d'activations dépasse la limite (limits globaux sur les paquets / blocs / règles inline).",

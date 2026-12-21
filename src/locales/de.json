@@ -324,6 +324,7 @@
       "errRegexSyntax": "Ungültige Reguläre-Ausdruck-Syntax. Bitte korrigieren und erneut versuchen.",
       "errRegexFlags": "Ungültige Regex-Flags (nur u oder iu erlaubt).",
       "errRegexUnsafe": "Die Regex hat ein Risiko katastrophalen Backtrackings (Sicherheitsscan fehlgeschlagen). Bitte Muster vereinfachen.",
+      "errInlineTerminator": "Der Kern dieser Inline-Regel beginnt nicht mit einem Terminator oder Leerzeichen und wirkt möglicherweise nicht im Text. Beginnen Sie ihn mit einem Terminator wie #.",
       "errConflictId": "Ein Syntaxpaket mit derselben id ist bereits vorhanden. Bestätige den Ersatz zum Überschreiben.",
       "errConflictName": "Containername steht in Konflikt mit einem aktivierten Syntaxpaket (Containernamen müssen über aktivierte Pakete hinweg eindeutig sein).",
       "errEnableLimit": "Aktivierungsanzahl überschreitet das Limit (globale Limits für Pakete / Blöcke / Inline-Regeln).",

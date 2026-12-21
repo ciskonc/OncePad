@@ -324,6 +324,7 @@
       "errRegexSyntax": "Invalid regular expression syntax. Please fix and retry.",
       "errRegexFlags": "Invalid regex flags (only u or iu allowed).",
       "errRegexUnsafe": "The regex has catastrophic-backtracking risk (failed safety scan). Please simplify the pattern.",
+      "errInlineTerminator": "The core of this inline rule does not start with a terminator or whitespace, so it may not take effect in body text; consider starting it with a terminator such as #.",
       "errConflictId": "A syntax pack with the same id already exists. Confirm to replace if you want to overwrite.",
       "errConflictName": "Container name conflicts with an enabled syntax pack (container names must be unique across enabled packs).",
       "errEnableLimit": "Enable count exceeds the limit (global limits on packs / blocks / inline rules).",

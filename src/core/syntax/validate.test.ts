@@ -199,6 +199,40 @@ describe('正则与 flags', () => {
   })
 })
 
+describe('席 B P1-3 行内规则终止符起始警告（非阻断）', () => {
+  it('TODO 起始 inline → ok=true 但 warnings 含 INLINE_TERMINATOR（path=inline[0].pattern）', () => {
+    const r = validateSyntaxPackage(validPack({ inline: [{ id: 'r', pattern: 'TODO', flags: 'u' }] }), opts)
+    expect(r.ok).toBe(true)
+    expect(r.issues).toHaveLength(0)
+    expect(r.warnings?.some((w) => w.code === SyntaxErrorCode.INLINE_TERMINATOR && w.path === 'inline[0].pattern')).toBe(true)
+    // 非阻断：source 完整保留（方案 §9 锁定 TODO 为合法模式，不拒绝导入）
+    expect(r.source?.inline?.[0].pattern).toBe('TODO')
+  })
+
+  it('lookbehind 示例包模式 → 无警告（不误伤，P0-B 第一回归向量）', () => {
+    const r = validateSyntaxPackage(validPack(), opts) // 默认 inline = (?<![\w/&#])#(\d+)\b
+    expect(r.ok).toBe(true)
+    expect(r.warnings ?? []).toHaveLength(0)
+  })
+
+  it('leadGuard 回退模式 → 无警告（核心 # 起始）', () => {
+    const r = validateSyntaxPackage(validPack({ inline: [{ id: 'r', pattern: '(?:^|[^\\w/&#])(#(\\d+))\\b', flags: 'u' }] }), opts)
+    expect(r.ok).toBe(true)
+    expect(r.warnings ?? []).toHaveLength(0)
+  })
+
+  it('混合包（leadGuard 安全 + TODO 危险）→ 仅 TODO 条警告，path 指向对应 inline', () => {
+    const r = validateSyntaxPackage(validPack({ inline: [
+      { id: 'safe', pattern: '(?:^|[^\\w/&#])(#(\\d+))\\b', flags: 'u' },
+      { id: 'inert', pattern: 'TODO', flags: 'u' },
+    ] }), opts)
+    expect(r.ok).toBe(true)
+    expect(r.warnings).toHaveLength(1)
+    expect(r.warnings?.[0].code).toBe(SyntaxErrorCode.INLINE_TERMINATOR)
+    expect(r.warnings?.[0].path).toBe('inline[1].pattern')
+  })
+})
+
 describe('模板文法（§4.1 action.url）', () => {
   const keys = new Set(['issueBase'])
   it('合法：{settings.key} + $1', () => {

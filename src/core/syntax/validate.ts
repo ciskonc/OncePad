@@ -41,6 +41,7 @@ import {
   normalizeFlags,
   type SafeRegexFn,
 } from './regex-scan'
+import { inlinePatternMayBeInert } from './inline-start'
 import type {
   SyntaxPackageSource,
   SyntaxValidationResult,
@@ -76,8 +77,13 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 // ---------------------------------------------------------------------------
 class IssueCollector {
   issues: SyntaxIssue[] = []
+  /** 非阻断警告（席 B P1-3 终止符起始判定等）；不影响 ok，同样截断到上限 */
+  warnings: SyntaxIssue[] = []
   add (issue: SyntaxIssue): void {
     if (this.issues.length < MAX_VALIDATION_ISSUES) this.issues.push(issue)
+  }
+  addWarning (issue: SyntaxIssue): void {
+    if (this.warnings.length < MAX_VALIDATION_ISSUES) this.warnings.push(issue)
   }
   get full (): boolean {
     return this.issues.length >= MAX_VALIDATION_ISSUES
@@ -436,6 +442,14 @@ function validateInlineDecl (
     return null
   }
 
+  // 席 B P1-3：模式核心首字符集与 markdown-it 终止符/空白集无交集（inline-start）
+  // → 正文 text run 中部永不命中（静默失效）。**非阻断警告**：方案 §9 锁定
+  // TODO/CVE/中文起始为合法模式（regex-scan 必须通过），不拒绝导入，仅提示用户
+  // 该模式建议以 # 等终止符起始方能在正文生效。
+  if (inlinePatternMayBeInert(pattern)) {
+    ic.addWarning({ code: SyntaxErrorCode.INLINE_TERMINATOR, path: `${path}.pattern` })
+  }
+
   let action: InlineRuleDecl['action']
   if ('action' in entry && entry.action !== undefined) {
     const act = entry.action
@@ -618,7 +632,12 @@ export function validateSyntaxPackage (
     ...(blocks ? { blocks } : {}),
     ...(inline ? { inline } : {}),
   }
-  return { ok: true, issues: [], source }
+  return {
+    ok: true,
+    issues: [],
+    ...(ic.warnings.length > 0 ? { warnings: ic.warnings } : {}),
+    source,
+  }
 }
 
 function safeStringify (v: unknown): string {

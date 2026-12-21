@@ -12,7 +12,7 @@
 // 校验：lib/syntax-validate 的 validateSyntaxPackText（渲染层懒 chunk，safe-regex
 // 经 dynamic import；执行时机仅编辑器「校验」/保存前，B-P1-4）。
 //
-// 错误文案：34 个 E_SYNTAX_* + E_SYNTAX_VALIDATION 信封 → settings.syntax.errXxx
+// 错误文案：35 个 E_SYNTAX_* + E_SYNTAX_VALIDATION 信封 → settings.syntax.errXxx
 // 显式映射（SYNTAX_ERROR_KEY，不做字符串拼接，方案 §7.2）。
 //
 // A11y：确认框 role="alertdialog" + aria-labelledby/describedby + 焦点管理；
@@ -37,7 +37,7 @@ import { validateSyntaxPackText } from '../lib/syntax-validate'
 
 // ---------------------------------------------------------------------------
 // 错误码 → i18n key 显式映射（方案 §7.2：CODE→key，不做字符串拼接）
-// 34 个 E_SYNTAX_*（core/syntax/errors.ts SyntaxErrorCode）+ E_SYNTAX_VALIDATION 信封
+// 35 个 E_SYNTAX_*（core/syntax/errors.ts SyntaxErrorCode）+ E_SYNTAX_VALIDATION 信封
 // ---------------------------------------------------------------------------
 const SYNTAX_ERROR_KEY: Record<string, string> = {
   E_SYNTAX_JSON_PARSE: 'settings.syntax.errJsonParse',
@@ -63,6 +63,7 @@ const SYNTAX_ERROR_KEY: Record<string, string> = {
   E_SYNTAX_REGEX_SYNTAX: 'settings.syntax.errRegexSyntax',
   E_SYNTAX_REGEX_FLAGS: 'settings.syntax.errRegexFlags',
   E_SYNTAX_REGEX_UNSAFE: 'settings.syntax.errRegexUnsafe',
+  E_SYNTAX_INLINE_TERMINATOR: 'settings.syntax.errInlineTerminator',
   E_SYNTAX_CONFLICT_ID: 'settings.syntax.errConflictId',
   E_SYNTAX_CONFLICT_NAME: 'settings.syntax.errConflictName',
   E_SYNTAX_ENABLE_LIMIT: 'settings.syntax.errEnableLimit',
@@ -294,6 +295,8 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
   const [editorText, setEditorText] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [issues, setIssues] = useState<SyntaxIssue[] | null>(null)
+  // 席 B P1-3：非阻断警告（行内规则终止符起始等）；校验 ok 时随编辑器展示，不阻断保存
+  const [warnings, setWarnings] = useState<SyntaxIssue[] | null>(null)
   const [validText, setValidText] = useState<string | null>(null) // 校验通过的规范化 JSON
   const [busy, setBusy] = useState(false)
   const [overwritePending, setOverwritePending] = useState(false)
@@ -336,6 +339,7 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
     setEditingId(null)
     setEditorText('')
     setIssues(null)
+    setWarnings(null)
     setValidText(null)
     setOverwritePending(false)
     setEditorOpen(true)
@@ -347,6 +351,7 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
     setEditingId(entry.source.id)
     setEditorText(JSON.stringify(entry.source, null, 2))
     setIssues(null)
+    setWarnings(null)
     setValidText(null)
     setOverwritePending(false)
     setEditorOpen(true)
@@ -357,6 +362,7 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
     setEditingId(null)
     setEditorText(JSON.stringify(buildExampleSource(t), null, 2))
     setIssues(null)
+    setWarnings(null)
     setValidText(null)
     setOverwritePending(false)
     setEditorOpen(true)
@@ -367,6 +373,7 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
     setEditorOpen(false)
     setEditingId(null)
     setIssues(null)
+    setWarnings(null)
     setValidText(null)
     setOverwritePending(false)
   }
@@ -378,14 +385,18 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
       const result = await validateSyntaxPackText(editorText)
       if (result.ok && result.source) {
         setIssues(null)
+        // 席 B P1-3：非阻断警告（如行内规则终止符起始）随编辑器展示（不阻断保存）
+        setWarnings(result.warnings && result.warnings.length > 0 ? result.warnings : null)
         setValidText(JSON.stringify(result.source, null, 2))
         return true
       }
       setIssues(result.issues)
+      setWarnings(null)
       setValidText(null)
       return false
     } catch {
       setIssues([{ code: 'E_SYNTAX_IO' }])
+      setWarnings(null)
       setValidText(null)
       return false
     } finally {
@@ -458,6 +469,7 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
         setEditingId(null)
         setEditorText(result.text)
         setIssues(null)
+        setWarnings(null)
         setValidText(null)
         setOverwritePending(false)
         setEditorOpen(true)
@@ -613,6 +625,23 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
               {issue.line !== undefined && issue.col !== undefined
                 ? ` — ${t('settings.syntax.issueLineCol', { line: issue.line, col: issue.col })}`
                 : ''}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+
+  /** 非阻断警告（席 B P1-3）：role=status 不打断屏幕阅读器，与错误区（role=alert）区分 */
+  const renderWarnings = () => {
+    if (!warnings || warnings.length === 0) return null
+    return (
+      <div role="status" className="syntax-panel-warnings" style={{ marginTop: 8, fontSize: 12, color: 'var(--warning)' }}>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
+          {warnings.map((issue, i) => (
+            <li key={i}>
+              {errText(t, issue.code)}
+              {issue.path ? ` (${issue.path})` : ''}
             </li>
           ))}
         </ul>
@@ -783,6 +812,7 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
             spellCheck={false}
           />
           {renderIssues()}
+          {renderWarnings()}
           <div style={S.dialogActions}>
             <button className="btn-secondary" onClick={closeEditor} disabled={busy}>
               {t('settings.syntax.cancel')}

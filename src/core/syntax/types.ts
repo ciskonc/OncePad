@@ -125,6 +125,11 @@ export interface SyntaxValidationResult {
   ok: boolean
   /** 最多 MAX_VALIDATION_ISSUES 条 */
   issues: SyntaxIssue[]
+  /**
+   * 非阻断警告（席 B P1-3：行内规则终止符起始判定等）；ok=true 时随结果返回，
+   * 无警告时省略。警告不影响 ok（不拒绝导入），由 UI 以提示样式展示。
+   */
+  warnings?: SyntaxIssue[]
   /** ok 时为规范化后的 source */
   source?: SyntaxPackageSource
 }

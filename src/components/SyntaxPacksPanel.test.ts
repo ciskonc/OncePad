@@ -204,6 +204,27 @@ describe('SyntaxPacksPanel · 包列表与状态', () => {
     expect(sw).toBeTruthy()
     expect(sw!.disabled).toBe(true)
   })
+
+  it('缺 source 占位条目（store 生成 __invalid_N）安全渲染：徽标 + 开关禁用 + 可删除，不崩溃', async () => {
+    // P1-2：store.read() 对缺/非法 source 条目生成占位 source（__invalid_N）+ invalid 码；
+    // 面板渲染不访问缺失字段、不抛错（ruleCounts 用 ??，name/id/version 占位齐备）
+    const placeholder = makeEntry({
+      source: { schemaVersion: 1, id: '__invalid_0', name: '(invalid)', version: '0.0.0' },
+      invalid: 'E_SYNTAX_TYPE',
+      enabled: false,
+    })
+    await render({ packages: [placeholder] })
+    expect(host.textContent).toContain('已损坏')
+    expect(host.textContent).toContain('(invalid)')
+    expect(host.textContent).toContain('__invalid_0@0.0.0')
+    const sw = q('.switch input') as HTMLInputElement
+    expect(sw.disabled).toBe(true) // 强制停用（开关禁用）
+    const del = qa('button').find((b) => b.textContent?.includes('删除'))
+    expect(del).toBeTruthy() // 可删除
+    click(del)
+    await flush()
+    expect(q('[role="alertdialog"]')).toBeTruthy() // 删除确认可达
+  })
 })
 
 describe('SyntaxPacksPanel · 启用确认（取消不写）', () => {
@@ -323,6 +344,35 @@ describe('SyntaxPacksPanel · 校验错误展示', () => {
     expect(errRegion!.textContent).toContain('inline[0].pattern')
     expect(errRegion!.textContent).toContain('第 3 行第 5 列')
   })
+
+  it('校验通过但含终止符警告：role=status 警告区（本地化文案 + path，无裸 key，非阻断）', async () => {
+    vi.mocked(validateSyntaxPackText).mockResolvedValue({
+      ok: true,
+      issues: [],
+      warnings: [{ code: 'E_SYNTAX_INLINE_TERMINATOR', path: 'inline[0].pattern' }],
+      source: { schemaVersion: 1, id: 'a.b', name: 'n', version: '1.0.0', inline: [{ id: 'r', pattern: 'TODO', flags: 'u' }] },
+    })
+    await render({ packages: [] })
+    const pasteNew = qa('button').find((b) => b.textContent?.includes('粘贴'))
+    click(pasteNew)
+    await flush()
+    const ta = q('#syntax-editor-textarea') as HTMLTextAreaElement
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(ta, '{"schemaVersion":1}')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const validateBtn = qa('button').find((b) => b.textContent?.trim() === '校验')
+    click(validateBtn)
+    await flush()
+    const warnRegion = q('.syntax-panel-warnings')
+    expect(warnRegion).toBeTruthy()
+    expect(warnRegion!.getAttribute('role')).toBe('status')
+    expect(warnRegion!.textContent).toContain('终止符')
+    expect(warnRegion!.textContent).toContain('inline[0].pattern')
+    expect(warnRegion!.textContent).not.toContain('E_SYNTAX_INLINE_TERMINATOR') // 无裸 key
+    expect(q('[role="alert"]')).toBeNull() // 非阻断：无错误区
+  })
 })
 
 describe('SyntaxPacksPanel · 熔断与重新检测', () => {
@@ -357,6 +407,24 @@ describe('SyntaxPacksPanel · 熔断与重新检测', () => {
     expect(recheck).toBeTruthy()
     expect((recheck as HTMLButtonElement).disabled).toBe(true)
     expect(recheck!.textContent).toContain('上限')
+  })
+
+  it('冷却已过 → 重新检测可用，点击调用 onRecheck(对应 ruleKey)', async () => {
+    const entry = makeEntry({ enabled: true })
+    const rechecked: string[] = []
+    await render({ packages: [entry] }, {
+      fused: { 'author.callouts/issue/abc123': 'timeout' },
+      recheckInfo: { 'author.callouts/issue/abc123': { attempts: 0, lastAttemptAt: Date.now() - 60000 } },
+      now: () => Date.now(),
+      cooldownMs: 30000,
+      onRecheck: (key: string) => { rechecked.push(key) },
+    })
+    const recheck = qa('button').find((b) => b.textContent?.includes('重新检测'))
+    expect(recheck).toBeTruthy()
+    expect((recheck as HTMLButtonElement).disabled).toBe(false) // 冷却已过 + 未达上限
+    click(recheck)
+    await flush()
+    expect(rechecked).toEqual(['author.callouts/issue/abc123'])
   })
 })
 

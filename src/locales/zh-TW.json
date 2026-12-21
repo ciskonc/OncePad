@@ -324,6 +324,7 @@
       "errRegexSyntax": "正則表示式語法非法，請修正後重試。",
       "errRegexFlags": "正則 flags 非法（僅允許 u 或 iu）。",
       "errRegexUnsafe": "正則存在災難性回溯風險（未通過安全掃描），請簡化模式。",
+      "errInlineTerminator": "該行內規則的核心未以終止符或空白起始，在正文中可能不會生效；建議改以 # 等終止符起始。",
       "errConflictId": "已存在相同 id 的語法包。如需覆蓋請確認替換。",
       "errConflictName": "容器名與已啟用的語法包衝突（啟用包間容器名須唯一）。",
       "errEnableLimit": "啟用數量超過上限（包數 / 塊容器 / 行內規則有全域上限）。",

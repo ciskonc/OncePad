@@ -110,7 +110,7 @@ OncePad supports declarative "syntax packs": JSON describing block containers (`
 - **Enable confirmation**: enabling a pack with link rules first lists the effective link-domain summary; nothing is written until confirmed.
 - **Params stored in plaintext**: pack params live only in `syntax-packs.json` under your local user-data directory (plaintext); they are not carried by export files and not synced. The backup file produced by "Reset all" also contains plaintext params — keep or delete it as you see fit.
 - **Link defaults empty**: inline-rule link defaults are forced empty and must be filled explicitly; only `http:` / `https:` protocols are allowed, invalid links degrade to plain-text decoration.
-- **Inline pattern limit**: an inline regex core must start at a Markdown terminator character (e.g. `#`); patterns starting with pure letters / CJK may not be matched by the inline plugin (see implementation record §四.7).
+- **Inline pattern limit**: an inline regex core must start at a Markdown terminator character (e.g. `#`); patterns starting with pure letters / CJK may not be matched by the inline plugin. The validator now surfaces a non-blocking warning for such patterns (suggesting a terminator start) without preventing save (see implementation record §四.7).
 - **Color contrast status**: pack tone borders (info / success / warning / danger) meet WCAG non-text contrast ≥3:1 in day mode with light themes; however day and night color schemes are selected independently, so cross combinations (e.g. day semantic colors on a dark theme) are not guaranteed (see implementation record §三 P0-E).
 
 ## Install
