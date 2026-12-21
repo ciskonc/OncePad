@@ -1,0 +1,372 @@
+// @vitest-environment jsdom
+// ============================================================================
+// components/SyntaxPacksPanel.test.tsx —— M5-3 语法包面板交互契约（方案 §9.1）
+//
+// jsdom + React act + createRoot（照 SettingsPanel.lazy-load.test.ts）。i18n 用真实
+// 实例（import '../i18n'，zh-CN 同步就位），断言用户真正看到的译文与「无裸 key」。
+//
+// mock 两点：
+//   1. lib/syntax-validate 的 validateSyntaxPackText（避免测试环境真实懒加载
+//      safe-regex chunk；校验逻辑由 core/syntax/validate.test.ts 覆盖）；
+//   2. window.electronAPI.syntax（IPC 端口；断言调用与「取消不写」）。
+//
+// 受控模式：直接渲染 SyntaxPacksPanel 并传入 runtime（不触发容器 state() 自管）。
+// ============================================================================
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+
+// mock 校验器（hoisted；避免真实 safe-regex 懒加载）
+vi.mock('../lib/syntax-validate', () => ({
+  validateSyntaxPackText: vi.fn(),
+}))
+
+import { SyntaxPacksPanel, type SyntaxPacksRuntime } from './SyntaxPacksPanel'
+import { validateSyntaxPackText } from '../lib/syntax-validate'
+import type { SyntaxEntry, SyntaxPackageSource } from '../core/syntax/types'
+import '../i18n'
+
+// ---------------------------------------------------------------------------
+// 夹具
+// ---------------------------------------------------------------------------
+
+function makeSource (over: Partial<SyntaxPackageSource> = {}): SyntaxPackageSource {
+  return {
+    schemaVersion: 1,
+    id: 'author.callouts',
+    name: 'Callouts',
+    version: '1.0.0',
+    settings: { issueBase: { type: 'string', default: '', maxLength: 256 } },
+    blocks: [{ kind: 'container', name: 'note', title: 'Note', tone: 'info' }],
+    inline: [
+      {
+        id: 'issue',
+        pattern: '#(\\d+)',
+        flags: 'u',
+        action: { type: 'openUrl', url: '{settings.issueBase}$1' },
+      },
+    ],
+    ...over,
+  }
+}
+
+function makeEntry (over: Partial<SyntaxEntry> = {}): SyntaxEntry {
+  return {
+    source: makeSource(),
+    enabled: false,
+    values: {},
+    installedAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...over,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// IPC mock
+// ---------------------------------------------------------------------------
+
+interface SyntaxCalls {
+  upsert: unknown[]
+  update: Array<{ id: string; patch: unknown }>
+  remove: string[]
+  reset: number
+  importDialog: number
+  exportDialog: string[]
+  state: number
+}
+let calls: SyntaxCalls
+
+function makeSyntaxApi (overrides: Partial<Record<string, () => unknown>> = {}): Record<string, unknown> {
+  calls = { upsert: [], update: [], remove: [], reset: 0, importDialog: 0, exportDialog: [], state: 0 }
+  const api: Record<string, unknown> = {
+    state: () => { calls.state++; return Promise.resolve({ ok: true, state: { schemaVersion: 1, packages: [] } }) },
+    upsert: (source: unknown, replace?: boolean) => { calls.upsert.push({ source, replace }); return Promise.resolve({ ok: true, id: (source as SyntaxPackageSource).id }) },
+    update: (id: string, patch: unknown) => { calls.update.push({ id, patch }); return Promise.resolve({ ok: true }) },
+    remove: (id: string) => { calls.remove.push(id); return Promise.resolve({ ok: true }) },
+    reset: () => { calls.reset++; return Promise.resolve({ ok: true, backupCreated: false }) },
+    importDialog: () => { calls.importDialog++; return Promise.resolve({ ok: true, canceled: true }) },
+    exportDialog: (id: string) => { calls.exportDialog.push(id); return Promise.resolve({ ok: true, canceled: true }) },
+    report: () => undefined,
+    ...overrides,
+  }
+  return api
+}
+
+// ---------------------------------------------------------------------------
+// 渲染 helper
+// ---------------------------------------------------------------------------
+
+let host: HTMLDivElement
+let root: Root
+
+async function render (runtime: SyntaxPacksRuntime, extra: Record<string, unknown> = {}): Promise<void> {
+  await act(async () => {
+    root.render(
+      createElement(SyntaxPacksPanel, {
+        runtime,
+        onRefresh: () => Promise.resolve(),
+        ...extra,
+      }),
+    )
+  })
+}
+
+function click (el: Element | null | undefined): void {
+  if (!el) throw new Error('click target not found')
+  act(() => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  })
+}
+
+function q (sel: string): HTMLElement | null {
+  return host.querySelector(sel) as HTMLElement | null
+}
+function qa (sel: string): HTMLElement[] {
+  return Array.from(host.querySelectorAll(sel)) as HTMLElement[]
+}
+function textOf (sel: string): string {
+  return q(sel)?.textContent ?? ''
+}
+
+// 等待所有挂起的微任务（IPC promise + state 更新）落在 act 内
+async function flush (): Promise<void> {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
+}
+
+beforeEach(() => {
+  ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  ;(window as unknown as { electronAPI: unknown }).electronAPI = { syntax: makeSyntaxApi() }
+  vi.mocked(validateSyntaxPackText).mockReset()
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+
+afterEach(() => {
+  act(() => { root.unmount() })
+  host.remove()
+})
+
+// ---------------------------------------------------------------------------
+// 测试
+// ---------------------------------------------------------------------------
+
+describe('SyntaxPacksPanel · 空态', () => {
+  it('无包：显示空态标题 + 填入示例 + 导入按钮（可访问名称非空）', async () => {
+    await render({ packages: [] })
+    expect(host.textContent).toContain('还没有语法包')
+    const btns = qa('button')
+    const fill = btns.find((b) => b.textContent?.includes('填入示例'))
+    const imp = btns.find((b) => b.textContent?.includes('导入 JSON'))
+    expect(fill).toBeTruthy()
+    expect(imp).toBeTruthy()
+    // 仅预览提示存在
+    expect(host.textContent).toContain('只读预览')
+  })
+
+  it('填入示例：仅打开编辑器填入 JSON，不调用 upsert（不保存不启用）', async () => {
+    await render({ packages: [] })
+    const fill = qa('button').find((b) => b.textContent?.includes('填入示例'))
+    click(fill)
+    await flush()
+    // 编辑器打开，textarea 含示例 JSON
+    const ta = q('#syntax-editor-textarea') as HTMLTextAreaElement | null
+    expect(ta).toBeTruthy()
+    expect(ta!.value).toContain('example.callouts')
+    expect(ta!.value).toContain('note')
+    // 未调用 upsert（仅填入，不保存）
+    expect(calls.upsert).toHaveLength(0)
+    expect(calls.update).toHaveLength(0)
+  })
+})
+
+describe('SyntaxPacksPanel · 包列表与状态', () => {
+  it('有包：显示名称 + id@version + 规则摘要 + 状态徽标', async () => {
+    await render({ packages: [makeEntry()] })
+    expect(host.textContent).toContain('Callouts')
+    expect(host.textContent).toContain('author.callouts@1.0.0')
+    expect(host.textContent).toContain('已停用')
+    expect(host.textContent).toContain('1 个块容器')
+  })
+
+  it('启用包显示「已启用」徽标', async () => {
+    await render({ packages: [makeEntry({ enabled: true })] })
+    expect(host.textContent).toContain('已启用')
+  })
+
+  it('invalid 条目显示「已损坏」且开关禁用', async () => {
+    await render({ packages: [makeEntry({ invalid: 'E_SYNTAX_TYPE', enabled: false })] })
+    expect(host.textContent).toContain('已损坏')
+    const sw = q('.switch input') as HTMLInputElement | null
+    expect(sw).toBeTruthy()
+    expect(sw!.disabled).toBe(true)
+  })
+})
+
+describe('SyntaxPacksPanel · 启用确认（取消不写）', () => {
+  it('停→启：弹出 alertdialog 显示外链域名摘要；取消不调用 update', async () => {
+    await render({ packages: [makeEntry()] })
+    const sw = q('.switch input') as HTMLInputElement
+    // 模拟勾选（停→启）
+    act(() => {
+      sw.checked = true
+      sw.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+    // alertdialog 出现，含域名摘要（from-setting 未填 → enableTargetUnset）
+    const dlg = q('[role="alertdialog"]')
+    expect(dlg).toBeTruthy()
+    expect(dlg!.textContent).toContain('启用语法包')
+    expect(dlg!.textContent).toContain('issueBase')
+    // 取消
+    const cancel = Array.from(dlg!.querySelectorAll('button')).find((b) => b.textContent?.includes('取消'))
+    click(cancel)
+    await flush()
+    // 取消后不写
+    expect(calls.update).toHaveLength(0)
+    expect(q('[role="alertdialog"]')).toBeNull()
+  })
+
+  it('停→启确认后调用 update(enabled:true)', async () => {
+    await render({ packages: [makeEntry()] })
+    const sw = q('.switch input') as HTMLInputElement
+    act(() => {
+      sw.checked = true
+      sw.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+    const dlg = q('[role="alertdialog"]')!
+    const enable = Array.from(dlg.querySelectorAll('button')).find((b) => b.textContent?.includes('启用'))
+    click(enable)
+    await flush()
+    expect(calls.update).toHaveLength(1)
+    expect(calls.update[0]).toMatchObject({ id: 'author.callouts', patch: { enabled: true } })
+  })
+
+  it('启→停：直接停用，无确认框', async () => {
+    await render({ packages: [makeEntry({ enabled: true })] })
+    const sw = q('.switch input') as HTMLInputElement
+    act(() => {
+      sw.checked = false
+      sw.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+    expect(q('[role="alertdialog"]')).toBeNull()
+    expect(calls.update).toHaveLength(1)
+    expect(calls.update[0]).toMatchObject({ patch: { enabled: false } })
+  })
+})
+
+describe('SyntaxPacksPanel · 删除确认', () => {
+  it('删除：弹确认框；确认调用 remove', async () => {
+    await render({ packages: [makeEntry()] })
+    const del = qa('button').find((b) => b.textContent?.includes('删除'))
+    click(del)
+    await flush()
+    const dlg = q('[role="alertdialog"]')
+    expect(dlg).toBeTruthy()
+    expect(dlg!.textContent).toContain('删除语法包？')
+    expect(dlg!.textContent).toContain('不可撤销')
+    const confirm = Array.from(dlg!.querySelectorAll('button')).find((b) => b.textContent?.includes('确认删除'))
+    click(confirm)
+    await flush()
+    expect(calls.remove).toEqual(['author.callouts'])
+  })
+})
+
+describe('SyntaxPacksPanel · 重置确认（含数量）', () => {
+  it('重置：弹确认框显示包数量；确认调用 reset', async () => {
+    await render({ packages: [makeEntry(), makeEntry({ source: makeSource({ id: 'b.c' }) })] })
+    const reset = qa('button').find((b) => b.textContent?.includes('重置全部'))
+    click(reset)
+    await flush()
+    const dlg = q('[role="alertdialog"]')
+    expect(dlg).toBeTruthy()
+    expect(dlg!.textContent).toContain('2 个语法包')
+    expect(dlg!.textContent).toContain('不可撤销')
+    expect(dlg!.textContent).toContain('明文参数')
+    const confirm = Array.from(dlg!.querySelectorAll('button')).find((b) => b.textContent?.includes('确认重置'))
+    click(confirm)
+    await flush()
+    expect(calls.reset).toBe(1)
+  })
+})
+
+describe('SyntaxPacksPanel · 校验错误展示', () => {
+  it('校验失败：显示 role=alert 错误列表（本地化文案 + path + line/col）', async () => {
+    vi.mocked(validateSyntaxPackText).mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'E_SYNTAX_REGEX_UNSAFE', path: 'inline[0].pattern', line: 3, col: 5 }],
+    })
+    await render({ packages: [] })
+    // 打开编辑器
+    const pasteNew = qa('button').find((b) => b.textContent?.includes('粘贴'))
+    click(pasteNew)
+    await flush()
+    // 填文本 + 校验
+    const ta = q('#syntax-editor-textarea') as HTMLTextAreaElement
+    act(() => {
+      // 通过 React 受控 textarea 更新需要原生 setter + input 事件
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(ta, '{"schemaVersion":1}')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const validateBtn = qa('button').find((b) => b.textContent?.trim() === '校验')
+    click(validateBtn)
+    await flush()
+    const errRegion = q('[role="alert"]')
+    expect(errRegion).toBeTruthy()
+    expect(errRegion!.textContent).toContain('灾难性回溯')
+    expect(errRegion!.textContent).toContain('inline[0].pattern')
+    expect(errRegion!.textContent).toContain('第 3 行第 5 列')
+  })
+})
+
+describe('SyntaxPacksPanel · 熔断与重新检测', () => {
+  it('熔断包显示「重新检测」；冷却中禁用', async () => {
+    const entry = makeEntry({ enabled: true })
+    await render({ packages: [entry] }, {
+      fused: { 'author.callouts/issue/abc123': 'timeout' },
+      recheckInfo: { 'author.callouts/issue/abc123': { attempts: 0, lastAttemptAt: Date.now() } },
+      now: () => Date.now() + 1000,
+      cooldownMs: 30000,
+      onRecheck: () => {},
+    })
+    expect(host.textContent).toContain('本次会话已熔断')
+    const recheck = qa('button').find((b) => b.textContent?.includes('冷却中') || b.textContent?.includes('重新检测'))
+    expect(recheck).toBeTruthy()
+    // 冷却中（lastAttemptAt 距今 1s < 30s）→ 禁用
+    expect((recheck as HTMLButtonElement).disabled).toBe(true)
+    expect(recheck!.textContent).toContain('冷却中')
+  })
+
+  it('超过上限 → 重新检测禁用 + 上限文案', async () => {
+    const entry = makeEntry({ enabled: true })
+    await render({ packages: [entry] }, {
+      fused: { 'author.callouts/issue/abc123': 'timeout' },
+      recheckInfo: { 'author.callouts/issue/abc123': { attempts: 3, lastAttemptAt: Date.now() - 60000 } },
+      now: () => Date.now(),
+      cooldownMs: 30000,
+      maxRecheck: 3,
+      onRecheck: () => {},
+    })
+    const recheck = qa('button').find((b) => b.textContent?.includes('上限') || b.textContent?.includes('重新检测'))
+    expect(recheck).toBeTruthy()
+    expect((recheck as HTMLButtonElement).disabled).toBe(true)
+    expect(recheck!.textContent).toContain('上限')
+  })
+})
+
+describe('SyntaxPacksPanel · storeError 横幅', () => {
+  it('storeError 显示 role=alert 横幅 + 重置入口', async () => {
+    await render({ packages: [], storeError: 'E_SYNTAX_STORE_CORRUPT' })
+    const banner = q('[role="alert"]')
+    expect(banner).toBeTruthy()
+    expect(banner!.textContent).toContain('损坏')
+    const reset = qa('button').find((b) => b.textContent?.includes('重置'))
+    expect(reset).toBeTruthy()
+  })
+})

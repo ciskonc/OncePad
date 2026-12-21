@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, lazy, Suspense, Component, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Workspace, Tag } from '../types'
 import { FontSelect } from './FontSelect'
@@ -6,6 +6,25 @@ import { TAG_COLOR_PRESETS } from '../core/theme/note-colors'
 // ★ M2-c：LazyFeature* 类型的唯一来源在 core/kernel/cm6/live-preview（M2 修复 P2-1）；
 //   components 层沿用与 EditorArea / CodeMirrorEditor 相同的 import 路径。
 import type { LazyFeatureId, LazyFeatureStates, LazyFeatureStatus } from '../core/kernel/cm6/live-preview'
+// ★ M5 L0：语法包面板类型 + 懒加载入口（React.lazy，仅选中「语法包」子页签才加载
+//   面板 / 校验器 / safe-regex / syntax.css；方案 §7 首屏预算）。type-only import 不进
+//   运行时静态图；chunk 加载失败由 SyntaxPacksErrorBoundary 兜底，不崩主设置页。
+import type { SyntaxPacksRuntime, SyntaxRecheckInfo } from './SyntaxPacksPanel'
+
+const LazySyntaxPacksContainer = lazy(() =>
+  import('./SyntaxPacksPanel').then((m) => ({ default: m.SyntaxPacksContainer })),
+)
+
+/** 懒加载兜底：语法包 chunk 加载 / 渲染失败时显示降级文案，不崩主设置页 */
+class SyntaxPacksErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError (): { failed: boolean } {
+    return { failed: true }
+  }
+  render (): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
 
 // ===== 设置面板相关的本地类型 =====
 // 这两个类型原本定义在 App.tsx 中，拆分 SettingsPanel 组件时迁移至此处并导出，
@@ -220,6 +239,14 @@ interface SettingsPanelProps {
   onRenameTag: (id: string, name: string) => void
   onUpdateTagColor: (id: string, color: string) => void
   onDeleteTag: (id: string, name: string) => void
+
+  // === M5 L0 语法包管理（全部可选；不传 runtime 时 SyntaxPacksContainer 默认自管）===
+  // 下轮 App 接线：App 持 syntaxRuntime 单源 + onSyntaxRefresh，传入即切换为受控单源。
+  syntaxRuntime?: SyntaxPacksRuntime
+  syntaxFused?: Record<string, string>
+  syntaxRecheckInfo?: Record<string, SyntaxRecheckInfo>
+  onSyntaxRefresh?: () => void | Promise<void>
+  onSyntaxRecheck?: (ruleKey: string) => void
 }
 
 /**
@@ -237,7 +264,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const { t } = useTranslation()
   const tabsRef = useRef<HTMLDivElement>(null)
   const tabsIndicatorRef = useRef<HTMLDivElement>(null)
-  const [managementSubTab, setManagementSubTab] = useState<'workspace' | 'tag' | 'advanced' | 'fileAssociation'>('workspace')
+  const [managementSubTab, setManagementSubTab] = useState<'workspace' | 'tag' | 'advanced' | 'fileAssociation' | 'syntaxPacks'>('workspace')
   // v1.1.1：异常日志路径（设置→管理→高级中显示，用户可快速跳转到日志目录）
   const [logsPath, setLogsPath] = useState('')
 
@@ -1195,6 +1222,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
               >
                 {t('settings.tabFileAssociation', '文件关联')}
               </button>
+              <button
+                className={`management-subtab ${managementSubTab === 'syntaxPacks' ? 'active' : ''}`}
+                onClick={() => setManagementSubTab('syntaxPacks')}
+              >
+                {t('settings.syntax.tabSyntaxPacks')}
+              </button>
             </div>
             {managementSubTab === 'workspace' && (
               <WorkspaceManager
@@ -1317,6 +1350,31 @@ export function SettingsPanel(props: SettingsPanelProps) {
                   </div>
                 </div>
               </>
+            )}
+            {managementSubTab === 'syntaxPacks' && (
+              <SyntaxPacksErrorBoundary
+                fallback={
+                  <div className="settings-item">
+                    <div className="setting-description">{t('settings.syntax.errIo')}</div>
+                  </div>
+                }
+              >
+                <Suspense
+                  fallback={
+                    <div className="settings-item">
+                      <div className="setting-description">{t('settings.syntax.description')}</div>
+                    </div>
+                  }
+                >
+                  <LazySyntaxPacksContainer
+                    runtime={props.syntaxRuntime}
+                    fused={props.syntaxFused}
+                    recheckInfo={props.syntaxRecheckInfo}
+                    onRefresh={props.onSyntaxRefresh}
+                    onRecheck={props.onSyntaxRecheck}
+                  />
+                </Suspense>
+              </SyntaxPacksErrorBoundary>
             )}
           </>
         )}
