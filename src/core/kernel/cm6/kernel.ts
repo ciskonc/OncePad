@@ -444,6 +444,18 @@ export class CM6EditorKernel implements IEditorKernel {
     }
     this.baseline = doc.text
     this.clearFocusHighlight()
+    // ★ K15 修复（L2 r2 K15 UNVERIFIED 根因，M1 ⑤ 既有命令链路缺陷）：open() 用
+    //   buildExtensions() 重建整套扩展集，而 commandKeymapCompartment /
+    //   linePrefixResolverCompartment 的初值在 buildBaseExtensions 里硬编码（空 keymap /
+    //   null）——open() 之前 registerCommand / onLinePrefixSuggestion 写入 compartment 的
+    //   动态 keymap / resolver 被重置，且 open() 后无路径重新同步（syncCommandKeymap /
+    //   syncPrefixResolver 仅在 registerCommand / dispose / onLinePrefixSuggestion 自身
+    //   调用时触发）。后果：App 打开 / 切换文件（documentId 变化 → kernel.open）后，
+    //   Ctrl+/（oncepad.toggleLiveSource）等 UI 命令键位失效，而行内 Ctrl+A 属
+    //   defaultKeymap（buildExtensions 静态包含）不受影响 —— 与 L2「Ctrl+A 有效、
+    //   Ctrl+/ 三种注入均不触发」证据吻合。重建后重新同步两个镜像恢复动态状态。
+    this.syncCommandKeymap()
+    this.syncPrefixResolver()
   }
 
   getText(): string {
