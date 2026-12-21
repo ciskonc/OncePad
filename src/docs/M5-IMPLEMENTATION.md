@@ -75,7 +75,7 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 
 ### P0-D/E/F（**待补**，校准类，不阻塞已提交代码）
 - **P0-D** 时间/内存校准（50/100/300 KB 分位耗时、64 规则最坏、重复段落 1000×50、8000 span 渲染/内存）：当前阈值用 §四.5 初值；P0-D 实测后**只能收紧**并回填 `M5-IMPLEMENTATION` 与 `limits.ts`。
-- **P0-E** 9 套 scheme × 日/夜 tone 对比度：待静态计算（`core/theme/semantic.ts` + `schemes.ts` 变量）；不达标仅允许在 `semantic.ts` 增 `--op-tone-*` day/night 成对值。
+- **P0-E** 主题 tone 对比度（**有界初步证据，`out/probe/p0e-contrast.mjs` → `P0-E-result.json`**）：① **变量存在性通过**——syntax.css 全部 10 个 `var()`（--border/--bg-secondary/--text-primary/--accent-tint-1/--accent/--success-tint-1/--success/--warning/--danger-tint-1/--danger）均在 `SEMANTIC_VARS` ∪ `LIGHT_CONTAINER_VARS` 定义，运行时无缺变量失效；② **day 模式文字对比度全部达标**（--text-primary on 各 tone 背景，tint 混合近似）：neutral/warning 6.57、info 6.17、success 6.36、danger 6.24（均 ≥4.5:1）；③ **发现**：边条强调色 on --bg-secondary（day）中 **success 2.75、warning 2.15 低于 3:1 非文本目标**（info 3.53、danger 4.46 达标）。**待补/待决**：night 模式 + 完整 9 scheme × 日/夜 tint 混合对比度需 `schemes.ts` 调色板 + 真实渲染；若完整实测确认边条不达标，按方案 §6.5 仅在 `semantic.ts` 增 `--op-tone-*` day/night 成对值（**不在 syntax.css 写色值**），属配色变更，需 lead/用户确认后实施（本轮未擅自改 semantic.ts）。
 - **P0-F** 构建产物形态（`index.html` 无 syntax/worker 引用、懒 chunk 含 worker 源、主进程 bundle 增量、懒 CSS 在 `file://`+CSP 下加载）：待容器 build 时核验（M5-4 门禁一并）。
 
 ## 四、实施期裁决与偏差
