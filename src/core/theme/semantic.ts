@@ -34,6 +34,19 @@ export const SEMANTIC_VARS: Record<string, SemanticValue> = {
   '--warning': { day: '#df8e1d', night: '#f9e2af' },
   '--pin-color': { day: '#daa520', night: '#c9a96e' },
 
+  // --- 语法包 tone 边条色（M5-3 P0-E；方案 §6.5：syntax.css 只引用本组变量，不直接
+  //     引用通用语义色）。取值 = 对应通用语义色，唯 success/warning 的 day 值在保持
+  //     色相/饱和度的前提下加深至 WCAG 非文本 ≥3:1（原 #40a02b/#df8e1d 在浅色容器上
+  //     实测 2.65/2.15 不达标；合规值由 out/probe/search-optone.mjs 搜索、
+  //     optone-contrast.test.ts 锁定不回退）。night 与 info/danger 沿用通用值 =
+  //     视觉零变化。已知边界：dayScheme/nightScheme 与日/夜模式正交可选（18 组合全
+  //     可达），交叉组合（如 day 语义色 × 深色容器）属既有主题 wider 问题，固定
+  //     day/night 值数学上无解，不在本组修复范围（见 M5-IMPLEMENTATION §三 P0-E）。---
+  '--op-tone-info': { day: '#6478b4', night: '#89b4fa' },
+  '--op-tone-success': { day: '#3b9327', night: '#a6e3a1' },
+  '--op-tone-warning': { day: '#b77418', night: '#f9e2af' },
+  '--op-tone-danger': { day: '#d20f39', night: '#f38ba8' },
+
   // --- 固定色：三级文字色（原 .setting-warning 的 var(--text-tertiary, #888) fallback
   //     实际生效值；此前 --text-tertiary 从未定义，现补为正式变量，日/夜同为 #888）---
   '--text-tertiary': { day: '#888', night: '#888' },

@@ -81,8 +81,13 @@ describe('① semantic.ts —— 固定效果色（日/夜同值，逐字符复�
   }
 
   it('所有「效果色」变量 day === night（固定色不应随主题漂移）', () => {
-    // UI 语义色（accent/success/danger/warning/pin-color）除外——它们日/夜不同
-    const dayNight = new Set(['--accent', '--accent-hover', '--success', '--danger', '--warning', '--pin-color'])
+    // UI 语义色除外——它们日/夜不同：accent/success/danger/warning/pin-color，
+    // 以及 M5-3 P0-E 新增的语法包 tone 边条色 --op-tone-*（同属日/夜语义色，
+    // success/warning 的 day 值为 WCAG 合规加深，night 与通用语义色一致）。
+    const dayNight = new Set([
+      '--accent', '--accent-hover', '--success', '--danger', '--warning', '--pin-color',
+      '--op-tone-info', '--op-tone-success', '--op-tone-warning', '--op-tone-danger',
+    ])
     for (const [cssVar, v] of Object.entries(SEMANTIC_VARS)) {
       if (dayNight.has(cssVar)) continue
       expect(v.day, `${cssVar} day===night`).toBe(v.night)

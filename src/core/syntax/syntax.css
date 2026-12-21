@@ -31,7 +31,10 @@
   color: var(--text-primary);
 }
 
-/* tone → 现有主题变量映射（§6.5 表；只用已存在变量） */
+/* tone → 边条色引用 --op-tone-*（semantic.ts，M5-3 P0-E 方案 §6.5：语法包 tone 与
+ * 通用语义色解耦；info/danger/night 与通用值相同 = 视觉零变化，success/warning 的
+ * day 值为保持色相加深的 WCAG ≥3:1 合规值，由 optone-contrast.test.ts 锁定）。
+ * 背景/文字仍用容器与 tint 变量（中性色，无对比度问题）。 */
 .op-tone-neutral {
   background: var(--bg-secondary);
   border-left-color: var(--border);
@@ -39,22 +42,22 @@
 
 .op-tone-info {
   background: var(--accent-tint-1);
-  border-left-color: var(--accent);
+  border-left-color: var(--op-tone-info);
 }
 
 .op-tone-success {
   background: var(--success-tint-1);
-  border-left-color: var(--success);
+  border-left-color: var(--op-tone-success);
 }
 
 .op-tone-warning {
   background: var(--bg-secondary);
-  border-left-color: var(--warning);
+  border-left-color: var(--op-tone-warning);
 }
 
 .op-tone-danger {
   background: var(--danger-tint-1);
-  border-left-color: var(--danger);
+  border-left-color: var(--op-tone-danger);
 }
 
 /* --- 行内装饰 / 链接（M5-2b 消费；宿主类，零色值） --- */

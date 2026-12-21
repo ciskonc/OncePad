@@ -39,6 +39,10 @@ html, body, #root {
   --danger: #f38ba8;
   --warning: #f9e2af;
   --pin-color: #c9a96e;
+  --op-tone-info: #89b4fa;
+  --op-tone-success: #a6e3a1;
+  --op-tone-warning: #f9e2af;
+  --op-tone-danger: #f38ba8;
   --text-tertiary: #888;
   --danger-tint-1: rgba(243, 139, 168, 0.08);
   --danger-tint-2: rgba(243, 139, 168, 0.1);
@@ -101,6 +105,10 @@ html, body, #root {
   --danger: #d20f39;
   --warning: #df8e1d;
   --pin-color: #daa520;
+  --op-tone-info: #6478b4;
+  --op-tone-success: #3b9327;
+  --op-tone-warning: #b77418;
+  --op-tone-danger: #d20f39;
 }
 
 /* --- purewhite --- */
