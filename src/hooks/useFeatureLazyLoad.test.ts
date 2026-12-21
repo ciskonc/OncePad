@@ -3,9 +3,9 @@
 // hooks/useFeatureLazyLoad.test.ts —— M2-a 静默懒加载「接线层」测试（§7.1）
 //
 // ★ M2-a 设计纠正（48b2018 追加）：hook **不注册任何 loader** —— 真实渲染模块
-//   （mermaid M4 / katex M7 / 图片解码 M3）落地时才经 register 注入；占位
-//   createMermaidLoader / createKatexLoader 保持原样（core/markdown 不改），
-//   hook 不调用它们。因此 M2 探测到特征后，三个能力 ensure → **unavailable**
+//   （mermaid M4 / katex M7 / 图片解码 M3）落地时才经 register 注入（M0a 占位
+//   createMermaidLoader / createKatexLoader 已于 2026-12-21 清理，hook 从未调用）。
+//   因此 M2 探测到特征后，三个能力 ensure → **unavailable**
 //   （「本构建未提供该能力」），而非 failed（「加载失败」）。本文件不再 mock
 //   core/markdown（hook 已不动态 import 它）。
 //

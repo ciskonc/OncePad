@@ -3,15 +3,16 @@
 // core/markdown/render.test.ts —— markdown 渲染管线迁移回归（设计书 §3.1 / §16 M0a）
 //
 // markdown.ts 从 lib/ 迁至 core/markdown/，导出签名不变（renderMarkdown /
-// detectMarkdownSyntax），并新增 mermaid/KaTeX 懒加载入口占位（§8.1/§8.2）。
-// 本测试在 jsdom 环境验证渲染管线不回归 + 懒加载占位行为。
+// detectMarkdownSyntax）。M0a 曾新增 mermaid/KaTeX 懒加载入口占位（§8.1/§8.2），
+// 已于 2026-12-21 清理（真实懒加载迁至 App 的 LAZY_LOADERS，对应占位契约测试
+// 同步移除；真实三态/收敛契约由 useFeatureLazyLoad.test.ts 与 loadRegistry 覆盖）。
 //
 // 边界（诚实标注）：M0a 不引入 CM6；live-preview 装饰层测试留 M0b/M1。
 // ============================================================================
 
 import { describe, it, expect } from 'vitest'
 import DOMPurify from 'dompurify'
-import { renderMarkdown, detectMarkdownSyntax, createMermaidLoader, createKatexLoader } from './index'
+import { renderMarkdown, detectMarkdownSyntax } from './index'
 // 兼容再导出路径（lib/markdown）必须与 core 路径行为一致
 import { renderMarkdown as renderViaLib, detectMarkdownSyntax as detectViaLib } from '../../lib/markdown'
 
@@ -96,17 +97,4 @@ describe('detectMarkdownSyntax —— 语法特征检测', () => {
   )
   it('空串 → false', () => expect(detectMarkdownSyntax('')).toBe(false)
   )
-})
-
-describe('mermaid / KaTeX 懒加载入口（§8.1/§8.2 占位）', () => {
-  it('mermaid loader 未加载且 load 抛错（留 M4）', async () => {
-    const l = createMermaidLoader()
-    expect(l.isLoaded()).toBe(false)
-    await expect(l.load()).rejects.toThrow(/M4/)
-  })
-  it('KaTeX loader 未加载且 load 抛错（留 M7）', async () => {
-    const l = createKatexLoader()
-    expect(l.isLoaded()).toBe(false)
-    await expect(l.load()).rejects.toThrow(/M7/)
-  })
 })
