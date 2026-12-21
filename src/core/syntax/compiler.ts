@@ -81,6 +81,27 @@ export function getFinalInstance (
   return md
 }
 
+/**
+ * 干跑实例（A-P0-1 / D-M5-17）：`createBaseMarkdownIt(breaks=true, mathRegistered)`
+ * + 同一 blocks-plugin 配置（+ mathRegistered 时同一数学规则），**不注册**
+ * op_syntax_inline。用于干跑收集 inline token content（与终渲的块级规则集合
+ * 完全相同，仅差行内插件 → inline `.content` 序列逐一相同）。
+ *
+ * breaks 固定 true：breaks 只影响行内 <br> 渲染、不影响块分组（段落由空行划分），
+ * 故与终渲 breaks=true/false 的 inline content 序列一致（dry-final-alignment 锁定）。
+ */
+export function getDryInstance (mathRegistered: boolean, blocks: RuntimeBlockRule[]): MarkdownIt {
+  const key = syntaxFingerprint(blocks, []) + '|dry|' + (mathRegistered ? 'm' : 'nm')
+  const cached = instanceCache.get(key)
+  if (cached) return cached
+  const md = createBaseMarkdownIt(true, mathRegistered)
+  if (blocks.length > 0) {
+    md.use(createSyntaxBlocksPlugin({ blocks }))
+  }
+  instanceCache.set(key, md)
+  return md
+}
+
 /** 测试隔离用：清空实例缓存（生产从不调用；指纹变化自然弃旧） */
 export function clearInstanceCache (): void {
   instanceCache.clear()

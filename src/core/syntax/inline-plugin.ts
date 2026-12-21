@@ -60,7 +60,11 @@ export interface SyntaxInlineMetrics {
 /** env.__opSyntax 形状（preview-renderer 注入） */
 export interface SyntaxInlineEnv {
   tables: InlineTables
-  values: SyntaxSettingValues
+  /**
+   * 包级参数值（pkgId → values）。多包语义：渲染器按 rule.pkgId 取对应包的
+   * values 传入 resolveActionUrl（避免跨包同名 key 冲突）。
+   */
+  values: Record<string, SyntaxSettingValues>
   rules: RuntimeInlineRule[]
   metrics: SyntaxInlineMetrics
 }
@@ -259,7 +263,8 @@ export function createSyntaxInlinePlugin (
       const synEnv = env ? (env.__opSyntax as SyntaxInlineEnv | undefined) : undefined
       if (meta && synEnv) {
         const rule = ruleByKey.get(meta.ruleKey)
-        if (rule) href = resolveActionUrl(rule, synEnv.values, meta.captures)
+        // 按规则所属包取 values（多包语义）
+        if (rule) href = resolveActionUrl(rule, synEnv.values[rule.pkgId] ?? {}, meta.captures)
       }
       if (href !== null) {
         // <a> 只输出 class 与 href（无 target/rel/download/style/事件属性）

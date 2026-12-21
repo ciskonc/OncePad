@@ -208,10 +208,22 @@ export function injectMathHtml(
  * 用给定 markdown-it 实例渲染 + 净化 + 数学占位后置注入（与既有 renderMarkdown
  * 后处理逐字节一致）。mathOn 由 opts.math 存在 && isMathBudgetAllowed(text) 决定
  * （与 renderMarkdown 选实例同一口径）；mathOn 时 env.__mathTokens 收集占位。
+ *
+ * extraEnv（M5-2b-3）：合并进 markdown-it env 的额外字段（如 L0 的 __opSyntax
+ * 查表上下文）。renderMarkdown 不传（行为不变）；preview-renderer 传
+ * { __opSyntax: { tables, values, rules, metrics } } 供行内插件查表。
  */
-export function renderWithInstance(md: MarkdownIt, text: string, opts: RenderMarkdownOptions): string {
+export function renderWithInstance(
+  md: MarkdownIt,
+  text: string,
+  opts: RenderMarkdownOptions,
+  extraEnv: Record<string, unknown> = {},
+): string {
   const mathOn = opts.math !== undefined && isMathBudgetAllowed(text)
-  const env: MathPluginEnv & { imageContext?: ImageContext } = { imageContext: opts.imageContext }
+  const env: MathPluginEnv & { imageContext?: ImageContext } & Record<string, unknown> = {
+    imageContext: opts.imageContext,
+    ...extraEnv,
+  }
   if (mathOn) env.__mathTokens = []
   const html = md.render(text, env)
   const sanitized = DOMPurify.sanitize(html, SANITIZE_OPTIONS)

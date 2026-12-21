@@ -28,7 +28,8 @@ function renderInline (
   text: string,
   rules: RuntimeInlineRule[],
   tables: InlineTables,
-  values: SyntaxSettingValues = {},
+  // 包级参数值（pkgId → values）；rule() 的 pkgId='p'
+  values: Record<string, SyntaxSettingValues> = {},
 ): RenderOut {
   const md = createBaseMarkdownIt(true, false)
   md.use(createSyntaxInlinePlugin({ rules }))
@@ -69,7 +70,7 @@ describe('行内装饰基本渲染', () => {
     const tables: InlineTables = new Map([[content, [
       { ruleKey: r.ruleKey, pkgId: 'p', ruleId: 'issue', action: r.action, leadGuard: false, matches: [{ start: 4, len: 4, captures: ['123'] }] },
     ]]])
-    const { html } = renderInline(content, [r], tables, { issueBase: 'https://example.com/issues/' })
+    const { html } = renderInline(content, [r], tables, { p: { issueBase: 'https://example.com/issues/' } })
     expect(html).toContain('<a class="op-syn-inline op-link op-inline-issue" href="https://example.com/issues/123">#123</a>')
   })
 
@@ -93,7 +94,7 @@ describe('行内装饰基本渲染', () => {
     const tables: InlineTables = new Map([[content, [
       { ruleKey: r.ruleKey, pkgId: 'p', ruleId: 'issue', action: r.action, leadGuard: false, matches: [{ start: 4, len: 4, captures: ['123'] }] },
     ]]])
-    const { html } = renderInline(content, [r], tables, { issueBase: '' })
+    const { html } = renderInline(content, [r], tables, { p: { issueBase: '' } })
     expect(html).not.toContain('<a ')
     expect(html).toContain('<span class="op-syn-inline op-inline-issue">#123</span>')
   })
@@ -104,7 +105,7 @@ describe('行内装饰基本渲染', () => {
     const tables: InlineTables = new Map([[content, [
       { ruleKey: r.ruleKey, pkgId: 'p', ruleId: 'issue', action: r.action, leadGuard: false, matches: [{ start: 4, len: 4, captures: ['123'] }] },
     ]]])
-    const { html } = renderInline(content, [r], tables, { issueBase: 'javascript:alert(1)' })
+    const { html } = renderInline(content, [r], tables, { p: { issueBase: 'javascript:alert(1)' } })
     expect(html).not.toContain('<a ')
     expect(html).not.toContain('javascript:')
     expect(html).toContain('<span class="op-syn-inline op-inline-issue">#123</span>')
