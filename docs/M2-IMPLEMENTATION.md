@@ -72,7 +72,7 @@
 - ~~`RenderedBlockWidget` 产物净化是软约束~~ **✅ M4 已加净化器与测试（2026-12-20 `c04d175` 路 D）**：`lib/mermaid/sanitize.ts`（DOMPurify SVG profile + FORBID foreignObject + `sanitizeCss` 剥外部 url/`@import`/expression + URI 白名单）+ DOMParser/importNode 安全写入（不用 innerHTML）；净化单测 + 变异自检。真实应用产物的 L2 断言 3/13/14 **待 D1 修复后复跑**。
 - ~~`ipc-settings` applier（`=== true`）与 `normalizeConfig`（`!== false`）归一分歧~~ **✅ 已补注释 + 测试锁定（2026-12-20 `35e2271` 路 F1；不改行为）**：写盘严格与读盘容错是有意组合；`settings-ipc.test.ts` / `config-normalize.test.ts` 各一组测试锁定两侧。
 - ~~`ensureSyntaxTree` 在超大文档（>100 KB）首次编辑有至多 50 ms 有界阻塞~~ **✅ 已降频（2026-12-20 `9e12e82` U8）**：新增 `ensureTreeForScan`（树完整快照短路 + >100 KB 每事务降至 8 ms），atomic-blocks / image-deco 扫描已切换；outline 仍走 `ensureFullTree`（行为不变）。L2 观察项 O1（64k 文档解析超预算）待复验。
-- 另存为端到端未自动化验证；P1-1 的竞态场景未在真实 Electron 端到端复现（单测 + 代码走读覆盖）。**（2026-12-20 状态：未做，保持登记——M4 L2 批可选 E2E 未做）**
+- 另存为端到端未自动化验证；P1-1 保存竞态的覆盖现状 **（2026-12-22 澄清）**：机制层已有 `kernel.markSaved.test.ts`（5）+ `CodeMirrorEditor.dirty.test.ts` P1-1 段（3）+ `CodeMirrorEditor.saveAs.test.ts` App 层 stub（5）；**handleSaveToFile / handleUnsavedDialogSave 路径的真实 Electron 运行时验证已由 §3.2 独立 L2 断言 C-5 完成（PASS：保存发起后立刻继续输入 → 磁盘只有发起时文本、内核含新输入 → 弹「未保存」）**。仍未自动化的是 **另存为（saveFileAs）路径** 的真实 Electron E2E：`save-file-as` handler（`electron/main.ts:2419`）直接调用原生 `dialog.showSaveDialog`（GTK 原生窗口），容器/CI 无法确定性驱动（M2 L2 曾标 UNVERIFIABLE_ENV），且仓库内无 Electron E2E 测试基础设施（仅 vitest jsdom/node 单测，无 Playwright/Selenium）；test-only 对话框替身需主进程 seam + 安全门控 + 对抗审查，超出小遗留范围，本轮不做。
 - M1 遗留未修项：**（2026-12-20 更新）** U6 / U8 / U9 / U12 已修、U10 措辞已澄清、clipboard await / context-menu rejection / OsPort 注释 / engines 已处理（见 `M1-IMPLEMENTATION.md` §7.5 订正记录与 §7.8）；仍开放：U7（IME）、U11（待用户决）、U13 / U14、中文 IME 实测、12 项 GUI 人工验收。
 
 ## 五、本里程碑的坑与纪律
