@@ -1017,6 +1017,8 @@ export interface SyntaxPacksContainerProps {
   recheckInfo?: Record<string, SyntaxRecheckInfo>
   onRefresh?: () => void | Promise<void>
   onRecheck?: (ruleKey: string) => void
+  /** P1-1：与 analyzer 同时钟（透传面板冷却倒计时；缺省 Date.now） */
+  now?: () => number
 }
 
 export function SyntaxPacksContainer (props: SyntaxPacksContainerProps) {
@@ -1049,6 +1051,7 @@ export function SyntaxPacksContainer (props: SyntaxPacksContainerProps) {
       recheckInfo={props.recheckInfo}
       onRefresh={controlled ? props.onRefresh : load}
       onRecheck={props.onRecheck}
+      now={props.now}
     />
   )
 }

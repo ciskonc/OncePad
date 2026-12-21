@@ -379,6 +379,32 @@ describe('analyzer —— 冷却重检（§6.4.4）', () => {
     advanceTo(fakeNow + 30000)
     expect(a.recheck(key)).toBe(false)
   })
+
+  it('P1-1：listFused/listRetry 只读快照反映熔断与重检状态', async () => {
+    const a = createAnalyzer(makeDeps())
+    const key = 'p/slow/hslow'
+    // 初始：空快照
+    expect(a.listFused()).toEqual({})
+    expect(a.listRetry()).toEqual({})
+    await fuseSlow(a)
+    // 熔断后：listFused 含 ruleKey → reason（timeout）
+    expect(a.listFused()).toEqual({ [key]: 'timeout' })
+    // recheck 受理：fused 清除、retry 记录（attempts=1，lastAttemptAt=当前时钟）
+    expect(a.recheck(key)).toBe(true)
+    expect(a.listFused()).toEqual({})
+    const retry = a.listRetry()
+    expect(retry[key]).toBeDefined()
+    expect(retry[key].attempts).toBe(1)
+    expect(retry[key].lastAttemptAt).toBe(fakeNow)
+    // 快照为副本：外部修改不影响内部 retryState
+    retry[key].attempts = 999
+    expect(a.listRetry()[key].attempts).toBe(1)
+    // 再次熔断 + 冷却内 recheck 被拒：retry attempts 不增、fused 保留
+    await fuseSlow(a)
+    expect(a.recheck(key)).toBe(false)
+    expect(a.listRetry()[key].attempts).toBe(1)
+    expect(a.listFused()).toEqual({ [key]: 'timeout' })
+  })
 })
 
 describe('analyzer —— single-flight 与 dispose', () => {

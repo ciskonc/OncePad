@@ -113,6 +113,16 @@ export interface Analyzer {
   isUnavailable: () => boolean
   /** 某 ruleKey 是否本会话已熔断 */
   isFused: (ruleKey: string) => boolean
+  /**
+   * P1-1：本会话熔断快照（ruleKey → reason）。只读副本（新对象），供 UI 熔断徽标
+   * 与「重新检测」按钮使用；外部修改不影响内部 fusedSession。
+   */
+  listFused: () => Record<string, string>
+  /**
+   * P1-1：重检状态快照（ruleKey → { attempts, lastAttemptAt }）。只读副本，供
+   * 冷却/每会话上限禁用态计算；与 recheck() 共享同一 retryState（同时钟）。
+   */
+  listRetry: () => Record<string, { attempts: number; lastAttemptAt: number }>
   /** 释放 Worker、清计时器 */
   dispose: () => void
 }
@@ -506,6 +516,16 @@ export function createAnalyzer (deps: AnalyzerDeps): Analyzer {
     recheck,
     isUnavailable: () => unavailable,
     isFused: (ruleKey: string) => fusedSession.has(ruleKey),
+    listFused: () => {
+      const out: Record<string, string> = {}
+      for (const [k, v] of fusedSession) out[k] = v.reason
+      return out
+    },
+    listRetry: () => {
+      const out: Record<string, { attempts: number; lastAttemptAt: number }> = {}
+      for (const [k, v] of retryState) out[k] = { attempts: v.attempts, lastAttemptAt: v.lastAttemptAt }
+      return out
+    },
     dispose,
   }
 }

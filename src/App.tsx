@@ -54,6 +54,23 @@ import type { KatexRenderer, KatexLike } from './lib/katex-renderer'
 import { ExternalChangeDialog } from './components/ExternalChangeDialog'
 import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFilesPalette'
 
+// P1-1：fused/retry 快照浅比较 —— refreshSyntaxFuseState 在每次预览渲染/重检后调用；
+// 快照内容未变时保留旧对象引用，避免设置面板无谓重渲染（受控 props 身份稳定）。
+function sameStringRecord (a: Record<string, string>, b: Record<string, string>): boolean {
+  const ka = Object.keys(a)
+  if (ka.length !== Object.keys(b).length) return false
+  return ka.every((k) => a[k] === b[k])
+}
+
+function sameRetryRecord (
+  a: Record<string, { attempts: number; lastAttemptAt: number }>,
+  b: Record<string, { attempts: number; lastAttemptAt: number }>,
+): boolean {
+  const ka = Object.keys(a)
+  if (ka.length !== Object.keys(b).length) return false
+  return ka.every((k) => a[k].attempts === b[k].attempts && a[k].lastAttemptAt === b[k].lastAttemptAt)
+}
+
 // ============================================================================
 // ★ M3-d：Lightbox 懒加载接线（设计书 §4.2 进入懒加载 / §9.2；方案 m3-plan §1.4）
 //
@@ -162,6 +179,16 @@ function App() {
   // 预览渲染只读本单源，不直接读盘。revision 单调递增供预览协调器识别版本。
   const [syntaxRuntime, setSyntaxRuntime] = useState<SyntaxRuntime>({ loaded: false, revision: 0, packages: [] })
   const syntaxRevRef = useRef(0)
+  // === M5 L0 P1-1：会话熔断/重检状态（模块 analyzer 只读快照；预览渲染/重检后刷新）===
+  // 设置面板据此显示熔断徽标与「重新检测」按钮（含冷却/每会话上限禁用态）。
+  const [syntaxFused, setSyntaxFused] = useState<Record<string, string>>({})
+  const [syntaxRecheckInfo, setSyntaxRecheckInfo] = useState<Record<string, { attempts: number; lastAttemptAt: number }>>({})
+  // 面板冷却倒计时时钟：缺省 Date.now；协调器 chunk 加载后换为模块 syntaxNow
+  // （与 analyzer retryState.lastAttemptAt 同基准，避免两种时钟量级差误判冷却）。
+  const [syntaxClock, setSyntaxClock] = useState<() => number>(() => Date.now)
+  // 重检 nonce：recheck 受理后递增并加入预览 effect 依赖 → 当前文档重新分析
+  // （规则已从 fusedSession 删除，下次 analyze 重跑；再超时则重新熔断）。
+  const [syntaxNonce, setSyntaxNonce] = useState(0)
   // === 标签状态 ===
   const [tags, setTags] = useState<Tag[]>([])
   const [tagInput, setTagInput] = useState('')
@@ -734,6 +761,38 @@ function App() {
   useEffect(() => {
     void refreshSyntaxRuntime()
   }, [refreshSyntaxRuntime])
+
+  // ★ M5 P1-1：刷新熔断/重检快照（模块 analyzer 只读查询）。动态 import 协调器
+  //（与预览渲染同一懒 chunk，模块缓存命中后零成本）；懒加载失败保持当前状态。
+  // 时钟换为模块 syntaxNow（与 analyzer lastAttemptAt 同引用基准，供面板冷却倒计时）。
+  const refreshSyntaxFuseState = useCallback(async () => {
+    try {
+      const mod = await import('./core/syntax/preview-coordinator')
+      setSyntaxClock(() => mod.syntaxNow)
+      const nextFused = mod.listFusedRules()
+      const nextRetry = mod.listRetryRules()
+      setSyntaxFused((prev) => (sameStringRecord(prev, nextFused) ? prev : nextFused))
+      setSyntaxRecheckInfo((prev) => (sameRetryRecord(prev, nextRetry) ? prev : nextRetry))
+    } catch {
+      // 懒 chunk 加载失败（极端）：保持当前快照，不崩溃设置面板
+    }
+  }, [])
+
+  // ★ M5 P1-1：用户点「重新检测」（设置面板按钮）。analyzer 冷却/次数检查受理后：
+  // ① 立即刷新 retry 快照（按钮冷却/上限禁用态实时）；② nonce 递增触发当前文档
+  // 重新分析（规则已移出 fusedSession；若再超时重新熔断，渲染后刷新会捕获）。
+  const handleSyntaxRecheck = useCallback((ruleKey: string) => {
+    void (async () => {
+      try {
+        const mod = await import('./core/syntax/preview-coordinator')
+        mod.recheckRule(ruleKey)
+      } catch {
+        // 懒 chunk 加载失败：不重检，保持当前状态
+      }
+      await refreshSyntaxFuseState()
+      setSyntaxNonce((n) => n + 1)
+    })()
+  }, [refreshSyntaxFuseState])
 
   // 初始化：加载工作区、标签、配置（不再加载旧 history）
   useEffect(() => {
@@ -2661,6 +2720,8 @@ function App() {
           : result.notices
         setSyntaxPreview({ docKey, html: result.html, notices, status: result.status })
         setSyntaxLoading(false)
+        // P1-1：渲染完成后刷新熔断/重检快照（新熔断产生 / 重检后清除均在此捕获）
+        void refreshSyntaxFuseState()
       } catch {
         // 懒加载失败 / 未预期异常：保持基线渲染，不崩溃不空白
         if (!cancelled) {
@@ -2674,7 +2735,7 @@ function App() {
       cancelled = true
       syntaxCoordRef.current?.cancel()
     }
-  }, [editorMode, hasSyntaxPacks, text, typoraBlankLine, imageContext, currentNoteId, fileInfo?.filePath, katexPreviewRenderer, katexLabels, syntaxRuntime, syntaxDocKey])
+  }, [editorMode, hasSyntaxPacks, text, typoraBlankLine, imageContext, currentNoteId, fileInfo?.filePath, katexPreviewRenderer, katexLabels, syntaxRuntime, syntaxDocKey, syntaxNonce, refreshSyntaxFuseState])
 
   // ★ M5 L0：renderedHtml 合成 —— 无包 → 同步基线（零变化）；有包 → 语法结果
   //   （仅当 docKey 匹配当前文档，防旧文档帧），否则基线兜底。
@@ -3587,6 +3648,10 @@ function App() {
             //   写成功后 onSyntaxRefresh 重拉本单源并驱动预览刷新。
             syntaxRuntime={syntaxRuntime}
             onSyntaxRefresh={refreshSyntaxRuntime}
+            syntaxFused={syntaxFused}
+            syntaxRecheckInfo={syntaxRecheckInfo}
+            onSyntaxRecheck={handleSyntaxRecheck}
+            syntaxNow={syntaxClock}
           />
         )}
       </div>

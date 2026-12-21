@@ -23,6 +23,10 @@ import { renderMarkdown } from '../markdown/index'
 import type { RenderMarkdownOptions } from '../markdown/engine'
 import { renderWithSyntaxPacks, type SyntaxRuntime, type SyntaxRenderResult } from './preview-renderer'
 import type { SyntaxNotice } from './types'
+
+// P1-1：重导出 preview-renderer 的只读查询/重检入口（App 动态 import 的稳定单点；
+// 避免 App 出现第二个 preview-renderer import 站点，懒 chunk 边界不变）。
+export { listFusedRules, listRetryRules, recheckRule, syntaxNow } from './preview-renderer'
 // ★ M5-3：语法包渲染产物样式（op-container/op-tone-*/op-syn-inline/op-syntax-notice/
 //   op-syntax-loading）。本模块经 App dynamic import 懒加载，故 syntax.css 随之进懒
 //   chunk、不进主 CSS 首屏；vitest（css:false）忽略此导入，测试不受影响。

@@ -247,6 +247,8 @@ interface SettingsPanelProps {
   syntaxRecheckInfo?: Record<string, SyntaxRecheckInfo>
   onSyntaxRefresh?: () => void | Promise<void>
   onSyntaxRecheck?: (ruleKey: string) => void
+  /** P1-1：与模块 analyzer 同时钟（performance.now 基准）；透传面板冷却倒计时用 */
+  syntaxNow?: () => number
 }
 
 /**
@@ -1390,6 +1392,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                     recheckInfo={props.syntaxRecheckInfo}
                     onRefresh={props.onSyntaxRefresh}
                     onRecheck={props.onSyntaxRecheck}
+                    now={props.syntaxNow}
                   />
                 </Suspense>
               </SyntaxPacksErrorBoundary>

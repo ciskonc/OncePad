@@ -49,7 +49,8 @@ function makeWeightedAnalyzer (para: string, perMatches: number): Analyzer & { l
         superseded: false,
       }
     },
-    recheck: () => true, isUnavailable: () => false, isFused: () => false, dispose: () => undefined,
+    recheck: () => true, isUnavailable: () => false, isFused: () => false,
+    listFused: () => ({}), listRetry: () => ({}), dispose: () => undefined,
   }
   return analyzer
 }

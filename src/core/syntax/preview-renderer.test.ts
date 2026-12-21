@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { describe, it, expect } from 'vitest'
-import { renderWithSyntaxPacks, type SyntaxRuntime } from './preview-renderer'
+import { renderWithSyntaxPacks, syntaxNow, listFusedRules, listRetryRules, recheckRule, type SyntaxRuntime } from './preview-renderer'
 import { renderMarkdown } from '../markdown/index'
 import { clearInstanceCache } from './compiler'
 import { MAX_ANALYZE_CHARS } from './limits'
@@ -68,6 +68,8 @@ function makeFakeAnalyzer (opts: FakeAnalyzerOpts = {}): Analyzer & { analyzeCal
     recheck: () => true,
     isUnavailable: () => opts.unavailable ?? false,
     isFused: () => false,
+    listFused: () => ({}),
+    listRetry: () => ({}),
     dispose: () => undefined,
   }
   return analyzer
@@ -188,5 +190,20 @@ describe('renderWithSyntaxPacks —— 行内装饰（假 analyzer 供 tables）
     const r = await renderWithSyntaxPacks('see #123 now', {}, runtime([entry('p', { enabled: true, blocks: [noteDecl], inline: [issueDecl] })]), analyzer)
     expect(r.status).toBe('partial')
     expect(r.notices.some((n) => n.kind === 'rule-fused' && n.ruleId === 'issue')).toBe(true)
+  })
+})
+
+describe('P1-1 模块级查询 / 重检入口', () => {
+  it('syntaxNow 返回有限数（performance.now 优先，回退 Date.now）', () => {
+    expect(Number.isFinite(syntaxNow())).toBe(true)
+  })
+
+  it('模块 analyzer 未创建时查询入口安全返回空 / false（不主动创建 Worker）', () => {
+    // 本文件全部注入假 analyzer（renderWithSyntaxPacks 第 4 参），moduleAnalyzer
+    // 始终未创建 → 入口返回空快照 / false（懒创建语义，不无谓拉起 Worker）
+    expect(typeof listFusedRules()).toBe('object')
+    expect(listFusedRules()).toEqual({})
+    expect(listRetryRules()).toEqual({})
+    expect(recheckRule('p/r/h')).toBe(false)
   })
 })

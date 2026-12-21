@@ -69,10 +69,17 @@ const EMPTY_BUDGET: SyntaxBudget = {
 
 let moduleAnalyzer: Analyzer | null = null
 
+/**
+ * P1-1：模块 analyzer 同时钟（performance.now 优先，回退 Date.now）。UI 的冷却
+ * 倒计时（recheckInfo.lastAttemptAt 由 analyzer 以同时钟写入）必须用同一基准，
+ * 否则 Date.now() 与 performance.now() 量级差会使冷却禁用态失效。
+ */
+export const syntaxNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+
 function getModuleAnalyzer (): Analyzer {
   if (!moduleAnalyzer) {
     moduleAnalyzer = createAnalyzer({
-      now: () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+      now: syntaxNow,
       setTimeout: (fn, ms) => setTimeout(fn, ms),
       clearTimeout: (h) => clearTimeout(h),
       createWorker: createBlobWorker,
@@ -81,6 +88,27 @@ function getModuleAnalyzer (): Analyzer {
     })
   }
   return moduleAnalyzer
+}
+
+// ---------------------------------------------------------------------------
+// P1-1：模块 analyzer 的只读查询 / 重检入口（供 App 经协调器动态 import 调用）
+// 模块 analyzer 懒创建：尚未渲染过语法预览时 fused/retry 均为空（正确——尚无熔断），
+// recheck 返回 false（无从受理）。不在此处主动创建 analyzer（避免无谓 Worker）。
+// ---------------------------------------------------------------------------
+
+/** 本会话熔断快照（ruleKey → reason）；analyzer 未创建时为空对象 */
+export function listFusedRules (): Record<string, string> {
+  return moduleAnalyzer ? moduleAnalyzer.listFused() : {}
+}
+
+/** 重检状态快照（ruleKey → { attempts, lastAttemptAt }）；analyzer 未创建时为空对象 */
+export function listRetryRules (): Record<string, { attempts: number; lastAttemptAt: number }> {
+  return moduleAnalyzer ? moduleAnalyzer.listRetry() : {}
+}
+
+/** 用户触发「重新检测」（冷却/每会话上限约束在 analyzer.recheck 内）；未创建时 false */
+export function recheckRule (ruleKey: string): boolean {
+  return moduleAnalyzer ? moduleAnalyzer.recheck(ruleKey) : false
 }
 
 /** fnv1a 32 位 contentHash（只覆盖 unique contents；occurrences 不进哈希） */
