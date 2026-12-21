@@ -149,6 +149,11 @@ export function renderMarkdown(text: string, opts: RenderMarkdownOptions = {}): 
 }
 
 /**
+ * ★ 仅受信任内部 API（@internal）：调用方必须传入**已净化**的 HTML 串 —— 唯一
+ * 生产调用方 renderMarkdown 传入前已经 DOMPurify.sanitize（SANITIZE_OPTIONS），
+ * render 回调产物亦已经 sanitizeKatexHtml 净化；不得对未净化串调用本函数。
+ * （2026-12-21 遗留项收尾标注；安全边界见方案 §4.4 与最终审查席 2 P3 登记。）
+ *
  * ★ KaTeX Batch 2 路 D（方案 v3 §4.4 方案 A 后置注入；内部 helper，导出供
  * preview-math.test 直测越界/伪造占位）：把 DOMPurify 净化串里的数学占位
  * （[data-math-idx]）替换为 opts.math.render 产物（已净化 HTML）。
@@ -161,6 +166,8 @@ export function renderMarkdown(text: string, opts: RenderMarkdownOptions = {}): 
  * - 安全写入：renderToHtml 产物已经 sanitizeKatexHtml 净化，再经 DOMParser('text/html')
  *   + importNode 搬入（绝不用 innerHTML 注入未净化内容）；sanitized 入参本身已过
  *   预览 DOMPurify（可信），故 container.innerHTML = sanitized 解析占位安全。
+ *
+ * @internal
  */
 export function injectMathHtml(
   sanitized: string,
