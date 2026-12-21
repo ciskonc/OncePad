@@ -1,6 +1,6 @@
 # OncePad v2 · M5 实施记录（L0 声明式语法包）
 
-> 状态：**实施进行中（M5-0 探针 / M5-1 / M5-2a / M5-2b-1 / M5-2b-2 已提交，分支 `feat/m5-syntax-packs-20261222`）**；M5-2b 剩余（analyzer 状态机 + 完整 preview-renderer 编排）、M5-3（存储/IPC/UI/i18n）、M5-4（门禁/L2/文档回写）排队。
+> 状态：**实施进行中（M5-0 探针 / M5-1 / M5-2a / M5-2b 全部完成并提交，分支 `feat/m5-syntax-packs-20261222`）**；M5-3（存储/IPC/UI/i18n + App 接线）、M5-4（门禁/L2/文档回写）、M5-0 补 P0-D/E/F 排队。
 > 规格：设计书 `docs/architecture-v2-design.md`（AOS 项目文档区）§10；唯一实施依据 `docs/working/plan-m5-20261221-v2.1.md`（两席复审通过稿，取代 v1/v2）；用户定案 U1–U12 见方案 §0。
 > 证据：M5-0 探针原始产物在实施工作区 `out/probe/`（P0-A/B/C 的 JSON/日志；由 lead 决定是否归档）；本记录内联关键数据。
 > 基线：`main = fork/main = 024bb04`（M1–M3 cleanup 已合入）；本分支基于 `024bb04`。
@@ -13,8 +13,9 @@
 | M5-2a 纯块容器同步路径 | `core/markdown/engine.ts`（引擎抽取：`createBaseMarkdownIt`/`renderWithInstance`/`injectMathHtml`/`SANITIZE_OPTIONS`，输出逐字节一致）；`core/syntax/blocks-plugin.ts`（自实现 `:::` 容器，N-2 类名 `op-block-<name>`）；`compiler.ts`（实例按运行指纹缓存）；`preview-renderer.ts`（`renderWithSyntaxPacks` 异步入口，无包 baseline / 仅块同步）；`syntax.css`（零色值 tone 映射）。28 单测 | `b1d2650` |
 | M5-2b-1 Worker 协议 | `worker-protocol.ts`（init/ready/run/done/rule-error + gen/sessionId/单调 jobId/ruleKey 身份）；`regex-worker.js`（自包含全英文 IIFE，leadGuard `d` 索引、per-content stats、零长码点前进、捕获截断）；`regex-worker-harness.test.ts`（真实 `?raw` 源码假 `self` 执行，22 测）。**修复 worker captureBytes 截断重复计算 bug** | `ce6b415` |
 | M5-2b-2 行内装饰插件 | `inline-plugin.ts`（`op_syntax_inline` 查表规则：linkLevel/起始符守卫、N-1 装饰硬上限 8000、每 token 每规则 200、leadGuard 核心区间、`resolveActionUrl`/`expandTemplate` 主线程重算 href、`<a>` 仅 class+href、escapeHtml）；`compiler.ts` 追加 inline 注册。21 单测（手工 tables） | `9c25456` |
+| M5-2b-3/4 analyzer + 完整 preview-renderer | `analyzer.ts`（集中 Worker 状态机 gen/sessionCounter/单调 jobId/cachedHash，D-M5-26；occurrences 加权预算 + raw 硬上限，N-1；20ms watchdog + terminate + 会话停用 `fusedSession`；冷却重检 `retryState`（30s/每会话 3 次）；single-flight superseded；dispose；`createBlobWorker` ?raw+Blob URL）；`preview-renderer.ts` 完整编排（干跑收集 contents+occurrences+contentHash → N-4 超限不干跑不建 Worker → analyzer.analyze → 终渲注入 `env.__opSyntax`（tables/values 按包/rules/metrics）→ 装饰触顶聚合提示 → metrics/budget/notices；unavailable/superseded 回落 baseline）；`compiler.getDryInstance`（A-P0-1 对齐干跑实例）；`engine.renderWithInstance` 增 extraEnv；`inline-plugin` values 改按包（pkgId→values）。测试：analyzer.test 18（状态机/init 一次/同哈希复用/异哈希重发/超时熔断重建/加权预算/冷却重检/superseded/dispose）+ preview-renderer.test 10 + dry-final-alignment.test 13（A-P0-1 对齐向量 + 变异锚点 + occurrences）+ occurrences-budget.test 3（加权估算 vs 实际装饰 vs DOM 计数交叉校验）。**M5-2b 全部完成** | `9331de3` |
 
-> M5-2a 的 UI 接线（App 预览异步化 + SettingsPanel 语法包子页）与 M5-3 存储/IPC 一并交付（见 §四 偏差 2）。
+> M5-2a 的 UI 接线（App 预览异步化 + SettingsPanel 语法包子页）与 M5-3 存储/IPC 一并交付（见 §四 偏差 2）。**M5-2b 已全部完成**（analyzer 状态机 + 完整 preview-renderer 编排 + 测试矩阵）。
 
 ## 二、关键设计（实施口径）
 
@@ -22,7 +23,7 @@
 2. **引擎抽取零行为变化**：`createMarkdownIt`/后处理原样移至 `engine.ts`；`index.ts` 四常量（`mdBreaks` 等）保持模块内常量、无包预览逐字节走原路径。既有 `render*/preview-math/render-sanitize` 全绿锁定。
 3. **块容器（N-2）**：宿主生成类 `op-container op-tone-<tone> op-block-<name>`；`name` 只拼专有前缀 `op-block-`，永不直接拼 `op-`，不冒用宿主固定类。注册 `ruler.before('paragraph', …, { alt:['paragraph','reference','blockquote','list'] })`（内建 fence/math_block/table/code/hr 之后、paragraph 之前，且能中断段落）。嵌套由插件闭包栈计数（`maxNesting` 1..3）；未闭合自动收口；空容器合法；标题 `escapeHtml`。
 4. **行内查表不执行用户正则（ReDoS 安全）**：正则只在 Worker 预跑；主线程 `op_syntax_inline` 只按 `env.__opSyntax.tables`（`Map<contentSrc, InlineRuleTable[]>`，优先级序）查表装饰。守卫：`linkLevel>0` 拒绝 + 保留起始符（`` ` \ * _ ~ [ ] ! < & $ : @ `` 与空白）拒绝。
-5. **N-1 三口径**：① Worker 仍只处理 unique contents（去重省序列化/计算）；② 宿主文档级预算按 `count_ci × occurrences[ci]` 加权（估算/上界，analyzer 待实现）；③ 主线程 `MAX_DECORATIONS_PER_DOC=8000` 对实际装饰 token 硬封顶（已实现，跨 token 共享 `env.metrics`），触顶后按原文纯文本 + 一条聚合提示。`MAX_MATCHES_PER_TOKEN=200` 主/Worker 同值同序。
+5. **N-1 三口径**：① Worker 仍只处理 unique contents（去重省序列化/计算）；② 宿主文档级预算按 `count_ci × occurrences[ci]` 加权（估算/上界，analyzer 已实现）；③ 主线程 `MAX_DECORATIONS_PER_DOC=8000` 对实际装饰 token 硬封顶（已实现，跨 token 共享 `env.metrics`），触顶后按原文纯文本 + 一条聚合提示。`MAX_MATCHES_PER_TOKEN=200` 主/Worker 同值同序。三口径交叉校验由 `occurrences-budget.test.ts` 锁定（加权估算 vs 实际装饰 vs DOM 计数）。
 6. **leadGuard 回退约定（N-3）**：模式形如 `(?:^|[^…])(` 派生 `leadGuard:true`（内部标志，不写 source）；Worker 以 `flags+'gd'` 编译，装饰核心取 `m.indices[1]`（守卫字符不入 span/链接文本/href 捕获）。标准 lookbehind 路径 `leadGuard:false`。
 7. **URL 安全（B-P0-3/U12）**：`settings.default` 强制空值（`E_SYNTAX_NON_EMPTY_DEFAULT`）；href 由 `resolveActionUrl` 主线程重算（`expandTemplate` 单次扫描、展开值不二次解析；trim 后 1..2048 且 `new URL` 成功且 protocol ∈ {http:, https:}），非法/未填降级纯 span；`<a>` 只输出 `class`/`href`。
 8. **safe-regex 注入设计**：`core/syntax` 不静态 import safe-regex（`regex-scan.ts` 接受注入的 `SafeRegexFn`）；主进程（M5-3 syntax-ipc）与渲染层设置懒 chunk 各自提供适配。理由：safe-regex 无类型声明、渲染层 tsconfig 无 esModuleInterop、core 零第三方依赖更符合「校验器纯函数 + 可测 + 不进 worker 源」。示例包标准路径实测通过（§三 P0-B），**无需自研回退**。
@@ -83,10 +84,11 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 |---|---|---|
 | 1 | **safe-regex 注入而非静态 import** | `core/syntax` 零第三方依赖；`regex-scan.ts` 接受注入 `SafeRegexFn`。M5-3 接线时主进程/渲染懒 chunk 各自提供适配并处理类型声明（safe-regex 无 `.d.ts`；渲染层 tsconfig 无 esModuleInterop，拟以 `export default` 风格 ambient 声明解决，不改全局 tsconfig）。示例包标准路径已实测通过，回退方案（自研保守扫描）保留为备用未启用 |
 | 2 | **M5-2a UI 接线推迟到 M5-3** | M5-2a 无存储/IPC 时 `syntaxRuntime` 恒空，预览恒走 baseline，UI 壳无真实数据；`App.tsx`（3000+ 行核心）接线风险宜与 M5-3 存储/IPC/预览协调器协同。M5-2a 交付**渲染核心**（blocks-plugin/compiler/preview-renderer/syntax.css，可单测验证），UI 接线（App 预览异步化 + SettingsPanel 语法包子页 + 提示条兄弟节点）随 M5-3 交付 |
-| 3 | **M5-2b 拆分提交** | M5-2b-1（worker 协议 + harness）、M5-2b-2（inline-plugin）已提交且各自测试全绿；**analyzer 状态机 + 完整 preview-renderer 编排（干跑 occurrences / N-4 / metrics/budget）+ 完整测试矩阵（analyzer/dry-final-alignment/occurrences-budget/preview-renderer）+ 变异验证**作为下一专门任务（高度耦合核心，方案估 2.5–3.5 人日，需完整时程块；worker-protocol 与 tables 契约已冻结，见 §六） |
+| 3 | **M5-2b 拆分提交（已全部完成）** | M5-2b-1（worker 协议 + harness）、M5-2b-2（inline-plugin）、M5-2b-3/4（analyzer 状态机 + 完整 preview-renderer 编排 + 测试矩阵）均已提交且各自测试全绿（M5-2b-3/4 = `9331de3`）。完整测试矩阵：analyzer.test 18 + preview-renderer.test 10 + dry-final-alignment.test 13 + occurrences-budget.test 3。变异锚点由 dry-final-alignment 负向用例锁定（干跑改纯 base → 容器内 inline content 不一致） |
 | 4 | **P0-D/E/F 待补** | 校准类探针，不阻塞已提交代码（阈值用初值，P0-D 后只能收紧）；M5-4 门禁阶段或下一任务补齐并回填 |
 | 5 | **worker captureBytes 截断 bug（harness 发现并修复）** | 原 `captureBytesTotal + perBytes + capBytes > maxCaptureBytes` 对单 content 重复计算（两者同步增长）致限额实际减半；修为 `captureBytesTotal + capBytes`（`captureBytesTotal` 已含本 content 已收录字节；`perBytes` 仅用于 stats）。harness 测试锁定（50 字节限额 → 恰 50 匹配） |
 | 6 | **宿主类名最终集合** | `op-container` / `op-tone-{neutral,info,success,warning,danger}` / `op-block-<name>` / `op-container-title` / `op-syn-inline` / `op-inline-<id>` / `op-link` / `op-syntax-notice`（提示条类，M5-3 UI 用）。`syntax.css` 零色值（只 `var(--…)`，`transparent` 为非色值关键字） |
+| 7 | **已知限制：行内模式核心起始位置须为终止符字符** | markdown-it 的 `text` 规则贪婪消费连续非终止符字符（终止符集 `\n ! # $ % & * + - : < = > @ [ \ ] ^ _ \` { } ~`，见 `node_modules/markdown-it/lib/rules_inline/text.mjs`），故 L0 行内规则的模式**核心起始位置必须是终止符字符**（或恰在 text 规则停止处），否则模式起始被 text 规则吞掉、`op_syntax_inline` 无机会在匹配 pos 被调用。示例包 `(?<![\w/&#])#(\d+)\b`（核心以 `#` 起始）与回退示例 `(?:^|[^\w/&#])(#(\d+))\b`（leadGuard 核心为 `#`）均满足。**纯字母/中文起始模式（如 `TODO`）不被支持**——markdown-it 固有机制（方案 §2.3 偏差 3 已部分承认「纯字母/中文起始模式会被吞」），非实现缺陷。实施中由 preview-renderer/dry-final-alignment 测试验证（终止符起始模式正确装饰、纯字母起始不装饰）。**建议 lead 在用户文档（方案 §12.2）补充此约束**，避免用户写不生效的模式 |
 
 ### 4.5 宿主强制常量初值（`limits.ts`；标注项 P0-D 校准，只能收紧）
 `SYNTAX_SCHEMA_VERSION=1`/`SYNTAX_API_VERSION=1`；`MAX_PACKAGE_BYTES=262144`；`MAX_STORE_BYTES=1048576`；`MAX_PACKAGES=32`；`MAX_BLOCKS_PER_PACKAGE=16`/`MAX_INLINE_PER_PACKAGE=16`；`MAX_ENABLED_BLOCKS=64`/`MAX_ENABLED_INLINE_RULES=64`；`MAX_JSON_DEPTH=16`/`MAX_JSON_NODES=20000`；`MAX_PATTERN_LENGTH=512`；`MAX_CAPTURE_GROUPS=9`/`MAX_CAPTURE_LENGTH=512`；`MAX_URL_LENGTH=2048`；**`MAX_MATCHES_PER_TOKEN=200`**（每 inline token 每规则）；`MAX_MATCHES_PER_RULE_DOC=2000`；**`MAX_MATCHES_PER_DOC=8000`**；**`MAX_CAPTURE_BYTES_PER_DOC=262144`**；**`MAX_DECORATIONS_PER_DOC=8000`**（N-1 主线程硬上限）；`RULE_TIMEOUT_MS=20`；`RULE_BUDGET_PER_DOC_MS=200`；`WORKER_BOOT_TIMEOUT_MS=1500`；`WORKER_MAX_CONSECUTIVE_FAILURES=3`；`MAX_ANALYZE_CHARS=262144`；`RETRY_COOLDOWN_MS=30000`；`RETRY_MAX_ATTEMPTS_PER_RULE=3`；`LOADING_NOTICE_DELAY_MS=120`。
@@ -100,34 +102,38 @@ Node V8（与 Electron 45 同 V8）worker_threads 计时（每测量可被宿主
 | M5-1 `fb1e914` | 103 文件 / 1723 | exit 0 | 通过 | 通过 |
 | M5-2a `b1d2650` | 105 文件 / 1751 | exit 0 | 通过 | 通过 |
 | M5-2b-1 `ce6b415` | 106 文件 / 1773 | exit 0 | 通过 | 通过 |
-| M5-2b-2 `9c25456` | **107 文件 / 1794** | exit 0 | 通过 | 11×324 通过 |
+| M5-2b-2 `9c25456` | 107 文件 / 1794 | exit 0 | 通过 | 11×324 通过 |
+| M5-2b-3/4 `9331de3` | **109 文件 / 1832** | exit 0 | 通过 | 11×324 通过 |
 
 既有断言只读未改；新增 `SettingsPanel` props 一律可选（M5-3 落地）；`core/syntax/index.ts` 空壳已替换为真实导出（无调用方）。
 
 ### 5.2 未跑（待 M5-4）
 容器全量门禁（`npm run build` + `size:gate` ≤450 KB）与独立 L2（S1–S15）：**本轮未跑**。本机原生 build/size:gate 受杀软干扰 esbuild（`system_info.md`），须进容器（`solution/verify-docker.ps1 -Path <worktree>` 或 `oncepad-l2-electron:latest`）。P0-A 已在容器验证 Worker 路线（§三）。
 
-## 六、M5-2b 剩余部分设计与交接点（下一专门任务）
+## 六、M5-2b 完成状态与 M5-3/M5-4 交接点
 
-已冻结的接口（剩余实现必须对齐）：
-- **worker 协议**（`worker-protocol.ts`）：init/ready/run/done/rule-error；`gen`（新建 Worker 递增）+ `sessionId`（发 init 递增）+ 会话级单调 `jobId`（永不随重建归零）+ `ruleKey` 四重校验。
-- **tables 契约**（`inline-plugin.ts` 导出）：`InlineTables = Map<contentSrc, InlineRuleTable[]>`（按优先级：启用包 id 升序 + 包内声明序）；`InlineRuleTable = { ruleKey, pkgId, ruleId, action?, leadGuard, matches: InlineRuleMatch[] }`（matches 按 start 升序）；`SyntaxInlineEnv = { tables, values, rules, metrics:{decorations, droppedByDecorationCap} }`（preview-renderer 注入 `env.__opSyntax`）。
-- **limits 常量**（§4.5）与 **`compiler.getFinalInstance(breaks, mathRegistered, blocks, inlineRules)`**（已注册 blocks + inline 插件；干跑实例待加）。
+### 6.1 已完成（M5-2b 全部，`9331de3`）
+- **`analyzer.ts`**：集中 Worker 状态机（`ensureReadyFor` 同哈希复用不重发 init / 异哈希同 Worker 重发 init（gen 不变、sessionId 递增、旧迟到丢弃）/ 终止后新建重发 init 计入文档预算）；occurrences 加权预算（`effMatches += Σ count_ci × occurrences[ci]`、raw 硬上限并存、限额 `min(...)`）；20ms watchdog + terminate + 会话停用 `fusedSession`；冷却重检 `retryState`（30s / 每会话 3 次）；single-flight superseded；dispose；`createBlobWorker`（?raw + Blob URL，CSP `worker-src 'self' blob:`）。依赖注入 now/setTimeout/clearTimeout/createWorker/report（确定性单测，假 Worker + 假时钟 + 假定时器）。
+- **完整 `preview-renderer.ts`**：干跑（`getDryInstance.parse` 收集 contents+occurrences+contentHash）→ N-4 超 `MAX_ANALYZE_CHARS` 不干跑不建 Worker → `analyzer.analyze` → 终渲（注入 `env.__opSyntax`：tables/values 按包/rules/metrics）→ `renderWithInstance`（DOMPurify + math inject 原样）→ `{ html, status, notices, metrics, budget, fingerprint }`。装饰触顶追加 `budget-exhausted/decoration-cap` 聚合提示；unavailable/superseded 回落 baseline。
+- **`compiler.getDryInstance`**（A-P0-1 对齐干跑实例，breaks=true 固定，运行指纹缓存）。
+- **测试矩阵**（均全绿）：analyzer.test 18（状态机/init 一次/同哈希复用/异哈希重发/超时熔断重建/加权预算/冷却重检/superseded/dispose）+ preview-renderer.test 10（baseline/仅块/行内装饰/N-4/装饰触顶/unavailable 回落/notices 透传）+ dry-final-alignment.test 13（对齐向量 + 负向变异锚点 + occurrences）+ occurrences-budget.test 3（加权估算 vs 实际装饰 vs DOM 计数交叉校验）。
 
-待实现：
-1. **`analyzer.ts`**（依赖注入 Worker 工厂/计时器/时钟/上报 sink）：集中 Worker 状态机（§6.4.2 伪代码：`ensureReadyFor` 同哈希复用不重发 init / 异哈希同 Worker 重发 init（gen 不变、sessionId 递增、旧迟到丢弃）/ 终止后新建重发 init 计入文档预算）；**occurrences 加权预算**（§6.4.3：`effMatches += Σ count_ci × occurrences[ci]`、raw 硬上限并存、限额 `min(...)`）；20ms watchdog + terminate + 会话停用 `fusedSession`；冷却重检 `retryState`（30s / 每会话 3 次）；single-flight latest-wins（superseded）。
-2. **完整 `preview-renderer.ts`**：干跑实例（`base + 同一 blocks-plugin + 同 mathRegistered 数学规则`，**不含** `op_syntax_inline`）`mdDry.parse` 收集 `contents[]`（unique，首次出现序）+ `occurrences[]`（Σ = inline token 总数）+ `contentHash`（只覆盖 unique）→ `analyzer.analyze` → tables → 终渲（注入 `env.__opSyntax`）→ `renderWithInstance`（DOMPurify + math inject 原样）→ `{ html, status, notices, metrics, budget, fingerprint }`。**N-4**：超 `MAX_ANALYZE_CHARS` 不干跑、不建 Worker，直接终渲块容器 + 一条 `doc-too-large`。装饰触顶追加 `budget-exhausted/decoration-cap` 聚合提示。
-3. **`compiler.ts` 干跑实例**（×2：mathRegistered true/false）+ 运行指纹缓存。
-4. **测试矩阵**（§9.1）：`analyzer.test`（假 Worker + fake timers：状态机/同哈希复用/异哈希重发/重建重发/旧迟到 done 丢弃/文档预算 budget-time·matches·capture/冷却重检/superseded/dispose）、`dry-final-alignment.test`（干跑/终渲 inline `content` 序列逐一相等 + occurrences 计数 + contentHash 不随 occurrences 变；变异「干跑改纯 base」容器内用例必红）、`occurrences-budget.test`（加权乘积计 + 装饰上限交叉校验 `metrics.actualDecorations === DOM .op-syn-inline 数 ≤ 8000`）、`preview-renderer.test` 完整（N-4 spy 干跑 0 次/Worker 0 次、metrics/budget/notices）。
-5. **变异验证**（§9.2 关键项）：去 occurrences 加权 / 去 `MAX_DECORATIONS_PER_DOC` / 干跑改纯 base / 关看门狗 / `run` 附带 contents / jobId 重建归零 等，逐条「破坏 → 对应断言变红」记录。
-6. **UI 接线**（与 M5-3 协同）：App `syntaxRuntime` 单源（B-P1-6）+ 预览协调器（`syntaxPreview` 状态、`currentKey` 引用相等、requestSeq 双重验收、>120ms loading、提示条 `.md-preview` 兄弟节点 `role=status` 稳定 key）+ SettingsPanel 语法包懒加载子页。
+### 6.2 已冻结的接口（M5-3/M5-4 必须对齐）
+- **worker 协议**（`worker-protocol.ts`）：init/ready/run/done/rule-error；`gen`+`sessionId`+会话级单调 `jobId`+`ruleKey` 四重校验。
+- **tables 契约**（`inline-plugin.ts`）：`InlineTables = Map<contentSrc, InlineRuleTable[]>`（优先级序）；`InlineRuleTable = { ruleKey, pkgId, ruleId, action?, leadGuard, matches }`；`SyntaxInlineEnv = { tables, values（pkgId→values 按包）, rules, metrics }`。
+- **`renderWithSyntaxPacks(text, opts, runtime, analyzerOpt?) → Promise<SyntaxRenderResult>`**：M6 导出唯一入口；M5-3 App 预览协调器调用（App 持 syntaxRuntime 单源，写后 onSyntaxRefresh）。
+- **limits 常量**（§4.5）。
+
+### 6.3 待 M5-3/M5-4
+1. **变异验证**（§9.2 关键项，M5-4）：去 occurrences 加权 / 去 `MAX_DECORATIONS_PER_DOC` / 关看门狗 / `run` 附带 contents / jobId 重建归零 等逐条「破坏 → 断言变红」记录（「干跑改纯 base」锚点已由 dry-final-alignment 负向用例锁定）。
+2. **UI 接线**（M5-3）：App `syntaxRuntime` 单源（B-P1-6）+ 预览协调器（`syntaxPreview` 状态、`currentKey` 引用相等、requestSeq 双重验收、>120ms loading、提示条 `.md-preview` 兄弟节点 `role=status` 稳定 key）+ SettingsPanel 语法包懒加载子页 + 启用确认域名展示 + N-6 参数域名提示 + N-7 备份明文警示。
+3. **存储/IPC**（M5-3）：`syntax-store`/`syntax-ipc`（8 方法 + sender 鉴权）/`syntax-log`（白名单）+ main/preload/types 接线（safe-regex 注入 + `Buffer.byteLength`）。
 
 ## 七、下一步建议（排队）
 
-1. **M5-2b-3/4**（下一专门任务）：analyzer + 完整 preview-renderer + 测试矩阵 + 变异（§六；worker-protocol 与 tables 契约已冻结，可直接接手）。
-2. **M5-3**：`syntax-store`/`syntax-ipc`（8 方法 + sender 鉴权）/`syntax-log`（白名单）+ main/preload/types 接线（safe-regex 注入 + `Buffer.byteLength`）+ `SyntaxPacksPanel`（懒加载）+ App 受控单源 + 启用确认域名展示 + N-6 参数域名提示 + N-7 备份明文警示 + i18n 11×约 70–80 键（`settings.syntax.*`）+ `check-locales` 值非空。
-3. **M5-0 补 P0-D/E/F**：时间/内存校准（含重复段落 + 8000 span）、主题对比度、构建产物形态；阈值回填（只收紧）。
-4. **M5-4**：容器全量门禁（`-Install` 若需）→ 独立 L2 S1–S15（含 S15 重复段落样本与两条反自证变异）→ 文档回写（设计书 §10.2/§10.3/§10.4/§10.5/§11/§15/§16/§17 R12–R14/§18 D16/§22；README/README_CN 用户小节）→ 两席复审 → 用户终审 → 授权后 push fork。
+1. **M5-3**：`syntax-store`/`syntax-ipc`（8 方法 + sender 鉴权）/`syntax-log`（白名单）+ main/preload/types 接线（safe-regex 注入 + `Buffer.byteLength`）+ `SyntaxPacksPanel`（懒加载）+ App 受控单源 + 预览协调器接线（调用 `renderWithSyntaxPacks`）+ 启用确认域名展示 + N-6/N-7 + i18n 11×约 70–80 键（`settings.syntax.*`）+ `check-locales` 值非空。
+2. **M5-0 补 P0-D/E/F**：时间/内存校准（含重复段落 + 8000 span）、主题对比度、构建产物形态；阈值回填（只收紧）。
+3. **M5-4**：容器全量门禁（`-Install` 若需）→ 独立 L2 S1–S15（含 S15 重复段落样本与反自证变异）→ 变异验证（§6.3）→ 文档回写（设计书 §10.2/§10.3/§10.4/§10.5/§11/§15/§16/§17 R12–R14/§18 D16/§22；README/README_CN 用户小节，**含 §四.7 终止符起始限制**）→ 两席复审 → 用户终审 → 授权后 push fork。
 
 ## 八、非目标（明确不做，方案 §11）
 
