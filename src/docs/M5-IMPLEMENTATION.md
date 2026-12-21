@@ -1,6 +1,6 @@
 # OncePad v2 · M5 实施记录（L0 声明式语法包）
 
-> 状态：**M5-3 全部代码完成 + M5-4 验收收口 + 两席终审修复进行中**。两席实施终审：席 A 通过（无 P0/P1）；席 B 有条件通过（3 项 P1 必修 + 若干 P2）。**本轮已修复并提交**（`74b9b1c`）：P2-1 preview-renderer NUL 字节（git 二进制误判）→ 转义 `'\u0000'`；P1-2 store 缺 source/非法条目安全占位（`__invalid_N` 强制停用，全链路 `e.source.id` 不抛 TypeError）+ validateEntrySource 非对象提前判 invalid + SettingsPanel ErrorBoundary「重置存储」出口 + 5 store 测试。**本机全套验证全绿（1939 测试 / 双 tsc / check:arch / check:locales 423）**。分支 `feat/m5-syntax-packs-20261222`。**待后续轮次**（席 B P1 必修，因实施上下文容量限制本轮未完成，详见 §6.5 交接）：P1-2 panel 层测试（invalid 渲染不崩 / ErrorBoundary reset 可达）、P1-3 行内规则终止符起始校验期判定 + 11 locale 提示 + panel 显示 + 测试、P1-1「重新检测」UI 入口（App 持有/暴露 fused/retry 状态 + recheck 回调透传，违反 U4/U9）、P2-2/3/5 及席 B 易做项、最终容器门禁复跑。此前 M5-4 验收结论（P0-F 门禁 exit=0 / 变异 12 项 / L2 S1–S5/S8/S9 7/7 PASS / P0-E 配色）见 §6.4。
+> 状态：**两席终审修复全部完成（oncepad-m5-finish 轮，HEAD `8fd1a8f`；逐项见 §6.6）**。两席实施终审：席 A 通过（无 P0/P1）；席 B 有条件通过（3 项 P1 必修 + 若干 P2），**现已全部修复并提交**。**本轮已修复并提交**（`74b9b1c`）：P2-1 preview-renderer NUL 字节（git 二进制误判）→ 转义 `'\u0000'`；P1-2 store 缺 source/非法条目安全占位（`__invalid_N` 强制停用，全链路 `e.source.id` 不抛 TypeError）+ validateEntrySource 非对象提前判 invalid + SettingsPanel ErrorBoundary「重置存储」出口 + 5 store 测试。**本机全套验证全绿（1939 测试 / 双 tsc / check:arch / check:locales 423）**。分支 `feat/m5-syntax-packs-20261222`。**本轮（oncepad-m5-finish）已修复并提交全部 P1/P2**：P1-1 重新检测跨层接线（`d61f238`）、P1-3 行内规则终止符校验期警告（`389aee5`）、P1-2 ErrorBoundary 重置出口测试（`8fd1a8f`）、P2 store/scan/ipc/notice（`532a888`）+ M2/M7/M8 重跑合并。本机 **1993 测试** / 双 tsc / check:arch / check:locales **11×424** 全绿；容器门禁 **exit=0**（size:gate 首屏 gzip **366.24 KB** ≤ 450 KB）；真实 Electron L2 **S1/S2/S3/S5/S8/S9/S10 = 7/7 PASS，0 error**（S10 为 P1-1 重检恢复新增）。此前 M5-4 验收结论（P0-F 门禁 exit=0 / 变异 12 项 / L2 S1–S5/S8/S9 7/7 PASS / P0-E 配色）见 §6.4。
 > 规格：设计书 `docs/architecture-v2-design.md`（AOS 项目文档区）§10；唯一实施依据 `docs/working/plan-m5-20261221-v2.1.md`（两席复审通过稿，取代 v1/v2）；用户定案 U1–U12 见方案 §0。
 > 证据：M5-0 探针原始产物在实施工作区 `out/probe/`（P0-A/B/C 的 JSON/日志；由 lead 决定是否归档）；本记录内联关键数据。
 > 基线：`main = fork/main = 024bb04`（M1–M3 cleanup 已合入）；本分支基于 `024bb04`。
@@ -211,7 +211,7 @@ node:24-bookworm-slim，tar 打包 305 文件 + 独立 node_modules 卷（oncepa
 7. **变异缺口 M7/M8** → **PASS**（本轮补齐：scan-backref.test 4 测 + syntax-store-limits.test 2 测；变异重跑 M7 调用点短路 / M8 MAX_PACKAGES 短路均 RED，`out/m7m8-retry.mjs`）。M10 jobId 独立锁定按 lead 非强制跳过（gen 层兜底，重建用例断言 gen 递增）。
 8. **P0-F 懒 CSS 在 file://+CSP 下加载** → 无 CSP/console 错误（全部 L2 断言 cspErrorsOf=0；首屏组成已核对 index.html 干净 + 懒 chunk 分离）。
 
-### 6.5 两席终审修复交接（本轮已修 P2-1/P1-2 核心；余项交接后续轮次）
+### 6.5 两席终审修复交接（历史交接；余项已全部于 §6.6 完成）
 
 本轮（席 B 有条件通过反馈）已修复并提交 `74b9b1c`，本机全套验证全绿（1939 测试 / 双 tsc / check:arch / check:locales 423）：
 - **P2-1**：`preview-renderer.ts` contentHashOf 分隔符含字面 NUL（0x00）致 git 判二进制 → 改转义 `'\u0000'`（运行时同一 U+0000，哈希不变，24 测绿）。
@@ -241,6 +241,56 @@ node:24-bookworm-slim，tar 打包 305 文件 + 独立 node_modules 卷（oncepa
    - **P2-4（建议）**：`preview-renderer.test` 补「容器内装饰」向量作为 M1 变异目标（当前 M1 变异点未触达被测路径），重跑 M1 应 RED 并记录。
 
 5. **最终容器门禁**：全部 P1 修完后跑 `verify-docker.ps1 -Path <wt> -Install` 确认 exit 0 / size ≤450KB；重跑受影响 L2（至少 S8 + 新重检按钮场景；改 store/panel 相关的 L2 也复跑），证据入工作区 out/。
+
+### 6.6 两席终审修复完成（oncepad-m5-finish 轮，HEAD `8fd1a8f`）
+
+席 B 三项 P1 必修 + 席 A/B P2 已全部修复并提交，本机与容器门禁全绿，真实 Electron L2 复跑通过。提交链（`94cb467` 之后）：
+
+| 提交 | 内容 |
+|---|---|
+| `532a888` | P2 store 完整性 + 扫描缓存码稳定 + 日志码守卫 + 提示条派生 key |
+| `389aee5` | P1-3 行内规则终止符起始校验期警告（非阻断） |
+| `d61f238` | P1-1 跨层接线用户触发重新检测（U4/U9） |
+| `8fd1a8f` | P1-2 ErrorBoundary 重置出口测试 + export 边界 |
+
+#### P1-1「重新检测」真正可用（席 B P1-1，U4/U9）
+- `analyzer.ts`：`Analyzer` 接口加 `listFused()`/`listRetry()`（fusedSession/retryState 闭包 Map 的只读副本快照）。
+- `preview-renderer.ts`：导出 `syntaxNow`（与模块 analyzer 同时钟，面板冷却倒计时与 retryState.lastAttemptAt 同基准）、`listFusedRules()`/`listRetryRules()`/`recheckRule()`（模块 analyzer 未创建时安全返回空/false）。
+- `preview-coordinator.ts`：重导出上述四入口（App 动态 import 单点，懒 chunk 边界不变）。
+- `App.tsx`：持 `syntaxFused`/`syntaxRecheckInfo`/`syntaxClock`/`syntaxNonce` state + `refreshSyntaxFuseState`（浅比较保身份稳定）+ `handleSyntaxRecheck`（recheck → 刷新 → nonce 递增触发当前文档重新分析）；预览渲染后刷新；向 SettingsPanel 透传 4 props。
+- `SettingsPanel.tsx`/`SyntaxPacksPanel.tsx`：`syntaxNow`/`now` 透传至面板冷却倒计时。
+- 测试：analyzer listFused/listRetry 快照+副本；preview-renderer syntaxNow + 未创建安全；面板「冷却已过→点击调用 onRecheck」。
+- **L2 S10 PASS**（真实 Electron）：熔断后设置页语法包子页显示熔断徽标「本次会话已熔断」+「重新检测」按钮（首次可用）→ 点击受理 → 按钮转「冷却中，30 秒后可用」禁用态（状态刷新）；0 console/pageerror/CSP。证据 `out/evidence/2026-12-21T23-49-32Z/`。
+
+#### P1-3 行内规则终止符起始校验期警告（席 B P1-3，非阻断）
+- 新增 `core/syntax/inline-start.ts`：启发式首字符集分析（交替/组/lookbehind/lookahead/leadGuard 核心/字符类/转义/量词），判定模式核心首字符集与 markdown-it `isTerminatorChar` ∪ 空白无交集 → 正文 run 中部永不命中（静默失效）；边缘形态保守判安全（不误伤）。
+- `errors.ts` 新增 `E_SYNTAX_INLINE_TERMINATOR`（第 35 码）；`types.ts` `SyntaxValidationResult.warnings`；`validate.ts` scanUserPattern 后发**非阻断警告**（方案 §9 锁定 TODO/CVE/中文起始为合法模式，不拒绝导入）。
+- `SyntaxPacksPanel.tsx`：warnings state + role=status 警告区（本地化、无裸 key）+ errInlineTerminator 映射。
+- locale `errInlineTerminator` ×11（check-locales 11×424）；README/README_CN 更新为「校验期会警告」。
+- 测试：inline-start.test 35 向量（TODO/CVE/中文/`\d`/`[a-z]` 被标；#123/反引号/星号/lookbehind/leadGuard/`\w`/`\s`/否定类不误伤）；validate.test +4；面板显示 +1。
+
+#### P1-2 panel 层测试（席 B P1-2，store 层前任已修）
+- `SettingsPanel.syntax-error-boundary.test.ts`：A 组直接验证 export 的 `SyntaxPacksErrorBoundary` 机制（children 抛错→fallback）；B 组 SettingsPanel 集成（mock 懒容器持续抛错→导航语法包子页→fallback 显示 errIo+重置按钮→点击调用 reset+onSyntaxRefresh 各一次并重建边界）。
+- `SyntaxPacksPanel.test.ts`：缺 source 占位条目（`__invalid_N`）安全渲染（徽标+开关禁用+可删除，不崩）。
+
+#### P2（席 A/B）
+- ① `syntax-store.reset()` 写空态失败抛出（不假成功），IPC 转 STORE_WRITE（+2 测试）。
+- ② `upsert` 替换已启用包重校验容器名冲突/启用上限（不借替换绕过；+2 测试）。
+- ③ `read()` schemaVersion `<1` 也拒绝（STORE_VERSION 锁写；+1 测试）。
+- 席 B 易做：regex-scan 语法错误不缓存（REGEX_SYNTAX 码稳定）；syntax-ipc store-rejected 日志走 formatStoreRejected 码格式守卫；提示条 key 用 kind+pkgId+ruleId+reason 派生；update values 全量替换语义文档化；M2/M7/M8 重跑结果合并入 `out/mutation-results.json` 注明 sha `4f02263`（RED=10，M1 等价/M10 gen 兜底）。
+- P2⑤（M1 容器内装饰向量）：**不做**——席 A 已判定 M1 为等价变异（空 blocks 不改变 inline contents），对齐由 dry-final-alignment 负向锚点 + L2 S5 端到端锁定，补强价值有限。
+- P0-E 交叉组合 20 项 + solarized 文字对比度：产品决策项（非 M5 引入），登记不阻塞。
+
+#### 最终验证（HEAD `8fd1a8f`）
+- **本机**：`npm test` 124 文件 / **1993 测试全过**；双 tsc（渲染层 + 主进程）exit 0；check:arch ①②②b②c③ 全过；check:locales **11×424**。
+- **容器全量**（`verify-docker.ps1 -Path <wt> -Install`，node:24-bookworm-slim）：**exit=0**；311 文件；npm ci 577 包；build（渲染层 1862 模块 / 主进程 350.12 kB / preload 4.84 kB）；npm test 1993 全过；check:locales 11×424；check:arch 全过；**size:gate 首屏 gzip 366.24 KB ≤ 450 KB**（余量 83.76 KB；index JS 356.30 + CSS 9.95；较前 365.73 略增 0.51 KB 因 App/SettingsPanel 接线，仍远低于阈值）。
+- **真实 Electron L2**（`oncepad-l2-electron:latest` + Electron v45.7.0 + Xvfb，sha `8fd1a8f`）：**S1/S2/S3/S5/S8/S9/S10 = 7/7 PASS，0 error**（S4 预算逻辑未改且耗时，跳过；前轮 S4 已 PASS）。证据 `out/evidence/2026-12-21T23-49-32Z/`（S8+S10）与 `2026-12-21T23-50-15Z/`（S1/S2/S3/S5/S9）。
+
+#### 剩余 / UNVERIFIED（如实）
+- L2 S15（L2 级预算反证）：主断言由 S4 覆盖、反证由单测 M2/M3 RED 锁定，L2 级反证未做（成本高，单测层充分）。
+- P0-D 8000 span 纯压测/分位耗时/64 规则最坏/init·done 计时：校准类，阈值用保守初值（只能收紧），后续轮次。
+- App 层搜索高亮异步重跑（绘制层）/切文档旧帧（交互级）：协调器 14 单测 + L2 S9/S5 覆盖逻辑，绘制层/交互级人工验收后续。
+- P0-E 交叉组合 / solarized 对比度：产品决策。
 
 ## 七、下一步建议（排队）
 
