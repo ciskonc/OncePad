@@ -96,3 +96,53 @@ lead 登记的执行分支 sha 与 main 祖先存在改写（合并时 rebase/ch
 
 - 分支 `feat/m6-export-ui-20261222`（worktree：`05_CACHE/agent_ws/oncepad/m6-wiring_20261222-1250/out/wt`），**本地提交，未推送**（推送须经用户明确授权，仅推 `fork`）。
 - 合入 main 由 lead 执行；合入前建议跑容器完整门禁与 L2 E1/E2 抽验。
+
+## 十、终审与收口（2026-12-22）
+
+两席终审（席 A 不通过 1 P0、席 B 通过）→ R1 / R2 修复 → 全量 L2 终验收 → 最终容器门禁。本章事实依据 `06_LOGS/project_facts/proj_oncepad.md`（「2026-12-22 M6 两席终审」起）；证据根目录 `05_CACHE/agent_ws/oncepad/m6-l2_20261222-1210/out/evidence/`（各轮 SUMMARY 记 sha 与 role）。
+
+### 10.1 两席终审结论
+
+- **席 A `final-a-qwen4`（千问 qwen4 high，技术）：不通过**——
+  - **A-P0-1 别名前缀包含**：别名 `…/<n>` 序号无尾分隔符，`replaceAliases` 按清单顺序字面替换，K ≥ 10 时 `/1` 误伤 `/10` `/11`… → `E_EXPORT_IMG_ALIAS`；**含 ≥ 10 张本地图的文档三形态导出全失败**，现有单测与 L2（图片数 < 10）测不出。
+  - **P2 ×5**：`MAX_EXPORT_CHARS`（200 万字符）主进程未复验、notices 列表 key 仅用 kind、`startExport` deps 缺 `themeMode`、日志 `diag=` 传错、打印拦截计数模块级累计。
+- **席 B `final-b-glm53flash`（GLM 5.3 flash high，安全 / 隐私 / 体验）：通过**，无 P0 / P1；**P2 ×7**：cssVars / pageCss 插值未挡 `</style>` 逃逸（meta CSP 兜底）、属性剥离未归一化 tab（`jav\tascript:`）、L2 探针同盲区、notices key 重复（同 A-P2-2）、规模 / 远程图提示漏 HTML `<img>`、done 态无「继续导出」、`E_EXPORT_PRINT_UNSUPPORTED` 无产生点；另 README 两条补漏。
+
+### 10.2 修复（R1 / R2，向量先红后绿）
+
+| 轮 | 分支（基于） | 提交 | 内容 |
+|---|---|---|---|
+| R1 | `fix/m6-final-r1-20261222`（基于 `f04e918`） | `17b2ac5` | **A-P0-1**：`replaceAliases` 按别名长度降序替换；12 图乱序 + 105 图升序向量先红后绿 |
+| R1 | 同上 | `0c24c31` | A-P2-1 主进程复验 `MAX_EXPORT_CHARS`（200 万字符上限 ±1 边界）；A-P2-2 / B-P2-4 notices key 拼 `kind\|pkgId\|ruleId\|reason\|index`；A-P2-3 `startExport` deps 补 `themeMode`；A-P2-4 日志 `diag=` 改传 `stats.diagrams` |
+| R2 | `fix/m6-final-r2-20261222`（基于 `0c24c31`） | `a9759dc` | B-P2-1 `buildRootVarsCss` 复用 `theme-snapshot.VALUE_WHITELIST_RE`（该正则加 `export` 导出，唯一超出允许清单的改动）+ `runExport` 用 `buildPrintPageCss(已校验 pdf)` 重建 `pageCss`；B-P2-2 属性剥离前归一化 `\t\r\n`；B-P2-5 HTML `<img>` 计入提示；B-P2-7 `printToPDF` 不可用 → `E_EXPORT_PRINT_UNSUPPORTED` |
+| R2 | 同上 | `88de3f9` | README / README_CN：100 MB / 20 MB 上限；首次默认 + 记住上次选择 |
+
+测试 2282 → 2287（R1）→ 2293（R2）。
+
+### 10.3 L2 证据索引
+
+- `2026-12-22T07-17-58Z`（role=red-repro，sha=`f04e918`）：12 本地图 + 1 远程图夹具；E2 / E3 / E4 全 FAIL，失败码均 `E_EXPORT_IMG_ALIAS`。
+- `2026-12-22T07-22-03Z`（role=green-verify，sha=`0c24c31`）：三形态全 PASS，12 图全加载。
+- `2026-12-22T07-28-44Z`（role=**final-acceptance**，sha=`88de3f9`）：E0–E9 **PASS 9 / FAIL 0 / SKIP 1**，errors=0；E6 含 `jav\tascript:` 向量通过。
+- `2026-12-22T07-33-41Z\e8`（E8 变异轮）：去 CSP meta → E2 / E6 `cspOk` 红 → 恢复绿；书签单开 → E4 Outlines 红 → 恢复绿；去远程拦截 → **SKIP**——渲染层在 PDF 模式导出前已把远程图替换为占位，打印窗口无远程请求可拦，不可证伪。
+
+### 10.4 最终门禁（lead，主树 `88de3f9`，容器 `verify-docker.ps1 -Install`）
+
+ALL_GATES_OK：build ✓；`npm test` **141 文件 / 2293 tests**；`check:locales` **11×488**；`check:arch` ✓；size:gate 首屏 gzip **368.89 KB ≤ 450 KB**（余量 81.11 KB）；产物 `data:font/woff2` **20 个**、独立 woff2 **0 个**、`index.html` modulepreload **0**。
+
+### 10.5 登记项（未解决不写成已解决）
+
+- A-P2-5 打印拦截计数模块级累计（→ M7 改实例级）。
+- B-P2-6 done 态无「继续导出」——设计取舍，不做。
+- E8 第三项（去远程拦截）不可证伪（§10.3 SKIP）。
+- 2M 字符 `too-large` 拒绝路径未实测（粘贴 harness 超限）。
+- PDF 多层级书签（h1 / h2 嵌套）未实测。
+- Windows 本地构建字体内联未实证（仅 Linux 容器）。
+
+### 10.6 流程事故与立规
+
+L2 证据目录曾被执行者手工清空：终轮 `05-47-53Z`、修复复验主轮 `06-47-08Z`、E8 变异轮 `06-51-50Z\e8` 已不可追溯——立规「**永不删除 `out/evidence` 历史轮目录**，体积控制只允许压缩归档；SUMMARY 记 sha + role」。
+
+### 10.7 状态
+
+本地 `main=88de3f9`（`88de3f9ec37cc8dd4492d48983eeb8b7abfc60b8`），领先 fork/main **46 提交**，**未推送**；待用户终审确认与合并推送授权。
