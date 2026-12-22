@@ -54,6 +54,10 @@ export default defineConfig({
   base: './',
   build: {
     outDir: 'dist-renderer',
+    // KaTeX woff2 fonts must be inlined as data URIs for self-contained export documents.
+    // Vite 5.4: `?inline` has no effect on glob assets; a path-scoped limit fixes that
+    // without touching the default 4 KB rule for other assets (verified in Docker, 2026-12-22).
+    assetsInlineLimit: (filePath) => (filePath.includes('katex/dist/fonts/') ? true : undefined),
     // ★ M4-a：mermaid 分包策略（实证修订方案 §2.3 M4-a #2 的 manualChunks 写法）。
     //
     //   方案原要求「manualChunks 显式拆 mermaid 独立 chunk」。实测（2026-12-20，

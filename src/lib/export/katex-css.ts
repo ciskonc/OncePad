@@ -9,23 +9,25 @@
 //   - `?raw` keeps katex.min.css as a string;
 //   - `import.meta.glob('/node_modules/katex/dist/fonts/*.woff2', ...)` with
 //     `exhaustive: true` is REQUIRED: Vite ignores node_modules globs otherwise
-//     (measured: without the flag the map is empty), and `query: '?inline'`
-//     turns each woff2 into a `data:font/woff2;base64,...` URI in dev/build.
+//     (measured: without the flag the map is empty). Font data URIs come from
+//     the path-scoped `build.assetsInlineLimit` rule in vite.config.ts --
+//     measured in Docker (vite 5.4.21 + katex 0.19.1, 2026-12-22): `?inline`
+//     on glob assets has NO effect in vite build (only sub-4KB files were
+//     inlined by the default rule), while the plain glob + path-scoped limit
+//     inlines all 20 fonts as `data:font/woff2;base64,...`.
 //
 // Measured runtime note (vite 5.4.21 / vitest 3.2.7, 2026-12-22): under vitest
 // the SSR transform returns '' for css `?raw` and /@fs/ file URLs for the
-// inlined glob -- data URIs are only produced by the real vite transform used
-// in dev/build. katex-assets.test.ts locks the measured vitest reality; the
-// build-side contract is verified by the container build check (see executor
-// report: grep `data:font/woff2` in the built export chunk).
+// glob -- data URIs are only produced by the real vite transform used in
+// dev/build. katex-assets.test.ts locks the measured vitest reality, the
+// vite.config regression guard, and the build contract (grep
+// `data:font/woff2` in the built export chunk).
 // ============================================================================
 
 import katexCssText from 'katex/dist/katex.min.css?raw'
 
 const fontModules = import.meta.glob<string>('/node_modules/katex/dist/fonts/*.woff2', {
   eager: true,
-  query: '?inline',
-  import: 'default',
   exhaustive: true,
 }) as Record<string, string>
 
