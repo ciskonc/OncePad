@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, clipboard, dialog, Menu, Tray, nativeImage, protocol, screen, shell } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, clipboard, dialog, Menu, Tray, nativeImage, protocol, screen, session, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
@@ -27,7 +27,15 @@ import { registerSettingsIpc } from '../src/platform/electron/settings/ipc-setti
 import safeRegex from 'safe-regex'
 import { createSyntaxStore } from '../src/platform/electron/syntax/syntax-store'
 import { registerSyntaxIpc } from '../src/platform/electron/syntax/syntax-ipc'
-import { isTrustedSyntaxSender } from '../src/platform/electron/syntax/sender'
+import { isTrustedSyntaxSender, isTrustedOwnerSender } from '../src/platform/electron/syntax/sender'
+// ★ M6：导出域 —— 隐藏窗口离线打印端口（print.ts）、恰 1 invoke 的导出 IPC
+//   （ipc-export.ts，主进程二次校验 + busy 单飞 + 白名单日志）、图片落地
+//   （resolve-images.ts，别名→data:/bundle 相对路径）、HTML 两形态落盘
+//   （write-html.ts，原子写 / 文件夹包）。依赖全部注入，均已有单测。
+import { createPrintPort } from '../src/platform/electron/export/print'
+import { registerExportIpc } from '../src/platform/electron/export/ipc-export'
+import { resolveExportImages } from '../src/platform/electron/export/resolve-images'
+import { writeSingleHtml, writeBundle } from '../src/platform/electron/export/write-html'
 import { normalizeFontName, DEFAULT_SHORTCUT, shouldCopyOnHide } from '../src/platform/electron/settings/config-normalize'
 import type { AppConfig } from '../src/core/model/index'
 import { validateNote } from '../src/core/config/schema'
@@ -1752,6 +1760,51 @@ app.whenReady().then(() => {
     isTrustedSender: (event) => isTrustedSyntaxSender(event, windows, (wc) => BrowserWindow.fromWebContents(wc as never)),
     ownerWindow: (event) => BrowserWindow.fromWebContents(event.sender as never),
     log: (line) => writeErrorLog('WARN', line),
+  })
+
+  // ★ M6：导出域 IPC 接线（方案 §4.4）。渲染层产 ExportIntent（lib/export/plan），
+  //   主进程二次校验（形状 / 字节上限 / 别名单射，§9 不信任渲染层）→ 图片落地 →
+  //   文档组装 → PDF 离线打印（先打印后对话框）或 HTML 保存对话框 → 原子写。
+  //   sender 鉴权与 syntax 同口径（属主窗口 + 主帧；isTrustedOwnerSender 为同一
+  //   引用，共用 windows Map 与 fromWebContents 注入）；日志走 writeErrorLog
+  //   白名单行（字段全过滤，不记标题 / 路径 / 正文）。
+  const exportPrintPort = createPrintPort({
+    BrowserWindow,
+    session,
+    app,
+    log: (line) => writeErrorLog('WARN', line),
+    randomId: () => crypto.randomUUID(),
+  })
+  registerExportIpc({
+    registerIpc: (channel, handler) => {
+      ipcMain.handle(channel, handler)
+    },
+    isTrustedSender: (event) => isTrustedOwnerSender(event, windows, (wc) => BrowserWindow.fromWebContents(wc as never)),
+    ownerWindow: (event) => BrowserWindow.fromWebContents(event.sender as never),
+    dialog: {
+      showSaveDialog: (owner, opts) => dialog.showSaveDialog(owner as BrowserWindow, opts as never),
+    },
+    resolveImages: resolveExportImages,
+    writeSingleHtml,
+    writeBundle,
+    renderPdf: (input) => exportPrintPort.renderPdf(input),
+    log: (line) => writeErrorLog('WARN', line),
+    now: () => Date.now(),
+    pathJoin: (...parts) => path.join(...parts),
+    pathDirname: (p) => path.dirname(p),
+    pathBasename: (p) => path.basename(p),
+    defaultDir: () => app.getPath('downloads'),
+    // 原子写（PDF 落盘；与 write-html 同范式）：.tmp-<rand> → rename，失败清理 tmp
+    fsWriteFileAtomic: async (filePath, bytes) => {
+      const tmp = `${filePath}.tmp-${crypto.randomBytes(6).toString('hex')}`
+      try {
+        await fs.promises.writeFile(tmp, bytes)
+        await fs.promises.rename(tmp, filePath)
+      } catch (e) {
+        await fs.promises.rm(tmp, { force: true }).catch(() => undefined)
+        throw e
+      }
+    },
   })
 
   // IPC handlers

@@ -123,6 +123,8 @@ export interface AppInfo {
 }
 
 import type { SyntaxPort } from './core/syntax/port'
+// ★ M6：导出端口类型契约（preload 与渲染层同源，单一真相源）。
+import type { ExportPort } from './core/export/port'
 
 export interface ElectronAPI {
   getHistory: () => Promise<HistoryEntry[]>
@@ -138,6 +140,9 @@ export interface ElectronAPI {
   // ★ M5 L0：语法包端口（方案 §5.2，8 方法 = 7 invoke + 1 send）。类型契约派生自
   //   core/syntax/port（preload 与渲染层同源）。
   syntax: SyntaxPort
+  // ★ M6：导出端口（方案 §4.4，恰 1 invoke = export:run）。类型契约派生自
+  //   core/export/port（preload 与渲染层同源）。
+  export: ExportPort
   getSystemFonts: () => Promise<string[]>
   hideWindow: () => Promise<void>
   closeWindow: () => Promise<void>

@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { Note, NoteQuery, FileMeta, AssetSaveRequest } from '../src/types'
 // ★ M5 L0：syntax 端口通道名同源 core/syntax/port（与主进程 registerSyntaxIpc 一致）
 import { SYNTAX_CHANNELS } from '../src/core/syntax/port'
+// ★ M6：导出端口通道名同源 core/export/port（与主进程 registerExportIpc 一致）
+import { EXPORT_CHANNELS } from '../src/core/export/port'
 
 contextBridge.exposeInMainWorld('electronAPI', {
   getHistory: () => ipcRenderer.invoke('get-history'),
@@ -35,6 +37,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     importDialog: () => ipcRenderer.invoke(SYNTAX_CHANNELS.import),
     exportDialog: (id: string) => ipcRenderer.invoke(SYNTAX_CHANNELS.export, id),
     report: (event: unknown) => ipcRenderer.send(SYNTAX_CHANNELS.report, event),
+  },
+  // ★ M6：导出端口（方案 §4.4，恰 1 invoke）。类型契约 ExportPort
+  //   （types.d.ts 的 ElectronAPI.export 派生自 core/export/port）。
+  //   渲染层产 ExportIntent（lib/export/plan），主进程二次校验后落盘 / 打印。
+  export: {
+    run: (req: unknown) => ipcRenderer.invoke(EXPORT_CHANNELS.run, req),
   },
   getSystemFonts: () => ipcRenderer.invoke('get-system-fonts'),
   hideWindow: () => ipcRenderer.invoke('hide-window'),
