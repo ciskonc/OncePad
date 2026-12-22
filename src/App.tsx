@@ -15,7 +15,10 @@ import { normalizeFontName } from './lib/format'
 // ★ M5 P2-3b：重新检测「受理才触发」判定（纯函数；被拒时不再白白重跑全文档分析）
 import { planSyntaxRecheck } from './lib/syntax-recheck'
 import { useAutoSave } from './hooks/useAutoSave'
-import { SettingsPanel, type SettingsTab, type ShortcutTarget } from './components/SettingsPanel'
+  // ★ M5 L0：导出对话框错误边界复用 —— SettingsPanel 为本文件的静态 import，
+  //   直接复用其导出的 SyntaxPacksErrorBoundary 兜底导出懒 chunk 加载失败
+  //   （零额外 chunk 开销，不改 SettingsPanel）。
+import { SettingsPanel, SyntaxPacksErrorBoundary, type SettingsTab, type ShortcutTarget } from './components/SettingsPanel'
 // ★ M5 L0：语法包运行态单源（B-P1-6）—— App 调 syntax.state() 拉取并持有；
 //   设置面板受控传入，写后经 onSyntaxRefresh 重拉；预览不读盘（单源在此）。
 //   type-only import 不进运行时静态图（面板/校验器仍走各自懒 chunk）。
@@ -107,6 +110,9 @@ const LAZY_LOADERS: Partial<Record<LazyFeatureId, () => Promise<unknown>>> = {
   ),
 }
 const Lightbox = lazy(() => import('./components/Lightbox'))
+// ★ M6：导出对话框懒加载（方案 §8.1）。独立 chunk——导出管线（lib/export/plan、
+//   mermaid-batch、KaTeX CSS 与字体 data:）只在点开「导出」时加载，不进首屏关键 chunk。
+const LazyExportDialog = lazy(() => import('./components/ExportDialog'))
 
 /**
  * ★ Batch 4 路 F2（M3 遗留 §五「草稿期图片存 draft-draft-N」）：草稿期图片归属
@@ -446,6 +452,8 @@ function App() {
   // ★ M3-d：lightbox 状态（点击图片打开；null = 关闭）。src/alt 取自被点的 <img>。
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null)
   const closeLightbox = useCallback(() => setLightboxImage(null), [])
+  // ★ M6：导出对话框开关（标题栏「导出」按钮；始终显示，不受工具栏按钮配置控制，A-P1-3）
+  const [exportOpen, setExportOpen] = useState(false)
   // ★ M3-e：图片解析上下文 —— 与 renderMarkdown 的 imageContext **同源同引用**
   //   （useMemo 稳定引用，依赖 [fileInfo?.filePath, currentNoteId]）；经 EditorArea →
   //   CodeMirrorEditor → kernel.setImageContext 注入编辑内核，供 live 模式图片 widget
@@ -2692,6 +2700,14 @@ function App() {
   //   懒加载失败 → 本 effect catch 后保持基线（syntaxPreview 置 null），不崩溃不空白。
   //   loading：协调器 >120ms 未完成才置 syntaxLoading（短渲染不闪；loading 不占 live region）。
   useEffect(() => {
+    // ★ M6（A-P1-1）：导出对话框打开期间暂停预览——取消在飞的协调器请求
+    //   （导出管线需要独占语法分析 single-flight，plan 内部还有 250ms×8 重试兜底），
+    //   保留上一帧（不清 syntaxPreview，预览不闪）；关闭后本 effect 重跑即恢复。
+    if (exportOpen) {
+      syntaxCoordRef.current?.cancel()
+      setSyntaxLoading(false)
+      return
+    }
     if (editorMode !== 'preview' || !hasSyntaxPacks) {
       setSyntaxPreview(null)
       setSyntaxLoading(false)
@@ -2742,7 +2758,7 @@ function App() {
       cancelled = true
       syntaxCoordRef.current?.cancel()
     }
-  }, [editorMode, hasSyntaxPacks, text, typoraBlankLine, imageContext, currentNoteId, fileInfo?.filePath, katexPreviewRenderer, katexLabels, syntaxRuntime, syntaxDocKey, syntaxNonce, refreshSyntaxFuseState])
+  }, [exportOpen, editorMode, hasSyntaxPacks, text, typoraBlankLine, imageContext, currentNoteId, fileInfo?.filePath, katexPreviewRenderer, katexLabels, syntaxRuntime, syntaxDocKey, syntaxNonce, refreshSyntaxFuseState])
 
   // ★ M5 L0：renderedHtml 合成 —— 无包 → 同步基线（零变化）；有包 → 语法结果
   //   （仅当 docKey 匹配当前文档，防旧文档帧），否则基线兜底。
@@ -3292,6 +3308,19 @@ function App() {
             </svg>
           </button>
           )}
+          {/* ★ M6：导出入口（始终显示，不受工具栏按钮配置控制，A-P1-3；可访问名 = t('export.btn')） */}
+          <button
+            className="btn btn-export"
+            onClick={() => setExportOpen(true)}
+            title={t('export.btn')}
+            aria-label={t('export.btn')}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </button>
           {navbarButtons.copyPath && (
           <button
             className="btn btn-copy-path"
@@ -3742,6 +3771,41 @@ function App() {
             onClose={closeLightbox}
           />
         </Suspense>
+      )}
+
+      {/* ★ M6：导出对话框（懒 chunk + 错误边界，方案 §8.1）。打开期间预览 effect
+          主动暂停（A-P1-1）；chunk 加载 / 渲染失败由边界兜底显示 export.errLoad
+          + 关闭按钮，不崩主界面。懒 chunk 内的导出管线不进首屏关键 chunk。 */}
+      {exportOpen && (
+        <SyntaxPacksErrorBoundary
+          fallback={(
+            <div role="alert" className="settings-item">
+              <div className="setting-description">{t('export.errLoad')}</div>
+              <div style={{ marginTop: 8 }}>
+                <button className="btn-secondary" onClick={() => setExportOpen(false)}>
+                  {t('export.btnClose')}
+                </button>
+              </div>
+            </div>
+          )}
+        >
+          <Suspense fallback={null}>
+            <LazyExportDialog
+              text={text}
+              docTitle={fileInfo ? fileInfo.fileName.replace(/\.[^.]+$/, '') : (currentNote?.title ?? '')}
+              schemeId={effectiveScheme}
+              themeMode={effectiveMode === 'light' ? 'day' : 'night'}
+              imageContext={imageContext}
+              breaks={!typoraBlankLine}
+              katexRenderer={katexPreviewRenderer}
+              syntaxRuntime={syntaxRuntime}
+              mermaidLabels={mermaidLabels}
+              lang={i18n.language}
+              systemFonts={systemFonts}
+              onClose={() => setExportOpen(false)}
+            />
+          </Suspense>
+        </SyntaxPacksErrorBoundary>
       )}
     </div>
   )
