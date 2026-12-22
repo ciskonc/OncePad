@@ -22,6 +22,10 @@ export const ResultCode = {
   UNKNOWN_FILE_ASSOCIATION_GROUP: 'E_UNKNOWN_FILE_ASSOCIATION_GROUP',
   /** 写入失败 */
   WRITE_FAILED: 'E_WRITE_FAILED',
+  /** Target window not found (e.g. save-as without an originating window) — M7 */
+  WINDOW_NOT_FOUND: 'E_WINDOW_NOT_FOUND',
+  /** Unclassified main-process internal error (replaces leaking String(err)) — M7 */
+  INTERNAL_ERROR: 'E_INTERNAL_ERROR',
 } as const
 
 export type ResultCodeValue = (typeof ResultCode)[keyof typeof ResultCode]

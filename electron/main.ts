@@ -8,13 +8,8 @@ import fontList from 'font-list'
 // ★ M0a 审查 P1-2：跨进程结果码（§3.3 / §14）—— 渲染层不再与主进程用中文字面量耦合
 //   （core/ 位于 src/src/core/，主进程入口在 src/electron/，故路径为 ../src/core/…）
 import { ResultCode } from '../src/core/model/result-codes'
-// ★ M7 D-M7-08 新增码（本轮回报码表；合入时可提升至 core/result-codes.ts）：
-//   E_WINDOW_NOT_FOUND —— 目标窗口不存在（save-file-as 无发起窗口时）
-//   E_INTERNAL_ERROR  —— 未分类主进程内部错误（替代向渲染层透传 String(err)）
-const M7ResultCode = {
-  WINDOW_NOT_FOUND: 'E_WINDOW_NOT_FOUND',
-  INTERNAL_ERROR: 'E_INTERNAL_ERROR',
-} as const
+// ★ M7 D-M7-08: the M7 result codes (E_WINDOW_NOT_FOUND / E_INTERNAL_ERROR) live in
+//   core/model/result-codes.ts (single source of truth shared with the renderer).
 // ★ M0b：平台端口实现 + CSP 注入 + schema 校验器 + 保真元数据契约
 //   （设计书 §3.1 platform/electron / §9.3 保真保存 / §10.5 CSP / §3.3 schema 校验）
 import { createFsPort } from '../src/platform/electron/fs-port'
@@ -2418,7 +2413,7 @@ app.whenReady().then(() => {
       return { success: true }
     } catch (e) {
     console.error('save-file failed:', e)
-    return { success: false, error: M7ResultCode.INTERNAL_ERROR }
+    return { success: false, error: ResultCode.INTERNAL_ERROR }
     }
   })
 
@@ -2470,7 +2465,7 @@ app.whenReady().then(() => {
         mtimeMs: read.mtimeMs,
       }
     } catch (e) {
-      return { success: false, error: M7ResultCode.INTERNAL_ERROR }
+      return { success: false, error: ResultCode.INTERNAL_ERROR }
     }
   })
 
@@ -2520,7 +2515,7 @@ app.whenReady().then(() => {
   // ★ M0b：meta 可选 —— 传入 FileMeta 走 writeAtomic 保真写回（§9.3）；不传回退 utf-8
   ipcMain.handle('save-file-as', async (event, content: string, suggestedName?: string, meta?: FileMeta) => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    if (!win) return { success: false, error: M7ResultCode.WINDOW_NOT_FOUND }
+    if (!win) return { success: false, error: ResultCode.WINDOW_NOT_FOUND }
     const result = await dialog.showSaveDialog(win, {
       title: nativeT('native.saveDialog.title'),
       defaultPath: suggestedName || 'untitled.md',
@@ -2559,7 +2554,7 @@ app.whenReady().then(() => {
       return { success: true, filePath: result.filePath, fileName: path.basename(result.filePath) }
     } catch (e) {
       console.error('save-file-as failed:', e)
-      return { success: false, error: M7ResultCode.INTERNAL_ERROR }
+      return { success: false, error: ResultCode.INTERNAL_ERROR }
     }
   })
 
