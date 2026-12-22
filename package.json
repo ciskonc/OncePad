@@ -71,7 +71,7 @@
           "markdown"
         ],
         "name": "OncePad.Markdown",
-        "description": "Markdown 文件",
+        "description": "Markdown Document",
         "icon": "build/icon.ico",
         "role": "Editor"
       },
@@ -82,7 +82,7 @@
           "log"
         ],
         "name": "OncePad.PlainText",
-        "description": "纯文本文件",
+        "description": "Plain Text Document",
         "icon": "build/icon.ico",
         "role": "Editor"
       },
@@ -93,7 +93,7 @@
           "yaml"
         ],
         "name": "OncePad.Config",
-        "description": "配置文件",
+        "description": "Configuration File",
         "icon": "build/icon.ico",
         "role": "Editor"
       }
