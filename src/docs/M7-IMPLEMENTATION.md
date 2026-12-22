@@ -116,3 +116,44 @@
 
 - 编排（D-M7-15）：两席终审（GLM 5.3 Flash）→ 用户授权推送 → `gh workflow run release.yml`（无 tag，只留 artifacts）→ Linux AppImage 容器冒烟（D-M7-14，含 `xdg-mime` 关联闭环）+ Windows 便携版解包冒烟（D-M7-13）→ 用户人工安装清单 → 用户打 tag `v2.0.0` → 带 tag dispatch（publish 建 draft）→ 用户发布。
 - 状态：本地 `main=9caa355`（领先 fork/main 20 提交），**未推送**；推送须用户明确授权（仅 `fork`）。
+
+## 十、终审与收口（2026-12-22）
+
+### 10.1 两席终审（均 GLM 5.3 Flash high）
+
+- 席 A `m7-final-a`（技术）：**通过，无 P0 / P1**。核实：lock 仅 47 条 resolved + 2 version 且 integrity 未变；`desktopName` / `syncDesktopName` / `mimeTypes` 为 builder 26 合法字段；pinned SHA 经 GitHub API 确认；`win32.ts` 与原逻辑逐行等价；`main.ts` 错误码全枚举化。P2 ×3：A-P2-1 publish 与 publish-mac 竞态可双 draft；A-P2-2 运行期 `.desktop` 缺 `Icon` / `StartupWMClass` / `Categories`；A-P2-3 `applyLoginItem` 实现为 no-op 与 D-M7-11 文本「返回枚举码」漂移——功能等价，以实现口径为准。P3 ×4 见 §10.4 登记。
+- 席 B `m7-final-b`（安全 / 隐私 / 体验）：**有条件通过，无 P0**。**B-P1-1** mimeapps 新键 push 到文件尾、落入最后一个段而非 `[Default Applications]`（Default 段在前 + `[Added Associations]` 在后的常见布局下默认关联静默失效）；**B-P1-2** 保存失败提示由阻断 alert 降级为 3 秒 toast。P2 ×6：页内确认焦点不回触发点 / `aria-labelledby` 与 `describedby` 同 id；win32 注销子串匹配、Linux tmp 可预测且无 `wx`、读改写无锁；运行态获取失败回填全 false 致能力自相矛盾、保存快捷键后不重拉；启用确认文案未点名分组；注册表文件类型描述中文；ru 修订数格错误、zh-TW 一处宾语悬空。修正发布说明升级口径（1.3.x 用户已启用的动态分组关联在覆盖安装后保留）并补三条已知限制（托盘菜单语言快照、注册表描述、`.bak` 不自动删除）。
+- 两席共同无问题：Linux 写入安全、CI 供应链与权限、隐私、README / 发布说明一致性。
+
+### 10.2 终审修复（`fix/m7-final-r1-20261222`，10 提交，全部先红后绿；提交链 `git log --oneline 82707f4..88654ba` 照录）
+
+| 项 | 提交 | 主题（照录） | 内容 |
+|---|---|---|---|
+| P1-1 | `88c6797` | fix(association): insert missing mimeapps keys inside [Default Applications] | mimeapps 按段插入：记录 Default 段结束索引，补两布局用例 |
+| P1-2 | `ed3a358` | fix(app): keep save-failure notices until manually dismissed | `reportSaveFailure` 单源 → 常驻可关闭 `InlineNotice(kind=error)` |
+| P2-a | `64aac4a` | ci(release): sequence publish-mac after publish to avoid two drafts | publish-mac `needs: [build-mac, publish]` + `if: always() && inputs.tag != '' && !cancelled()` |
+| P2-b | `f244455` | fix(association): complete the runtime .desktop entry with icon install | `.desktop` 补三键 + 图标复制到 `~/.local/share/icons/hicolor/32x32/apps/oncepad.png`（源缺失跳过） |
+| P2-c | `288dc74` | fix(app): a11y finish for the inline confirm/close notices | 焦点还原 / 去重复 describedby / document 级 Escape |
+| P2-d | `235ab92` | fix(association): harden registry unregister and atomic writes | win32 精确等值、随机 tmp + `wx` + 重试、`updateMimeApps` Promise 队列 |
+| P2-e | `8db3d24` | fix(settings): retry runtime status and surface an explicit unknown state | 运行态重试一次 → 显式未知态 + 面板提示（新键 `settings.runtimeStatus.unavailable`）、快捷键保存后重拉 |
+| P2-f | `5745835` | fix(settings): name the group in the enable-confirmation copy | 11 语 `enableConfirmBody` 加 `{{name}}` |
+| P2-g | `2aa70b3` | chore(package): use English file association descriptions | 三处 `fileAssociations[].description` 英文化 |
+| P2-h | `88654ba` | fix(locales): neutral ru notice wording and complete zh-TW minimap copy | ru 6 键中性冒号结构、zh-TW `showMinimapDesc` 补全 |
+
+- 测试 2362 → **2384**（+22）；键数 520 → **521**。
+
+### 10.3 合入与最终门禁
+
+- lead 用独立配置（覆盖 `electron/**` + `file-association/*` + `print.ts`）复跑主进程口径 tsc 通过 → `merge --ff-only` → **本地 `main=88654ba`**（`88654ba8fb0c1396490e63e8dba3034fb8205073`，领先 fork/main 31 提交，**未推送**）。
+- 容器门禁 **ALL_GATES_OK**：148 文件 / 2384 tests、11×521、check:arch 通过、首屏 gzip **371.40 KB**、KaTeX 字体 20。
+
+### 10.4 登记项（未解决不写成已解决）
+
+- 席 A P3 ×4：右键删除「默认工作区」确认文案显示英文存储名；快捷键回退成功日志记 fallback 键；渲染层 `t()` / `defaultValue` 中文兜底未全英文化——缺键风险已被键集合门禁封死；`linux.ts` 重复 MIME 键只处理首个。
+- 环境与验证：GNOME / Wayland 实机 UNVERIFIED；旧发行版 shared-mime-info < 2.1；Windows 安装版全流程靠用户人工；便携版 SFX 自解压路径未测；NSIS 升级 1.3.x → 2.0.0 配置兼容未自动化验证；首次 CI 的 artifact 目录布局需按 `ls -R` 核对；macOS 只产不验。
+- 其他：`format.ts` 日期格式 9 语落 en 格式；托盘菜单语言快照；XDG autostart 登记后续；A-P2-3 文本漂移以实现为准。
+
+### 10.5 待办（D-M7-15 编排）
+
+- 用户授权推送 → `workflow_dispatch`（无 tag）→ 下载 artifacts → Linux AppImage 容器冒烟（含 `xdg-mime` 关联闭环）+ Windows 便携版 7za 解包冒烟 → 校验和 → 用户人工安装清单 → 用户打 tag `v2.0.0` → 带 tag dispatch → draft release → 用户发布。
+- 状态：本地 `main=88654ba` 未推送。
