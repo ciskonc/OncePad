@@ -148,7 +148,7 @@ export function NotesPanel(props: NotesPanelProps) {
               const noteId = e.dataTransfer.getData('text/note-id')
               if (noteId) props.onMoveNoteToWorkspace(noteId, ws.id)
             }}
-            title={ws.name}
+            title={ws.id === 'default' ? t('workspace.defaultWorkspace') : ws.name}
           >
             <span className="workspace-icon">{ws.icon}</span>
           </button>
@@ -267,7 +267,7 @@ export function NotesPanel(props: NotesPanelProps) {
                         handleCloseNoteContextMenu()
                       }}
                     >
-                      {ws.icon} {ws.name}
+                      {ws.icon} {ws.id === 'default' ? t('workspace.defaultWorkspace') : ws.name}
                     </button>
                   ))}
                 </div>

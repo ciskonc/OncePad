@@ -10,6 +10,10 @@ import type { LazyFeatureId, LazyFeatureStates, LazyFeatureStatus } from '../cor
 //   面板 / 校验器 / safe-regex / syntax.css；方案 §7 首屏预算）。type-only import 不进
 //   运行时静态图；chunk 加载失败由 SyntaxPacksErrorBoundary 兜底，不崩主设置页。
 import type { SyntaxPacksRuntime, SyntaxRecheckInfo } from './SyntaxPacksPanel'
+// ★ M7：页内提示组件（替代原生 alert/confirm）+ getRuntimeStatus 运行态规整
+import { InlineNotice } from './InlineNotice'
+import { FALLBACK_RUNTIME_STATUS, isLoginItemUnsupported, type RuntimeStatus } from './runtime-status'
+import { ResultCode } from '../core/model/result-codes'
 
 const LazySyntaxPacksContainer = lazy(() =>
   import('./SyntaxPacksPanel').then((m) => ({ default: m.SyntaxPacksContainer })),
@@ -224,8 +228,18 @@ interface SettingsPanelProps {
   linkClickBehavior: 'direct' | 'ask'
   onLinkClickBehaviorChange: (behavior: 'direct' | 'ask') => void
   // v1.2.0 P0-B：可选文件关联分组列表及状态切换回调
-  fileAssociationGroups: Array<{ id: string; name: string; description: string; exts: string[]; enabled: boolean }>
-  onFileAssociationGroupChange: (groupId: string, enabled: boolean) => void
+  // ★ M7：主进程 name/description 为英文兜底（IPC 契约冻结 §10.1）；渲染层按 id 用
+  //   t('settings.fileAssoc.groups.<id>.name'/'.desc')，缺键回落英文兜底。
+  //   linuxUnsupportedExts 仅 Linux 出现：无 freedesktop MIME 类型的后缀。
+  fileAssociationGroups: Array<{ id: string; name: string; description: string; exts: string[]; enabled: boolean; linuxUnsupportedExts?: string[] }>
+  // ★ M7：返回 IPC 结果（失败时面板按 ResultCode 显示页内错误；void 为兼容旧用法）
+  onFileAssociationGroupChange: (groupId: string, enabled: boolean) => Promise<{ success: boolean; error?: string } | void> | void
+  // ★ M7：清除全部文件关联（面板仅在 runtimeStatus.fileAssociationSupported 时提供入口）
+  onClearFileAssociations?: () => Promise<{ success: boolean; error?: string }>
+  // ★ M7：getRuntimeStatus 运行态（App 打开设置页时拉取；null / 缺省按保守默认渲染）
+  runtimeStatus?: RuntimeStatus | null
+  // ★ M7：快捷键冲突页内提示（App 侧冲突检测产出；替代原生 alert）
+  shortcutConflictNotice?: string | null
 
   // === 工作区与标签管理 ===
   workspaces: Workspace[]
@@ -274,6 +288,69 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const [syntaxResetConfirm, setSyntaxResetConfirm] = useState(false)
   // v1.1.1：异常日志路径（设置→管理→高级中显示，用户可快速跳转到日志目录）
   const [logsPath, setLogsPath] = useState('')
+  // ★ M7（D-M7-12c）：启用动态分组前的页内确认态（取消零写入——未确认不调 IPC）
+  const [pendingFileAssocGroup, setPendingFileAssocGroup] = useState<{ id: string } | null>(null)
+  // ★ M7：文件关联操作失败态（按 ResultCode 显示 settings.errors.<code> 页内提示）
+  const [fileAssocError, setFileAssocError] = useState<string | null>(null)
+  // ★ M7：清除文件关联的两步确认态（仅 fileAssociationSupported 时可进入）
+  const [fileAssocClearConfirm, setFileAssocClearConfirm] = useState(false)
+  // ★ M7（D-M7-10）：快捷键失败置顶提示的「去修改」引导——切到 shortcuts tab 后聚焦首个快捷键输入
+  const [shortcutFocusPending, setShortcutFocusPending] = useState(false)
+  const toggleShortcutInputRef = useRef<HTMLInputElement | null>(null)
+  // 运行态（IPC 失败 / 未取到 → 保守默认：全 false / 不支持，不崩）
+  const runtimeStatus = props.runtimeStatus ?? FALLBACK_RUNTIME_STATUS
+  const loginItemUnsupported = isLoginItemUnsupported(runtimeStatus)
+  // ★ M7：失败码 → 页内文案（未知码回落 settings.errors.UNKNOWN）
+  const fileAssocErrorText = fileAssocError
+    ? t(`settings.errors.${fileAssocError}`, { defaultValue: t('settings.errors.UNKNOWN') })
+    : null
+
+  // ★ M7：分组开关入口——启用先进页内确认（零写入），停用直通
+  const handleFileAssocToggle = (groupId: string, enabled: boolean) => {
+    setFileAssocError(null)
+    if (enabled) {
+      setPendingFileAssocGroup({ id: groupId })
+      return
+    }
+    void runFileAssocToggle(groupId, false)
+  }
+
+  // ★ M7：真正调 IPC；失败按返回的 ResultCode 显示页内错误（USER_CANCELLED 静默）
+  const runFileAssocToggle = async (groupId: string, enabled: boolean) => {
+    const result = await props.onFileAssociationGroupChange(groupId, enabled)
+    setPendingFileAssocGroup(null)
+    if (result && result.success === false && result.error && result.error !== ResultCode.USER_CANCELLED) {
+      setFileAssocError(result.error)
+    }
+  }
+
+  // ★ M7：清除全部文件关联（两步确认后调用；失败同样按 ResultCode 提示）
+  const handleFileAssocClear = async () => {
+    if (!props.onClearFileAssociations) return
+    setFileAssocError(null)
+    const result = await props.onClearFileAssociations()
+    setFileAssocClearConfirm(false)
+    if (result && result.success === false && result.error && result.error !== ResultCode.USER_CANCELLED) {
+      setFileAssocError(result.error)
+    }
+  }
+
+  // ★ M7：置顶提示的「去快捷键设置修改」——切 tab 后聚焦首个快捷键输入框
+  const goToShortcutSetting = () => {
+    props.onTabChange('shortcuts')
+    setShortcutFocusPending(true)
+  }
+
+  useEffect(() => {
+    if (props.activeTab === 'shortcuts' && shortcutFocusPending) {
+      const input = toggleShortcutInputRef.current
+      if (input) {
+        input.scrollIntoView({ block: 'center' })
+        input.focus()
+      }
+      setShortcutFocusPending(false)
+    }
+  }, [props.activeTab, shortcutFocusPending])
 
   // 加载日志路径（组件挂载时异步获取）
   useEffect(() => {
@@ -385,6 +462,26 @@ export function SettingsPanel(props: SettingsPanelProps) {
           <div className="settings-tabs-scroll-fade-right" />
         </div>
       </div>
+
+      {/* ★ M7（D-M7-10）：快捷键注册失败 → 打开设置页即置顶提示（含按键组合 + 引导；
+          role=status / aria-live=polite，不阻断面板其余内容） */}
+      {runtimeStatus.shortcutRegistrationFailed && (
+        <div className="m7-shortcut-failed-notice-wrap" style={{ padding: '0 12px 8px' }}>
+          <InlineNotice
+            kind="status"
+            message={t('settings.shortcut.registrationFailed', { accel: runtimeStatus.shortcutAccelerator })}
+          />
+          <button
+            type="button"
+            className="btn-secondary m7-shortcut-goto-btn"
+            style={{ marginTop: 6 }}
+            onClick={goToShortcutSetting}
+          >
+            {t('settings.shortcut.goToShortcuts')}
+          </button>
+        </div>
+      )}
+
       <div className="panel-content">
 
         {/* === 通用 Tab === */}
@@ -485,13 +582,15 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 <div>
                   <div className="settings-label">{t('settings.autoLaunch', '开机自启')}</div>
                   <div className="setting-description">
-                    {t('settings.autoLaunchDesc', '系统开机时自动启动 OncePad')}
+                    {/* ★ M7（D-M7-11）：Linux 不支持 → 说明「Linux 版暂不支持」，行保留不隐藏 */}
+                    {loginItemUnsupported ? t('settings.loginItem.linuxUnsupported') : t('settings.autoLaunchDesc', '系统开机时自动启动 OncePad')}
                   </div>
                 </div>
                 <label className="switch">
                   <input
                     type="checkbox"
                     checked={props.autoLaunch}
+                    disabled={loginItemUnsupported}
                     onChange={(e) => props.onAutoLaunchChange(e.target.checked)}
                   />
                   <span className="switch-slider" />
@@ -504,6 +603,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                     <input
                       type="checkbox"
                       checked={props.autoLaunchHidden}
+                      disabled={loginItemUnsupported}
                       onChange={(e) => props.onAutoLaunchHiddenChange(e.target.checked)}
                     />
                     <span className="switch-slider" />
@@ -1062,6 +1162,10 @@ export function SettingsPanel(props: SettingsPanelProps) {
         {/* === 快捷键 Tab === */}
         {props.activeTab === 'shortcuts' && (
           <>
+            {/* ★ M7：快捷键冲突页内提示（替代 App 侧原生 alert；role=alert 即时播报） */}
+            {props.shortcutConflictNotice && (
+              <InlineNotice kind="error" message={props.shortcutConflictNotice} />
+            )}
             <div className="settings-item">
               <div className="settings-label">{t('settings.toggleWindow')}</div>
               <div className="shortcut-current">
@@ -1076,6 +1180,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 onBlur={() => props.onSetRecordingTarget((t) => (t === 'toggle' ? null : t))}
                 readOnly
                 placeholder={t('settings.clickToRecord')}
+                ref={toggleShortcutInputRef}
               />
               <div className="shortcut-actions">
                 <button
@@ -1300,11 +1405,23 @@ export function SettingsPanel(props: SettingsPanelProps) {
             )}
             {managementSubTab === 'fileAssociation' && (
               <>
+                {/* ★ M7：操作失败页内提示（role=alert；按 ResultCode 显示） */}
+                {fileAssocErrorText && (
+                  <div className="m7-fileassoc-error-wrap" style={{ marginBottom: 8 }}>
+                    <InlineNotice kind="error" message={fileAssocErrorText} />
+                  </div>
+                )}
                 <div className="settings-item">
                   <div className="wtm-section-title">{t('settings.fileAssociationTitle', '文件关联管理')}</div>
                   <div className="wtm-section-desc">
                     {t('settings.fileAssociationDesc', '管理 OncePad 关联的文件类型。默认关联 Markdown 和纯文本文件，其他类型可手动开启。')}
                   </div>
+                  {/* ★ M7（D-M7-12c）：Linux 平台说明 */}
+                  {runtimeStatus.platform === 'linux' && (
+                    <div className="setting-description" style={{ marginTop: 4 }}>
+                      {t('settings.fileAssoc.platformLinuxDesc')}
+                    </div>
+                  )}
                 </div>
                 {/* 默认关联信息（只读展示）*/}
                 <div className="settings-item">
@@ -1326,32 +1443,75 @@ export function SettingsPanel(props: SettingsPanelProps) {
                   <div key={group.id} className="settings-item">
                     <div className="settings-row">
                       <div>
-                        <div className="settings-label">{group.name}</div>
+                        {/* ★ M7（D-M7-12b）：按 id 本地化，缺键回落主进程英文兜底 */}
+                        <div className="settings-label">{t(`settings.fileAssoc.groups.${group.id}.name`, group.name)}</div>
                         <div className="setting-description">
-                          {group.description}
+                          {t(`settings.fileAssoc.groups.${group.id}.desc`, group.description)}
                           <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-muted)' }}>
                             {group.exts.map(e => `.${e}`).join(' / ')}
                           </div>
+                          {/* ★ M7（D-M7-12c）：无 freedesktop MIME 的后缀在 Linux 不参与关联 */}
+                          {group.linuxUnsupportedExts && group.linuxUnsupportedExts.length > 0 && (
+                            <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-muted)' }}>
+                              {t('settings.fileAssoc.linuxUnsupportedNote', { exts: group.linuxUnsupportedExts.map(e => `.${e}`).join(' / ') })}
+                            </div>
+                          )}
                         </div>
                       </div>
-                      <label className="switch">
+                      <label className="switch wtm-group-toggle" data-group-id={group.id}>
                         <input
                           type="checkbox"
                           checked={group.enabled}
-                          onChange={(e) => props.onFileAssociationGroupChange(group.id, e.target.checked)}
+                          onChange={(e) => handleFileAssocToggle(group.id, e.target.checked)}
                         />
                         <span className="switch-slider" />
                       </label>
                     </div>
                   </div>
                 ))}
+                {/* ★ M7（D-M7-12c）：启用动态分组前页内确认（取消零写入；不用原生 confirm） */}
+                {pendingFileAssocGroup && (
+                  <div className="settings-item m7-fileassoc-confirm">
+                    <InlineNotice
+                      kind="confirm"
+                      message={t('settings.fileAssoc.enableConfirmBody')}
+                      confirmLabel={t('settings.fileAssoc.confirmBtn')}
+                      cancelLabel={t('settings.fileAssoc.cancelBtn')}
+                      onConfirm={() => void runFileAssocToggle(pendingFileAssocGroup.id, true)}
+                      onCancel={() => setPendingFileAssocGroup(null)}
+                    />
+                  </div>
+                )}
+                {/* ★ M7：清除文件关联（仅 fileAssociationSupported 显示；页内两步确认） */}
+                {runtimeStatus.fileAssociationSupported && (
+                  <div className="settings-item">
+                    {fileAssocClearConfirm ? (
+                      <InlineNotice
+                        kind="confirm"
+                        message={t('settings.fileAssoc.clearConfirmBody')}
+                        confirmLabel={t('settings.fileAssoc.confirmBtn')}
+                        cancelLabel={t('settings.fileAssoc.cancelBtn')}
+                        onConfirm={() => void handleFileAssocClear()}
+                        onCancel={() => setFileAssocClearConfirm(false)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary m7-fileassoc-clear-btn"
+                        onClick={() => setFileAssocClearConfirm(true)}
+                      >
+                        {t('settings.fileAssoc.clearBtn')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {/* .bat/.cmd 永不接管的说明 */}
                 <div className="settings-item">
                   <div className="settings-row">
                     <div>
                       <div className="settings-label">{t('settings.fileAssociationBatNote', '关于 .bat / .cmd 文件')}</div>
                       <div className="setting-description">
-                        {t('settings.fileAssociationBatNoteDesc', 'OncePad 永远不会接管 .bat / .cmd 文件关联，以保证开发者正常使用批处理脚本。如需用 OncePad 编辑 .bat 文件，请右键选择"打开方式"。')}
+                        {t('settings.fileAssociationBatNoteDesc', 'OncePad 永远不会接管 .bat / .cmd 文件关联，以保证开发者正常使用批处理脚本。如需用 OncePad 编辑 .bat 文件，请右键选择「打开方式」。')}
                       </div>
                     </div>
                   </div>
@@ -1431,7 +1591,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         {props.activeTab === 'debug' && (
           <>
             <div className="settings-item">
-              <div className="settings-label">调试模式</div>
+              <div className="settings-label">{t('settings.debugModeTitle')}</div>
               <label className="switch">
                 <input
                   type="checkbox"
@@ -1441,20 +1601,20 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 <span className="switch-slider" />
               </label>
               <div className="shortcut-hint" style={{ marginTop: 4 }}>
-                开启后记录布局、渲染等调试信息，帮助排查界面异常
+                {t('settings.debugModeDesc')}
               </div>
             </div>
             {props.debugMode && (
               <div className="settings-item" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <div className="settings-label">调试日志</div>
+                  <div className="settings-label">{t('settings.debugLogsTitle')}</div>
                   <button className="btn-secondary" style={{ height: 28, fontSize: 12 }} onClick={props.onClearDebugLogs}>
-                    清空
+                    {t('settings.clear')}
                   </button>
                 </div>
                 <div className="debug-log-panel">
                   {props.debugLogs.length === 0 ? (
-                    <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>暂无日志，请操作后查看</div>
+                    <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>{t('settings.debugLogsEmpty')}</div>
                   ) : (
                     props.debugLogs.map((log, i) => (
                       <div key={i} className="debug-log-entry">{log}</div>
@@ -1546,8 +1706,9 @@ function WorkspaceManager(props: WorkspaceManagerProps) {
             onChange={(e) => props.onSetDefaultWorkspace(e.target.value)}
           >
             <option value="">{t('workspace.defaultWorkspaceAll')}</option>
+            {/* ★ M7（D-M7-12b）：默认工作区按 id 本地化显示（存量数据里的兜底名不直接示人） */}
             {props.workspaces.map(ws => (
-              <option key={ws.id} value={ws.id}>{ws.icon} {ws.name}</option>
+              <option key={ws.id} value={ws.id}>{ws.icon} {ws.id === 'default' ? t('workspace.defaultWorkspace') : ws.name}</option>
             ))}
           </select>
         </div>
@@ -1591,7 +1752,7 @@ function WorkspaceManager(props: WorkspaceManagerProps) {
                   // 显示模式
                   <div className="wtm-item-display">
                     <span className="wtm-item-icon">{ws.icon}</span>
-                    <span className="wtm-item-name">{ws.name}</span>
+                    <span className="wtm-item-name">{ws.id === 'default' ? t('workspace.defaultWorkspace') : ws.name}</span>
                     {props.defaultWorkspaceId === ws.id && (
                       <span className="wtm-default-badge">{t('workspace.defaultWorkspace')}</span>
                     )}
