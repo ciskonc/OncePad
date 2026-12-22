@@ -322,7 +322,7 @@
     "navbarSettingsLocked": "設定按鈕為受保護的入口，無法隱藏（避免隱藏後無法還原）",
     "showMinimap": "縮圖",
     "experimental": "實驗性",
-    "showMinimapDesc": "於編輯區右側顯示文件縮圖，點擊或拖曳可快速跳至",
+    "showMinimapDesc": "於編輯區右側顯示文件縮圖，點擊或拖曳縮圖，快速跳至對應位置",
     "showMinimapWarning": "此功能仍在開發中，縮圖定位可能存在偏差，後續版本將持續最佳化",
     "linkClickBehavior": "連結點擊行為",
     "linkClickBehaviorDesc": "點擊 Markdown 預覽區中的連結時，選擇開啟方式",
