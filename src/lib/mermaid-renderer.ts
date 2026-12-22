@@ -108,13 +108,13 @@ const DEFAULT_CACHE_MAX = 32
 /** writeErrorLog 细节截断上限（防超长/泄漏；细节不进 UI） */
 const ERROR_LOG_MAX = 2000
 
-// 默认降级文案（通用中文兜底；labels 注入可覆盖。UI 实际接线由 App i18n 注入 labels，
-// 此处仅保证未注入时仍有可读占位，不含任何路径/安装信息）。
+// 默认降级文案（M7 §3.1：英文兜底——渲染层非测试源码零中文字面量；生产路径
+// 由 App i18n 注入本地化 labels，此处仅保证未注入时仍有可读占位）。
 const DEFAULT_LABELS: Required<MermaidRendererLabels> = {
-  failed: '图表渲染失败，已显示源码',
-  timeout: '图表渲染超时，已显示源码',
-  tooLong: '源码过长，已显示源码',
-  queueFull: '渲染队列繁忙，已显示源码',
+  failed: 'Diagram rendering failed; source shown',
+  timeout: 'Diagram rendering timed out; source shown',
+  tooLong: 'Source too long; source shown',
+  queueFull: 'Render queue busy; source shown',
 }
 
 /** 模块级唯一 id 计数器（方案 §2.3 M4-b：模块级自增 + 前缀 oncepad-mmd-<n>） */

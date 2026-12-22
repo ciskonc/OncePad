@@ -124,11 +124,11 @@ const DEFAULT_CACHE_MAX = 100
 /** writeErrorLog 细节截断上限（防超长/泄漏；细节不进 UI） */
 const ERROR_LOG_MAX = 2000
 
-// 默认降级文案（通用中文兜底；labels 注入可覆盖。UI 实际接线由 App i18n 注入
-// labels，此处仅保证未注入时仍有可读占位，不含任何路径/安装信息）。
+// 默认降级文案（M7 §3.1：英文兜底——渲染层非测试源码零中文字面量；生产路径
+// 由 App i18n 注入本地化 labels，此处仅保证未注入时仍有可读占位）。
 const DEFAULT_LABELS: Required<KatexRendererLabels> = {
-  failed: '公式渲染失败，已显示源码',
-  tooLong: '公式源码过长，已显示源码',
+  failed: 'Math rendering failed; source shown',
+  tooLong: 'Formula source too long; source shown',
 }
 
 // ---------------------------------------------------------------------------

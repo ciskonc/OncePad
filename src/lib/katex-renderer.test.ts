@@ -227,7 +227,7 @@ describe('降级路径', () => {
     const el = r.render(blockCtx('\\undefinedcmd'))
     const note = el.querySelector('.cm-katex-fallback-note')
     expect(note).not.toBeNull()
-    expect(note!.textContent).toContain('公式渲染失败')
+    expect(note!.textContent).toContain('Math rendering failed')
     const code = el.querySelector('.cm-katex-fallback-source code')
     expect(code).not.toBeNull()
     expect(code!.textContent).toBe('\\undefinedcmd')
@@ -375,7 +375,7 @@ describe('setLabels / setTheme', () => {
     })
     const r = createKatexRenderer({ katex: fake, labels: { failed: 'CUSTOM' } })
     r.setLabels(undefined)
-    expect(r.render(blockCtx('x')).querySelector('.cm-katex-fallback-note')!.textContent).toContain('公式渲染失败')
+    expect(r.render(blockCtx('x')).querySelector('.cm-katex-fallback-note')!.textContent).toContain('Math rendering failed')
     r.dispose()
   })
 

@@ -213,7 +213,7 @@ describe('源码长度门禁（P1-1）', () => {
     expect(fake.renderCalls.length).toBe(0)
     expect(fake.initCalls.length).toBe(0)
     expect(el.querySelector(FALLBACK_SOURCE)).not.toBeNull()
-    expect(el.textContent).toContain('源码过长')
+    expect(el.textContent).toContain('Source too long')
     r.dispose()
   })
 
@@ -246,7 +246,7 @@ describe('渲染超时（P1-1）', () => {
     mount(el1)
     mount(el2)
     await waitUntil(() => el1.querySelector(FALLBACK_SOURCE) !== null)
-    expect(el1.textContent).toContain('超时')
+    expect(el1.textContent).toContain('timed out')
     // 队列已释放，el2 正常渲染
     await waitUntil(() => el2.querySelector('svg') !== null)
     expect(el2.querySelector('svg')).not.toBeNull()
@@ -283,7 +283,7 @@ describe('队列容量上限（P1-1）', () => {
     expect(els[2]!.querySelector(FALLBACK_SOURCE)).not.toBeNull()
     expect(els[3]!.querySelector(FALLBACK_SOURCE)).not.toBeNull()
     expect(els[4]!.querySelector(FALLBACK_SOURCE)).not.toBeNull()
-    expect(els[4]!.textContent).toContain('队列繁忙')
+    expect(els[4]!.textContent).toContain('busy')
     // 入队中的容器（占满队列的两个）未被降级（仍在排队，等待 pump 调度）
     expect(els[0]!.querySelector(FALLBACK_SOURCE)).toBeNull()
     expect(els[1]!.querySelector(FALLBACK_SOURCE)).toBeNull()
@@ -423,7 +423,7 @@ describe('失败降级与日志', () => {
     mount(el1)
     mount(el2)
     await waitUntil(() => el1.querySelector(FALLBACK_SOURCE) !== null)
-    expect(el1.textContent).toContain('渲染失败')
+    expect(el1.textContent).toContain('Diagram rendering failed')
     await waitUntil(() => el2.querySelector('svg') !== null)
     expect(el2.querySelector('svg')).not.toBeNull()
     r.dispose()
@@ -442,7 +442,7 @@ describe('失败降级与日志', () => {
     expect(logs.length).toBe(1)
     expect(logs[0]).toContain('[mermaid]')
     expect(logs[0]!.length).toBeLessThanOrEqual(2000)
-    expect(el.textContent).toContain('渲染失败')
+    expect(el.textContent).toContain('Diagram rendering failed')
     expect(el.textContent).not.toContain('boom') // 细节不进 UI
     r.dispose()
   })
