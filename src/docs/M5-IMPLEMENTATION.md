@@ -292,6 +292,25 @@ node:24-bookworm-slim，tar 打包 305 文件 + 独立 node_modules 卷（oncepa
 - App 层搜索高亮异步重跑（绘制层）/切文档旧帧（交互级）：协调器 14 单测 + L2 S9/S5 覆盖逻辑，绘制层/交互级人工验收后续。
 - P0-E 交叉组合 / solarized 对比度：产品决策。
 
+### 6.7 席 B 4 项 P2 闭环（2026-12-22，oncepad-m5-p2-cleanup 轮）
+
+席 B 复审提出的 4 项 P2（P2-3 拆 a/b 两个提交）全部修复并提交，本机门禁全绿。提交链（`866dd41` 合入后基于本地 `main`）：
+
+| 问题 | 提交 | 测试证据 |
+|---|---|---|
+| P2-1 ErrorBoundary「重置存储」无二次确认 | `eceab64` 改页内两步确认（含「备份同样含明文参数」警示；不用原生 `confirm`） | `SettingsPanel.syntax-error-boundary.test.ts`：首击不调 reset / 取消不调 / 确认恰 1 次 / 文案含明文警示 |
+| P2-2 invalid 占位条目仍可编辑 / 导出 | `b10243a` 禁用「编辑」「导出」+ 行内说明（`invalidEntryHint`），「删除」保留 | `SyntaxPacksPanel.test.ts` |
+| P2-3a 冷却倒计时标签不 tick | `6d7d40c` 每秒 tick；冷却结束 / 卸载清除定时器 | fake timers：30→29 递减、到期恢复、`getTimerCount() = 0` |
+| P2-3b `handleSyntaxRecheck` 忽略 `recheckRule` 返回值 | `3f6cff0` 「受理才递增 nonce」抽为纯函数 `src/lib/syntax-recheck.ts`（`planSyntaxRecheck`）；`App.handleSyntaxRecheck` 仅 accepted 时重分析，快照刷新始终执行 | `src/lib/syntax-recheck.test.ts` |
+| P2-4 替换已启用包被新校验拒绝无明确提示 | `9896ce6` 被 `E_SYNTAX_CONFLICT_NAME` / `E_SYNTAX_ENABLE_LIMIT` 拒绝时追加可操作提示（`replaceBlockedHint`） | 面板测试：注入对应码提示出现、其它码不误提示 |
+| zh-CN 语言包缩进回归 | `7dd17ea` 缩进修正（纯增量 diff） | — |
+
+#### 门禁与保证（HEAD `7dd17ea`）
+- `npm test` **125 文件 / 2003 tests 全过**（基线 124 / 1993）；`check:locales` **11×427**（+3 键）；`check:arch` 通过；`tsc --noEmit` 通过。
+- 既有断言无一删除或弱化；boundary B 组用例改为两步流程，原断言链保留。
+- 遗留处置：L2 S6（安全面）与 S12（i18n/A11y 烟测）并入 M6 真实 Electron 验收 E6/E7；延后：L2 S15 预算反证、P0-D 压测分位、搜索高亮异步重跑、切文档旧帧交互级；限制项不变。
+- 状态：本地 `main=7dd17ea`（M5 分支 `866dd41` 已于 2026-12-22 合入并推送 fork；本节提交**未推送**，待 M6 合并时一并授权）。
+
 ## 七、下一步建议（排队）
 
 1. **M5-4 剩余（§6.4 UNVERIFIED 清单）**：L2 S5（A-P0-1 完整组合）/S8（熔断真实复现）/S9（Worker 不可用回落）/S15（完整预算反自证）+ P0-D 8000 span 纯压测/分位耗时/64 规则最坏/init·done 计时 + App 层集成断言（搜索高亮异步重跑/提示条播报/切文档旧帧/懒 chunk CSP 加载）→ 两席复审 → 用户终审 → 授权后 push fork。脚手架与容器编排已就绪（`out/scaffold/`、`out/l2-build.ps1`），后续轮次可直接复用扩展。
