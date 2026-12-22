@@ -20,7 +20,7 @@
 // ============================================================================
 
 import { createHash } from 'node:crypto'
-import { buildExportDocument } from '../../../core/export/document'
+import { buildExportDocument, buildPrintPageCss } from '../../../core/export/document'
 import { BUNDLE_FILES_PLACEHOLDER, ExportError } from '../../../core/export/images'
 import { checkIntentBytes, checkRequestShape, MAX_EXPORT_CHARS, utf8ByteLength } from '../../../core/export/limits'
 import { EXPORT_CHANNELS } from '../../../core/export/port'
@@ -208,15 +208,21 @@ export async function runExport(
     logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, 'E_EXPORT_BAD_REQUEST')
     return { ok: false, code: 'E_EXPORT_BAD_REQUEST' }
   }
+  // B-P2-1（终审 R2）：pageCss 不信任渲染层 —— 由已通过 isPdfTargetOptions
+  // 校验的 target.pdf 在主进程重建（非 PDF 形态置空串）；渲染层注入的任意
+  // pageCss 片段在此整体失效，嵌入点只接受 buildPrintPageCss 产物。
+  const safePageCss =
+    target.kind === 'pdf' && isPdfTargetOptions(target.pdf) ? buildPrintPageCss(target.pdf) : ''
+  const safeIntent: ExportIntent = { ...intent, style: { ...intent.style, pageCss: safePageCss } }
 
   try {
     // ---- 图片落地决策与替换（超单文件上限 / 别名缺失在此拒绝）----
-    const resolved = await env.resolveImages(intent, {
+    const resolved = await env.resolveImages(safeIntent, {
       kind: target.kind,
       bundleBaseName: target.kind === 'html-bundle' ? sanitizeBaseName(req.suggestedName) : undefined,
     })
     // 骨架组装：正文已零别名，清单清空仅保留骨架层零残留断言（§6.1）
-    const doc = buildExportDocument({ ...intent, bodyHtml: resolved.html, images: [] }, () => '')
+    const doc = buildExportDocument({ ...safeIntent, bodyHtml: resolved.html, images: [] }, () => '')
     bytes = doc.bytes
 
     const owner = env.ownerWindow(event)

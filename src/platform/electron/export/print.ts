@@ -129,6 +129,11 @@ export function createPrintPort(deps: PrintPortDeps): ExportPrintPort {
         const work = (async (): Promise<Uint8Array> => {
           await w.loadFile(htmlPath) // resolve 语义等价 did-finish-load（§7.3 步骤 1）
           await w.webContents.executeJavaScript(READY_SCRIPT) // 步骤 2：字体 + 图片就绪
+          // B-P2-7（终审 R2）：printToPDF 不可用（嵌入式运行时裁剪等）是明确
+          // 的不支持态，单列错误码，不再落到 PRINT_FAILED。
+          if (typeof w.webContents.printToPDF !== 'function') {
+            throw new ExportError('E_EXPORT_PRINT_UNSUPPORTED')
+          }
           const buf = await w.webContents.printToPDF(mapPrintOptions(input.pdf)) // 步骤 3
           return new Uint8Array(buf)
         })()

@@ -17,6 +17,7 @@
 import { PRINT_VARS } from '../theme/print'
 import { ExportError, replaceAliases, type AliasResolver } from './images'
 import { utf8ByteLength } from './limits'
+import { VALUE_WHITELIST_RE } from './theme-snapshot'
 import type { ExportIntent, PdfTargetOptions } from './types'
 
 /** 导出文档 CSP（§6.1；file: 覆盖文件夹包相对资源；script-src 'none' 硬断言） */
@@ -76,15 +77,18 @@ export interface ExportDocument {
 }
 
 /**
- * :root 变量块拼装。防御（配合 theme-snapshot 的形态白名单）：
- *   - 键必须以 `--` 开头；值含花括号（可逃逸 <style> 上下文）直接丢弃该变量；
+ * :root 变量块拼装。防御（B-P2-1，终审 R2）：
+ *   - 键必须以 `--` 开头；值必须匹配 theme-snapshot.VALUE_WHITELIST_RE
+ *     （§6.2 值形态白名单，单点复用不复制）—— #hex / rgb() / hsl() / 命名色，
+ *     白名单外的值（含可逃逸 <style> 上下文的 `</style><script>`、花括号、
+ *     url() 形态）一律丢弃该变量；原「仅挡花括号」检查被白名单覆盖；
  *   - 不重排序（保持调用方语义）。
  */
 function buildRootVarsCss(cssVars: Record<string, string>): string {
   const parts: string[] = []
   for (const [name, value] of Object.entries(cssVars)) {
     if (!name.startsWith('--')) continue
-    if (/[{}]/.test(value)) continue
+    if (!VALUE_WHITELIST_RE.test(value)) continue
     parts.push(`${name}:${value};`)
   }
   return `:root{${parts.join('')}}`

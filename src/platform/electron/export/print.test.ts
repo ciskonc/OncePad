@@ -22,6 +22,8 @@ class FakeBrowserWindow {
   static instances: FakeBrowserWindow[] = []
   /** 下一个实例的 printToPDF 实现（实例在 renderPdf 内构造，此处预置） */
   static nextPrintImpl: ((o: unknown) => Promise<Buffer>) | null = null
+  /** 下一个实例的 webContents 不含 printToPDF 方法（B-P2-7 向量） */
+  static nextOmitPrintToPdf = false
   opts: Record<string, unknown>
   destroyed = false
   loadFileCalls: string[] = []
@@ -30,10 +32,12 @@ class FakeBrowserWindow {
   loadFileImpl: (p: string) => Promise<void> = async () => {}
   executeJavaScriptImpl: (s: string) => Promise<unknown> = async () => true
   printToPdfImpl: (o: unknown) => Promise<Buffer> = async () => Buffer.from('PDFBYTES')
+  omitPrintToPdf = false
 
   constructor(opts: Record<string, unknown>) {
     this.opts = opts
     if (FakeBrowserWindow.nextPrintImpl !== null) this.printToPdfImpl = FakeBrowserWindow.nextPrintImpl
+    this.omitPrintToPdf = FakeBrowserWindow.nextOmitPrintToPdf
     FakeBrowserWindow.instances.push(this)
   }
 
@@ -53,10 +57,14 @@ class FakeBrowserWindow {
         self.executeJavaScriptCalls.push(s)
         return self.executeJavaScriptImpl(s)
       },
-      printToPDF: (o: unknown) => {
+      ...(self.omitPrintToPdf
+        ? {}
+        : {
+            printToPDF: (o: unknown) => {
         self.printToPdfCalls.push(o)
         return self.printToPdfImpl(o)
-      },
+            },
+          }),
     }
   }
 }
@@ -231,5 +239,22 @@ describe('三路径收尾（§7.3 / §7.4）', () => {
     expect((err as ExportError).code).toBe('E_EXPORT_PRINT_FAILED')
     expect(win()!.destroyed).toBe(true)
     expect(fs.existsSync(tempDir())).toBe(false)
+  })
+
+  it('printToPDF 不可用：E_EXPORT_PRINT_UNSUPPORTED、关窗、删临时目录（B-P2-7）', async () => {
+    const { port, win } = setup()
+    FakeBrowserWindow.nextOmitPrintToPdf = true
+    try {
+      const err = await port.renderPdf(pdfInput()).then(
+        () => null,
+        (e: unknown) => e,
+      )
+      expect(err).toBeInstanceOf(ExportError)
+      expect((err as ExportError).code).toBe('E_EXPORT_PRINT_UNSUPPORTED')
+      expect(win()!.destroyed).toBe(true)
+      expect(fs.existsSync(tempDir())).toBe(false)
+    } finally {
+      FakeBrowserWindow.nextOmitPrintToPdf = false
+    }
   })
 })

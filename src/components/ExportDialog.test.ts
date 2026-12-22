@@ -270,6 +270,17 @@ describe('estimate hints', () => {
     await renderDialog({ text: '![a](https://example.com/a.png) ![b](http://example.com/b.png) ![c](x.png)' })
     expect(document.body.textContent).toContain('有 2 张远程图片')
   })
+
+  it('remote images note counts HTML <img> tags with remote srcs too (B-P2-5)', async () => {
+    await renderDialog({
+      text:
+        '<img src="https://example.com/a.png">\n' +
+        "<IMG SRC = 'http://example.com/b.png'>\n" +
+        '![md](https://example.com/c.png)\n' +
+        '<img src="data:image/png;base64,AAEC">',
+    })
+    expect(document.body.textContent).toContain('有 3 张远程图片')
+  })
 })
 
 // ---------------------------------------------------------------------------

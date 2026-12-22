@@ -266,13 +266,35 @@ describe('buildExportDocument 变量值防御', () => {
     expect(doc.html).not.toContain('--bad:')
   })
   it('</style><script> 注入（无花括号形态）→ 最终零脚本断言拦截 E_EXPORT_BAD_REQUEST', () => {
-    // 无花括号不会触发逐变量丢弃，但拼入文档后触发最终 <script> 断言（深防御兜底）
+    // B-P2-1（终审 R2）：值形态白名单单点复用 theme-snapshot —— 无花括号的
+    // 逃逸形态同样不匹配白名单，在入口即被丢弃（不再依赖最终断言兜底）。
     const hostile = intent({
       style: { ...intent().style, cssVars: { '--ok': '#ffffff', '--bad': "red;</style><script>alert(1)</script><style>" } },
     })
-    expect(() => buildExportDocument(hostile, dataUri)).toThrow(
-      expect.objectContaining({ code: 'E_EXPORT_BAD_REQUEST' }),
-    )
+    const doc = buildExportDocument(hostile, dataUri)
+    expect(doc.html).toContain('--ok:#ffffff;')
+    expect(doc.html).not.toContain('--bad:')
+    expect(doc.html).not.toContain('</style><script>')
+  })
+  it('白名单外的全部逃逸形态（含 </style><script>）逐值丢弃，输出零注入片段（B-P2-1）', () => {
+    const hostile = intent({
+      style: {
+        ...intent().style,
+        cssVars: {
+          '--ok': '#ffffff',
+          '--bad-escape': "red;</style><script>alert(1)</script><style>",
+          '--bad-brace': 'url(x)}y{',
+          '--bad-url': 'url(javascript:alert(2))',
+        },
+      },
+    })
+    const doc = buildExportDocument(hostile, dataUri)
+    expect(doc.html).toContain('--ok:#ffffff;')
+    expect(doc.html).not.toContain('--bad-escape:')
+    expect(doc.html).not.toContain('--bad-brace:')
+    expect(doc.html).not.toContain('--bad-url:')
+    expect(doc.html).not.toContain('</style><script>')
+    expect(doc.html).not.toContain('javascript:')
   })
   it('非 `--` 开头的键被丢弃', () => {
     const mixed = intent({ style: { ...intent().style, cssVars: { '--ok': '#fff', evil: '1' } } })

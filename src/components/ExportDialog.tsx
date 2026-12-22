@@ -222,7 +222,11 @@ export default function ExportDialog(props: ExportDialogProps) {
     const chars = text.length
     const diagrams = (text.match(/^[ \t]{0,3}```mermaid/gm) ?? []).length
     const images = (text.match(/!\[[^\]]*\]\([^)]+\)/g) ?? []).length
-    const remoteImages = (text.match(/!\[[^\]]*\]\(\s*(?:https?:\/\/)[^)]+\)/g) ?? []).length
+    // B-P2-5 (final review R2): raw HTML <img> tags with remote srcs count too
+    // (gi flag covers <IMG SRC=...>); data: / relative srcs never match.
+    const remoteImages =
+      (text.match(/!\[[^\]]*\]\(\s*(?:https?:\/\/)[^)]+\)/g) ?? []).length +
+      (text.match(/<img[^>]+src\s*=\s*["']?https?:/gi) ?? []).length
     const mathTokens = countMathTokens(text)
     return { chars, diagrams, images, remoteImages, mathTokens, size: estimateExport({ chars, images, diagrams }) }
   }, [text])

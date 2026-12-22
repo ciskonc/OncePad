@@ -36,6 +36,8 @@ interface CallRecord {
   atomicBytes: Uint8Array | null
   dialogOpts: Record<string, unknown> | null
   bundleHtml: string | null
+  singleHtml: string | null
+  renderPdfHtml: string | null
 }
 
 let dir: string
@@ -92,6 +94,8 @@ function setup(over: Partial<ExportIpcEnv> = {}): void {
     atomicBytes: null,
     dialogOpts: null,
     bundleHtml: null,
+    singleHtml: null,
+    renderPdfHtml: null,
   }
   writtenFiles = new Map()
   trusted = true
@@ -124,6 +128,7 @@ function setup(over: Partial<ExportIpcEnv> = {}): void {
     writeSingleHtml: async (o) => {
       calls.writeSingle += 1
       calls.order.push('writeSingle')
+      calls.singleHtml = o.html
       return { fileName: `${o.baseName}.html` }
     },
     writeBundle: async (o) => {
@@ -133,9 +138,10 @@ function setup(over: Partial<ExportIpcEnv> = {}): void {
       calls.bundleHtml = o.html
       return { fileName: `${o.baseName}.html` }
     },
-    renderPdf: async () => {
+    renderPdf: async (input) => {
       calls.renderPdf += 1
       calls.order.push('renderPdf')
+      calls.renderPdfHtml = input.html
       return new Uint8Array(Buffer.from('PDFX'))
     },
     log: (line) => {
@@ -441,5 +447,32 @@ describe('终审 R1 修复（A-P2-1 / A-P2-4）', () => {
     req.intent.stats = { ...req.intent.stats, diagrams: 5 }
     await resultOf(invoke(req))
     expect(logs[0]).toMatch(/^\[export\] fmt=html-single mode=theme bytes=\d+ imgs=1 diag=5 ms=\d+ code=ok$/)
+  })
+})
+
+describe('终审 R2 修复（B-P2-1：pageCss 不信任渲染层）', () => {
+  it('pdf：产物 @page 规则由 pdf 选项重建，渲染层注入的 pageCss 整体失效', async () => {
+    setup()
+    savePath = path.join(dir, 'doc.pdf')
+    const req = makeRequest({
+      target: { kind: 'pdf', pdf: { paper: 'Letter', landscape: true, headerFooter: false, outline: false } },
+    })
+    req.intent.style.pageCss = '@page { size: A4 portrait; } </style><script>alert(1)</script><style>@page{}</style>'
+    await resultOf(invoke(req))
+    expect(calls.renderPdfHtml).not.toBeNull()
+    expect(calls.renderPdfHtml).toContain('@page { size: Letter landscape; margin: 18mm 16mm; }')
+    expect(calls.renderPdfHtml).not.toContain('</style><script>')
+    expect(calls.renderPdfHtml).not.toContain('size: A4 portrait')
+    expect(calls.renderPdfHtml!.split('@page')).toHaveLength(2)
+  })
+
+  it('html-single：非 PDF 形态 pageCss 置空，注入内容不进产物', async () => {
+    setup()
+    const req = makeRequest()
+    req.intent.style.pageCss = '@page { size: A4 portrait; } </style><script>alert(1)</script>'
+    await resultOf(invoke(req))
+    expect(calls.singleHtml).not.toBeNull()
+    expect(calls.singleHtml).not.toContain('@page')
+    expect(calls.singleHtml).not.toContain('</style><script>')
   })
 })

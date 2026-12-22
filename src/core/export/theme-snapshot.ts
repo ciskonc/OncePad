@@ -33,7 +33,9 @@ export interface ThemeSnapshotTarget {
  * 透明与 currentcolor 是关键字非色值（M1 收尾决策）；命名色收敛到导出链路
  * 实际用到的集合（SEMANTIC_VARS 只含 white）。
  */
-const VALUE_WHITELIST_RE =
+// B-P2-1（终审 R2）：导出复用（document.buildRootVarsCss 消费同一正则，
+// 单点真源，避免两份白名单漂移）。
+export const VALUE_WHITELIST_RE =
   /^#[0-9a-f]{3,8}$|^rgba?\([^()]*\)$|^hsla?\([^()]*\)$|^white$|^black$|^transparent$|^currentcolor$/i
 
 /** 语义色层全量快照（mode 对应值；与 semanticVarsFor 的差异见文件头注释） */

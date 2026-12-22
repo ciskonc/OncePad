@@ -281,7 +281,10 @@ export async function buildExportPlan(text: string, deps: PlanDeps, opts: PlanOp
     el.removeAttribute('data-math-idx')
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase()
-      const value = attr.value.trim().toLowerCase()
+      // B-P2-2 (final review R2): strip tabs / CR / LF before the prefix test --
+      // "jav\tascript:" and "java\nscript:" are browsers-equal to "javascript:"
+      // but slip past a plain startsWith check.
+      const value = attr.value.replace(/[\t\r\n]/g, '').trim().toLowerCase()
       if (name.startsWith('on') || value.startsWith('javascript:') || value.startsWith('data:text/html')) {
         el.removeAttribute(attr.name)
         hygieneHits++

@@ -283,6 +283,21 @@ describe('strip and hygiene', () => {
     const fallbackNotice = intent.notices.find((n) => n.kind === 'render-fallback')
     expect(fallbackNotice?.count).toBe(4) // 1 script + onclick + javascript: + data:text/html
   })
+
+  it('tab/newline-obfuscated javascript: and data:text/html values are stripped too (B-P2-2)', async () => {
+    const dirty =
+      '<a href="jav\tascript:alert(3)">t1</a>' +
+      '<a href="java\nscript:alert(4)">t2</a>' +
+      '<a href=" data:\ttext/html;base64,AA">t3</a>'
+    const h = makeDeps({ requestSyntax: async () => syntaxResult(dirty) })
+    const intent = await buildExportPlan('t', h.deps, baseOpts)
+    expect(intent.bodyHtml).not.toContain('jav\tascript:')
+    expect(intent.bodyHtml).not.toContain('java\nscript:')
+    expect(intent.bodyHtml).not.toContain('data:\ttext/html')
+    expect(intent.bodyHtml).not.toContain('href')
+    const fallbackNotice = intent.notices.find((n) => n.kind === 'render-fallback')
+    expect(fallbackNotice?.count).toBe(3)
+  })
 })
 
 // ---------------------------------------------------------------------------
