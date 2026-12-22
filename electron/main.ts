@@ -2,11 +2,19 @@ import { app, BrowserWindow, globalShortcut, ipcMain, clipboard, dialog, Menu, T
 import path from 'node:path'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
-import { exec } from 'node:child_process'
+import { exec, execFile } from 'node:child_process'
+import os from 'node:os'
 import fontList from 'font-list'
 // ★ M0a 审查 P1-2：跨进程结果码（§3.3 / §14）—— 渲染层不再与主进程用中文字面量耦合
 //   （core/ 位于 src/src/core/，主进程入口在 src/electron/，故路径为 ../src/core/…）
 import { ResultCode } from '../src/core/model/result-codes'
+// ★ M7 D-M7-08 新增码（本轮回报码表；合入时可提升至 core/result-codes.ts）：
+//   E_WINDOW_NOT_FOUND —— 目标窗口不存在（save-file-as 无发起窗口时）
+//   E_INTERNAL_ERROR  —— 未分类主进程内部错误（替代向渲染层透传 String(err)）
+const M7ResultCode = {
+  WINDOW_NOT_FOUND: 'E_WINDOW_NOT_FOUND',
+  INTERNAL_ERROR: 'E_INTERNAL_ERROR',
+} as const
 // ★ M0b：平台端口实现 + CSP 注入 + schema 校验器 + 保真元数据契约
 //   （设计书 §3.1 platform/electron / §9.3 保真保存 / §10.5 CSP / §3.3 schema 校验）
 import { createFsPort } from '../src/platform/electron/fs-port'
@@ -49,6 +57,23 @@ import { decode, roundTripOk } from '../src/platform/electron/file-codec'
 import { migrateHistoryToNotes as runMigrateHistoryToNotes } from '../src/platform/electron/migration'
 import { wcoFallbackFor } from '../src/core/theme/schemes'
 import { TAG_COLOR_PRESETS, DEFAULT_TAG_COLOR } from '../src/core/theme/note-colors'
+// ★ M7：文件关联域 —— 分组定义（英文兜底文案 / Linux MIME 映射）、win32 注册表
+//   逻辑（自本文件内联段抽取，行为不变）、Linux mimeapps/.desktop、os 域 IPC
+//   纯分派器、快捷键注册守卫（D-M7-10/11/12/12b/12c）。
+import { FILE_ASSOCIATION_GROUPS } from '../src/platform/electron/file-association/types'
+import { setWin32Group, clearWin32Associations } from '../src/platform/electron/file-association/win32'
+import { createLinuxAdapter } from '../src/platform/electron/file-association/linux'
+import {
+  getFileAssociationGroupStates,
+  setFileAssociationGroupState,
+  clearAllFileAssociations,
+  buildRuntimeStatus,
+  type FileAssociationIpcDeps,
+  type FileAssociationAdapter,
+} from '../src/platform/electron/file-association/ipc-file-association'
+import { registerShortcutWithGuard } from '../src/platform/electron/file-association/shortcut-guard'
+// ★ M7：主进程原生对话框 / 菜单文案（D-M7-07，主进程唯一用户语言数据文件）
+import { createNativeT } from './native-i18n'
 
 process.env.DIST = path.join(__dirname, '../dist-renderer')
 
@@ -97,6 +122,16 @@ const configPath = path.join(app.getPath('userData'), 'config.json')
 //   全部设置类配置读写经此端口；写入由 validateAppConfig 做门禁。
 const configStore: ConfigStore = createConfigStore({ configPath })
 const historyPath = path.join(app.getPath('userData'), 'history.json')
+
+// ★ M7：原生文案查表（每次现读 config.language；切换语言后新建的菜单 / 对话框
+//   即刻生效。托盘菜单为创建时快照，登记为已知限制）。
+const nativeT = createNativeT(() => {
+  try {
+    return configStore.readConfig().language
+  } catch {
+    return 'zh-CN'
+  }
+})
 
 // ===== 笔记存储路径（Task 1 新增） =====
 const notesDir = path.join(app.getPath('userData'), 'notes')
@@ -175,12 +210,12 @@ function recalcAllDraftExpiry(days: number): void {
       entry.expiresAt = newExpiresAt
       updated = true
     } catch (e) {
-      console.error(`更新草稿 ${entry.id} 的 expiresAt 失败:`, e)
+      console.error(`failed to update expiresAt for draft ${entry.id}:`, e)
     }
   }
   if (updated) {
     saveNoteIndex(index)
-    console.log(`TTL 变更为 ${days} 天，已更新所有草稿的 expiresAt`)
+    console.log(`draftTtlDays set to ${days}; recalculated expiresAt for all drafts`)
   }
 }
 
@@ -219,7 +254,7 @@ function saveRecentFiles(entries: RecentFileEntry[]) {
   try {
     fs.writeFileSync(recentFilesPath, JSON.stringify(entries, null, 2))
   } catch (e) {
-    console.error('保存 recent-files.json 失败:', e)
+  console.error('failed to save recent-files.json:', e)
   }
 }
 
@@ -269,7 +304,7 @@ function installFileWatcher(windowId: number, filePath: string) {
       ignoreUntilMs: 0,
     })
   } catch (e) {
-    console.error('安装文件监视器失败:', e)
+  console.error('failed to install file watcher:', e)
   }
 }
 
@@ -362,56 +397,9 @@ interface NoteQuery {
   searchKeyword?: string
 }
 
-// ===== v1.2.0 P0-B：可选文件关联分组配置 =====
-// 默认关联的 8 个后缀（.md/.markdown/.txt/.text/.log/.json/.yml/.yaml）通过 package.json
-// fileAssociations 静态注册（安装时写入注册表）。
-// 以下分组为"可选关联"，用户在设置面板"文件关联"子标签中手动开启后动态注册到 Windows 注册表。
-// 注意：.bat/.cmd 不在任何分组中，永远不接管（用户右键"打开方式"选择 OncePad 时仍可正常编辑）。
-interface FileAssociationGroup {
-  id: string
-  name: string
-  description: string
-  exts: string[]
-  progId: string  // 动态注册时写入注册表的 ProgID
-}
-
-const FILE_ASSOCIATION_GROUPS: FileAssociationGroup[] = [
-  {
-    id: 'webCode',
-    name: 'Web 代码',
-    description: 'HTML / CSS / XML / SVG / Vue / Svelte 等标记和样式文件',
-    exts: ['html', 'htm', 'xml', 'svg', 'vue', 'svelte', 'css', 'scss', 'sass', 'less'],
-    progId: 'OncePad.WebCode',
-  },
-  {
-    id: 'sourceCode',
-    name: '通用代码',
-    description: 'JavaScript / TypeScript / Python / Java / C++ 等编程语言源代码',
-    exts: ['js', 'ts', 'jsx', 'tsx', 'mjs', 'cjs', 'py', 'rb', 'php', 'java', 'c', 'cpp', 'h', 'hpp', 'cs', 'go', 'rs', 'swift', 'kt', 'scala', 'clj', 'ex', 'exs'],
-    progId: 'OncePad.SourceCode2',
-  },
-  {
-    id: 'configExt',
-    name: '扩展配置文件',
-    description: 'TOML / INI / Conf 等配置文件（JSON / YML / YAML 已默认关联）',
-    exts: ['toml', 'ini', 'conf', 'cfg', 'properties'],
-    progId: 'OncePad.ConfigExt',
-  },
-  {
-    id: 'data',
-    name: '数据文件',
-    description: 'CSV / TSV / SQL 等数据文件',
-    exts: ['csv', 'tsv', 'sql'],
-    progId: 'OncePad.DataFile',
-  },
-  {
-    id: 'script',
-    name: '脚本文件',
-    description: 'Shell / PowerShell 脚本（不含 .bat / .cmd，避免影响系统批处理）',
-    exts: ['sh', 'bash', 'zsh', 'fish', 'ps1'],
-    progId: 'OncePad.ScriptFile',
-  },
-]
+// ===== v1.2.0 P0-B / M7：可选文件关联分组 =====
+// 分组定义已抽取至 platform/electron/file-association/types.ts（英文兜底文案 +
+// Linux MIME 映射，D-M7-12b / 12c）；main.ts 只做装配与 IPC 注册。
 
 // 辅助函数：执行系统命令并返回 Promise（windowsHide 避免弹出 cmd 窗口）
 function execAsync(cmd: string): Promise<string> {
@@ -421,6 +409,45 @@ function execAsync(cmd: string): Promise<string> {
       else resolve(stdout)
     })
   })
+}
+
+// ★ M7：文件关联平台适配器（win32 = 注册表；linux = mimeapps/.desktop）。
+//   dev 模式跳过、平台分派、错误枚举化都在 ipc-file-association 分派器内。
+const win32Adapter: FileAssociationAdapter = {
+  setGroup: (group, enabled) =>
+    setWin32Group({ exec: (cmd) => execAsync(cmd), exePath: process.execPath }, group, enabled),
+  clearAll: () =>
+    clearWin32Associations({ exec: (cmd) => execAsync(cmd), exePath: process.execPath }, FILE_ASSOCIATION_GROUPS),
+}
+const linuxAdapter = createLinuxAdapter({
+  fs,
+  homedir: () => os.homedir(),
+  env: process.env,
+  execPath: process.execPath,
+  runTool: (cmd, args) =>
+    new Promise((resolve, reject) => {
+      execFile(cmd, args, (err) => (err ? reject(err) : resolve()))
+    }),
+  log: (line) => writeErrorLog('INFO', line),
+})
+
+const fileAssocDeps: FileAssociationIpcDeps = {
+  platform: process.platform,
+  isDev: !!VITE_DEV_SERVER_URL,
+  readEnabled: () => {
+    try {
+      return configStore.readConfig().fileAssociationGroups || []
+    } catch {
+      return []
+    }
+  },
+  writeEnabled: (ids) => {
+    const config = configStore.readConfig()
+    config.fileAssociationGroups = ids
+    configStore.writeConfig(config)
+  },
+  adapters: { win32: win32Adapter, linux: linuxAdapter },
+  log: (line) => writeErrorLog('WARN', line),
 }
 
 function loadHistory(): HistoryEntry[] {
@@ -454,7 +481,7 @@ function initNotesDir() {
       const defaultWorkspaces: Workspace[] = [
         {
           id: 'default',
-          name: '默认工作区',
+          name: 'Default Workspace',
           icon: '📝',
           createdAt: new Date().toISOString(),
         },
@@ -473,7 +500,7 @@ function initNotesDir() {
       saveTrashIndex([])
     }
   } catch (e) {
-    console.error('初始化 notes 目录失败:', e)
+    console.error('failed to initialize notes dir:', e)
   }
 }
 
@@ -484,7 +511,7 @@ function loadNoteIndex(): NoteIndexEntry[] {
       return JSON.parse(fs.readFileSync(indexPath, 'utf-8'))
     }
   } catch (e) {
-    console.error('读取笔记索引失败:', e)
+    console.error('failed to read notes index:', e)
   }
   return []
 }
@@ -494,7 +521,7 @@ function saveNoteIndex(index: NoteIndexEntry[]) {
   try {
     fs.writeFileSync(indexPath, JSON.stringify(index, null, 2))
   } catch (e) {
-    console.error('写入笔记索引失败:', e)
+    console.error('failed to write notes index:', e)
   }
 }
 
@@ -502,7 +529,7 @@ function saveNoteIndex(index: NoteIndexEntry[]) {
 function loadNote(id: string): Note | null {
   // 安全校验：id 必须是合法的 UUID 格式，防止路径遍历攻击
   if (!isValidNoteId(id)) {
-    console.error(`非法笔记 ID: ${id}`)
+  console.error(`invalid note id: ${id}`)
     return null
   }
   try {
@@ -511,7 +538,7 @@ function loadNote(id: string): Note | null {
       return JSON.parse(fs.readFileSync(notePath, 'utf-8'))
     }
   } catch (e) {
-    console.error(`读取笔记 ${id} 失败:`, e)
+  console.error(`failed to read note ${id}:`, e)
   }
   return null
 }
@@ -520,7 +547,7 @@ function loadNote(id: string): Note | null {
 function saveNote(note: Note) {
   // 安全校验：note.id 必须是合法的 UUID 格式，防止路径遍历攻击
   if (!isValidNoteId(note.id)) {
-    console.error(`非法笔记 ID: ${note.id}`)
+  console.error(`invalid note id: ${note.id}`)
     return
   }
   try {
@@ -547,7 +574,7 @@ function saveNote(note: Note) {
     }
     saveNoteIndex(index)
   } catch (e) {
-    console.error(`保存笔记 ${note.id} 失败:`, e)
+  console.error(`failed to save note ${note.id}:`, e)
   }
 }
 
@@ -555,7 +582,7 @@ function saveNote(note: Note) {
 function deleteNote(id: string) {
   // 安全校验：id 必须是合法的 UUID 格式，防止路径遍历攻击
   if (!isValidNoteId(id)) {
-    console.error(`非法笔记 ID: ${id}`)
+  console.error(`invalid note id: ${id}`)
     return
   }
   // 回收站机制：删除笔记时移入回收站而非直接删除，24 小时后自动永久清理
@@ -572,7 +599,7 @@ function deleteNote(id: string) {
         saveNoteIndex(newIndex)
       }
     } catch (e) {
-      console.error(`删除笔记 ${id} 失败:`, e)
+  console.error(`failed to delete note ${id}:`, e)
     }
   }
 }
@@ -584,7 +611,7 @@ function loadWorkspaces(): Workspace[] {
       return JSON.parse(fs.readFileSync(workspacesPath, 'utf-8'))
     }
   } catch (e) {
-    console.error('读取工作区失败:', e)
+  console.error('failed to read workspaces:', e)
   }
   return []
 }
@@ -594,7 +621,7 @@ function saveWorkspaces(workspaces: Workspace[]) {
   try {
     fs.writeFileSync(workspacesPath, JSON.stringify(workspaces, null, 2))
   } catch (e) {
-    console.error('写入工作区失败:', e)
+  console.error('failed to write workspaces:', e)
   }
 }
 
@@ -606,7 +633,7 @@ function loadTags(): Tag[] {
       return tags
     }
   } catch (e) {
-    console.error('读取标签失败:', e)
+  console.error('failed to read tags:', e)
   }
   return []
 }
@@ -633,7 +660,7 @@ function saveTags(tags: Tag[]) {
   try {
     fs.writeFileSync(tagsPath, JSON.stringify(tags, null, 2))
   } catch (e) {
-    console.error('写入标签失败:', e)
+  console.error('failed to write tags:', e)
   }
 }
 
@@ -646,7 +673,7 @@ function loadTrashIndex(): TrashNoteEntry[] {
       return JSON.parse(fs.readFileSync(trashIndexPath, 'utf-8'))
     }
   } catch (e) {
-    console.error('读取回收站索引失败:', e)
+  console.error('failed to read trash index:', e)
   }
   return []
 }
@@ -656,14 +683,14 @@ function saveTrashIndex(trash: TrashNoteEntry[]) {
   try {
     fs.writeFileSync(trashIndexPath, JSON.stringify(trash, null, 2))
   } catch (e) {
-    console.error('写入回收站索引失败:', e)
+  console.error('failed to write trash index:', e)
   }
 }
 
 // 将笔记移入回收站：移动 {id}.json 到 trash/，在 trash/index.json 添加条目
 function moveNoteToTrash(id: string): boolean {
   if (!isValidNoteId(id)) {
-    console.error(`非法笔记 ID: ${id}`)
+  console.error(`invalid note id: ${id}`)
     return false
   }
   try {
@@ -700,7 +727,7 @@ function moveNoteToTrash(id: string): boolean {
     }
     return true
   } catch (e) {
-    console.error(`移入回收站失败 ${id}:`, e)
+  console.error(`failed to move note to trash ${id}:`, e)
     return false
   }
 }
@@ -708,7 +735,7 @@ function moveNoteToTrash(id: string): boolean {
 // 从回收站恢复笔记：将 {id}.json 移回 notes/，重建索引条目，从 trash/index.json 移除
 function restoreNoteFromTrash(id: string): boolean {
   if (!isValidNoteId(id)) {
-    console.error(`非法笔记 ID: ${id}`)
+  console.error(`invalid note id: ${id}`)
     return false
   }
   try {
@@ -748,7 +775,7 @@ function restoreNoteFromTrash(id: string): boolean {
     }
     return true
   } catch (e) {
-    console.error(`从回收站恢复失败 ${id}:`, e)
+  console.error(`failed to restore note from trash ${id}:`, e)
     return false
   }
 }
@@ -756,7 +783,7 @@ function restoreNoteFromTrash(id: string): boolean {
 // 永久删除回收站中的笔记：删除 trash/{id}.json，从 trash/index.json 移除
 function permanentlyDeleteNote(id: string): boolean {
   if (!isValidNoteId(id)) {
-    console.error(`非法笔记 ID: ${id}`)
+  console.error(`invalid note id: ${id}`)
     return false
   }
   try {
@@ -771,7 +798,7 @@ function permanentlyDeleteNote(id: string): boolean {
     }
     return true
   } catch (e) {
-    console.error(`永久删除失败 ${id}:`, e)
+  console.error(`failed to permanently delete ${id}:`, e)
     return false
   }
 }
@@ -787,7 +814,7 @@ function emptyTrash(): boolean {
     saveTrashIndex([])
     return true
   } catch (e) {
-    console.error('清空回收站失败:', e)
+  console.error('failed to empty trash:', e)
     return false
   }
 }
@@ -812,7 +839,7 @@ function migrateFromOldAppName() {
 
     // 仅在旧路径存在且新路径无笔记时执行文件迁移
     if (oldPathExists && newNotesCount === 0) {
-      console.log(`[OncePad] 检测到旧应用数据目录: ${oldUserDataPath}，开始迁移到 ${newUserDataPath}`)
+  console.log(`[OncePad] legacy app data dir detected: ${oldUserDataPath}; migrating to ${newUserDataPath}`)
 
       // 需要迁移的用户数据文件清单
       const filesToMigrate = [
@@ -834,9 +861,9 @@ function migrateFromOldAppName() {
         try {
           // 用户数据文件：旧路径存在则覆盖新路径（旧路径是用户真实数据）
           fs.copyFileSync(srcFile, dstFile)
-          console.log(`[OncePad] 迁移文件: ${fileName}`)
+  console.log(`[OncePad] migrating file: ${fileName}`)
         } catch (e) {
-          console.error(`[OncePad] 迁移文件失败 ${fileName}:`, e)
+  console.error(`[OncePad] failed to migrate file ${fileName}:`, e)
         }
       }
 
@@ -850,9 +877,9 @@ function migrateFromOldAppName() {
             fs.mkdirSync(dstDir, { recursive: true })
           }
           copyDirRecursive(srcDir, dstDir)
-          console.log(`[OncePad] 迁移目录: ${dirName}/`)
+  console.log(`[OncePad] migrating dir: ${dirName}/`)
         } catch (e) {
-          console.error(`[OncePad] 迁移目录失败 ${dirName}/:`, e)
+  console.error(`[OncePad] failed to migrate dir ${dirName}/:`, e)
         }
       }
 
@@ -862,7 +889,7 @@ function migrateFromOldAppName() {
         fs.writeFileSync(migrationMark, new Date().toISOString())
       } catch {}
 
-      console.log('[OncePad] 数据迁移完成')
+  console.log('[OncePad] data migration finished')
     }
 
     // 始终校验并修复 index.json：扫描 notes/ 目录所有笔记文件，重建索引
@@ -874,7 +901,7 @@ function migrateFromOldAppName() {
         const currentIndex = loadNoteIndex()
         // 笔记文件数与索引条目数不匹配时重建
         if (noteFiles.length !== currentIndex.length) {
-          console.log(`[OncePad] 检测到 index.json 不一致（文件 ${noteFiles.length} 个，索引 ${currentIndex.length} 条），开始重建`)
+  console.log(`[OncePad] index.json out of sync (files ${noteFiles.length}, index ${currentIndex.length}); rebuilding`)
           const rebuiltIndex: NoteIndexEntry[] = []
           for (const file of noteFiles) {
             try {
@@ -892,18 +919,18 @@ function migrateFromOldAppName() {
                 pinned: note.pinned === true ? true : undefined,
               })
             } catch (e) {
-              console.error(`[OncePad] 重建索引时读取笔记失败 ${file}:`, e)
+  console.error(`[OncePad] failed to read note while rebuilding index ${file}:`, e)
             }
           }
           saveNoteIndex(rebuiltIndex)
-          console.log(`[OncePad] 重建 notes/index.json 完成，共 ${rebuiltIndex.length} 条笔记`)
+  console.log(`[OncePad] notes/index.json rebuilt with ${rebuiltIndex.length} notes`)
         }
       } catch (e) {
-        console.error('[OncePad] 重建 notes/index.json 失败:', e)
+  console.error('[OncePad] failed to rebuild notes/index.json:', e)
       }
     }
   } catch (e) {
-    console.error('[OncePad] 数据迁移失败:', e)
+  console.error('[OncePad] data migration failed:', e)
     // 迁移失败不阻塞应用启动，用户可手动迁移
   }
 }
@@ -948,9 +975,9 @@ function migrateHistoryToNotes() {
     initNotesDir,
     // 日志文案由主进程提供（platform/ 层保持零硬编码中文，遵循架构门禁 ③）；
     // 文案与迁移函数原实现逐字一致，运行时输出不变。
-    onMigrated: (count) => console.log(`迁移完成：共迁移 ${count} 条历史记录到 notes/`),
-    onIndexRebuildItemFailed: (file, err) => console.error(`迁移重建索引时读取 ${file} 失败:`, err),
-    onMigrationFailed: (err) => console.error('迁移 history.json 到 notes/ 失败:', err),
+onMigrated: (count) => console.log(`migration done: moved ${count} history records to notes/`),
+onIndexRebuildItemFailed: (file, err) => console.error(`failed to read note while rebuilding index ${file}:`, err),
+onMigrationFailed: (err) => console.error('failed to migrate history.json to notes/:', err),
   })
 }
 
@@ -977,13 +1004,13 @@ function cleanupExpiredNotes() {
         for (const id of expiredIds) {
           moveNoteToTrash(id)
         }
-        console.log(`清理过期草稿：共移入回收站 ${expiredIds.length} 条`)
+  console.log(`expired drafts cleaned: moved ${expiredIds.length} to trash`)
       }
     }
     // 清理回收站中超过 24 小时的条目（永久删除）
     cleanupExpiredTrash()
   } catch (e) {
-    console.error('清理过期草稿失败:', e)
+  console.error('failed to clean expired drafts:', e)
   }
 }
 
@@ -1009,15 +1036,15 @@ function cleanupExpiredTrash() {
           fs.unlinkSync(trashNotePath)
         }
       } catch (e) {
-        console.error(`清理回收站 ${id} 文件失败:`, e)
+  console.error(`failed to clean trash file ${id}:`, e)
       }
     }
     // 从 trash/index.json 中移除
     const newTrashIndex = trashIndex.filter(e => !expiredIds.includes(e.id))
     saveTrashIndex(newTrashIndex)
-    console.log(`清理回收站：共永久删除 ${expiredIds.length} 条`)
+  console.log(`trash cleaned: permanently deleted ${expiredIds.length}`)
   } catch (e) {
-    console.error('清理回收站失败:', e)
+  console.error('failed to clean trash:', e)
   }
 }
 
@@ -1163,7 +1190,7 @@ function probeFileMeta(filePath: string): FileMeta | null {
 function loadFileToNewWindow(filePath: string) {
   const resolved = validateFilePath(filePath)
   if (!resolved) {
-    console.error('文件路径无效或不存在:', filePath)
+  console.error('file path invalid or does not exist')
     return
   }
   const config = configStore.readConfig()
@@ -1205,7 +1232,7 @@ function createTray() {
   // 右键菜单：显示窗口 / 新建笔记 / 退出
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: '显示窗口',
+      label: nativeT('native.tray.showWindow'),
       click: () => {
         // 显示第一个可见窗口，或恢复第一个隐藏窗口
         const wins = Array.from(windows.values())
@@ -1223,14 +1250,14 @@ function createTray() {
       },
     },
     {
-      label: '新建笔记',
+      label: nativeT('native.tray.newNote'),
       click: () => {
         createWindow(configStore.readConfig())
       },
     },
     { type: 'separator' },
     {
-      label: '退出',
+      label: nativeT('native.tray.quit'),
       click: () => {
         // 销毁托盘并退出应用
         if (tray) {
@@ -1420,11 +1447,11 @@ function createWindow(config: Config, filePath?: string) {
       writeErrorLog('ERROR', `context-menu: clipboard.readText failed: ${err}`)
     }
     const menu = Menu.buildFromTemplate([
-      { label: '剪切', role: 'cut', enabled: Boolean(hasSelection) && params.editFlags.canCut },
-      { label: '复制', role: 'copy', enabled: Boolean(hasSelection) && params.editFlags.canCopy },
-      { label: '粘贴', role: 'paste', enabled: hasClipboard && params.editFlags.canPaste },
+      { label: nativeT('native.contextMenu.cut'), role: 'cut', enabled: Boolean(hasSelection) && params.editFlags.canCut },
+      { label: nativeT('native.contextMenu.copy'), role: 'copy', enabled: Boolean(hasSelection) && params.editFlags.canCopy },
+      { label: nativeT('native.contextMenu.paste'), role: 'paste', enabled: hasClipboard && params.editFlags.canPaste },
       { type: 'separator' },
-      { label: '全选', role: 'selectAll', enabled: params.editFlags.canSelectAll },
+      { label: nativeT('native.contextMenu.selectAll'), role: 'selectAll', enabled: params.editFlags.canSelectAll },
     ])
     menu.popup({ window: newWin })
   })
@@ -1554,17 +1581,42 @@ function saveTextToHistory(text: string) {
   saveHistory(history)
 }
 
+// ★ M7 D-M7-10：快捷键注册守卫（抽出纯函数 registerShortcutWithGuard）。
+//   globalShortcut.register 返回 false 或抛错都视为失败并回退默认键；两次都
+//   失败 → 日志 [shortcut] register-failed accelerator=<key>（只记按键组合）
+//   + 运行态 shortcutRegistrationFailed（经 get-runtime-status 暴露）；注册
+//   成功（含回退成功）清除失败态。
+let shortcutRegistrationFailed = false
+let shortcutAccelerator = ''
+
 function registerShortcut(config: Config) {
-  globalShortcut.unregisterAll()
-  // v1.1.0：空字符串快捷键跳过注册（新建/复制默认为空）
-  if (!config.shortcut) return
-  try {
-    globalShortcut.register(config.shortcut, toggleWindow)
-  } catch {
-    // fallback 也使用 Alt+Q（不再用 Control+J）
-    try {
-      globalShortcut.register(DEFAULT_SHORTCUT, toggleWindow)
-    } catch {}
+  const outcome = registerShortcutWithGuard({
+    unregisterAll: () => globalShortcut.unregisterAll(),
+    register: (accelerator) => {
+      try {
+        return globalShortcut.register(accelerator, toggleWindow)
+      } catch {
+        return false
+      }
+    },
+    primary: config.shortcut,
+    fallback: DEFAULT_SHORTCUT,
+  })
+  // 空字符串 = 用户禁用（新建/复制默认为空），不注册也不置失败态
+  if (!outcome.attempted) {
+    shortcutAccelerator = ''
+    shortcutRegistrationFailed = false
+    return
+  }
+  shortcutAccelerator = outcome.accelerator
+  if (outcome.registered) {
+    shortcutRegistrationFailed = false
+    if (outcome.fallbackUsed) {
+      writeErrorLog('WARN', `[shortcut] register-failed accelerator=${outcome.accelerator} reason=fallback-used`)
+    }
+  } else {
+    shortcutRegistrationFailed = true
+    writeErrorLog('WARN', `[shortcut] register-failed accelerator=${outcome.accelerator}`)
   }
 }
 
@@ -1716,6 +1768,12 @@ app.whenReady().then(() => {
       }
     },
     applyLoginItem: (enabled, hidden) => {
+      // ★ M7 D-M7-11：平台守卫 —— 非 win32/darwin 一律 no-op（XDG autostart 登记
+      //   为后续项）；设置页经 get-runtime-status.supportsLoginItem 显示禁用态。
+      if (process.platform !== 'win32' && process.platform !== 'darwin') {
+        writeErrorLog('WARN', '[login-item] skipped reason=UNSUPPORTED_PLATFORM')
+        return
+      }
       // 调用 Electron 系统 API 设置登录项
       app.setLoginItemSettings({
         openAtLogin: enabled,
@@ -1916,10 +1974,14 @@ app.whenReady().then(() => {
       // confirm：弹窗询问用户
       const choice = await dialog.showMessageBox(win, {
         type: 'question',
-        title: '确认退出',
-        message: '这是最后一个窗口，确定要退出 OncePad 吗？',
-        detail: '选择"隐藏"将保留应用在后台运行，可通过快捷键重新唤出。',
-        buttons: ['隐藏到托盘', '退出应用', '取消'],
+        title: nativeT('native.closeConfirm.title'),
+        message: nativeT('native.closeConfirm.message'),
+        detail: nativeT('native.closeConfirm.detail'),
+        buttons: [
+          nativeT('native.closeConfirm.hide'),
+          nativeT('native.closeConfirm.quit'),
+          nativeT('native.closeConfirm.cancel'),
+        ],
         defaultId: 0,
         cancelId: 2,
       })
@@ -2089,77 +2151,32 @@ app.whenReady().then(() => {
 
 
 
-  // v1.2.0 P0-B：获取可选文件关联分组列表及当前启用状态
+  // ★ M7 D-M7-12b / 12c：获取可选文件关联分组（name / description 为英文兜底，
+  //   渲染层按 id 用 t() 本地化；Linux 附 linuxUnsupportedExts）。
   ipcMain.handle('get-file-association-groups', async () => {
-    const config = configStore.readConfig()
-    const enabledGroups = config.fileAssociationGroups || []
-    return FILE_ASSOCIATION_GROUPS.map(g => ({
-      id: g.id,
-      name: g.name,
-      description: g.description,
-      exts: g.exts,
-      enabled: enabledGroups.includes(g.id),
-    }))
+    return getFileAssociationGroupStates(fileAssocDeps)
   })
 
-  // v1.2.0 P0-B：设置文件关联分组（动态注册/注销 Windows 注册表）
-  // 仅 Windows 平台支持；开发模式下跳过注册表操作（exePath 指向 electron.exe 而非 OncePad.exe）
+  // ★ M7 D-M7-12：设置文件关联分组 —— 按平台分派（win32 注册表 / linux
+  //   mimeapps+.desktop / 其它平台 UNSUPPORTED_PLATFORM；dev 模式跳过实际写入）。
+  //   跨进程只返回枚举码，无中文 detail（D-M7-08）。
   ipcMain.handle('set-file-association-group', async (_event, groupId: string, enabled: boolean) => {
-    if (process.platform !== 'win32') {
-      return { success: false, error: ResultCode.UNSUPPORTED_PLATFORM, detail: '仅支持 Windows 平台' }
-    }
-    const group = FILE_ASSOCIATION_GROUPS.find(g => g.id === groupId)
-    if (!group) {
-      return { success: false, error: ResultCode.UNKNOWN_FILE_ASSOCIATION_GROUP, detail: `未知的文件关联分组: ${groupId}` }
-    }
+    return setFileAssociationGroupState(fileAssocDeps, groupId, enabled)
+  })
 
-    // 开发模式下跳过注册表操作（process.execPath 指向 electron.exe）
-    const isDev = !!VITE_DEV_SERVER_URL
-    if (isDev) {
-      // 仍然更新 config，以便用户在打包版中看到设置生效
-      const config = configStore.readConfig()
-      const groups = new Set(config.fileAssociationGroups || [])
-      if (enabled) groups.add(groupId)
-      else groups.delete(groupId)
-      config.fileAssociationGroups = Array.from(groups)
-      configStore.writeConfig(config)
-      return { success: true, dev: true }
-    }
+  // ★ M7：清除本应用拥有的全部文件关联（契约：不支持平台 no-op 成功；
+  //   dev 模式跳过实际清除）。
+  ipcMain.handle('clear-file-associations', async () => {
+    return clearAllFileAssociations(fileAssocDeps)
+  })
 
-    const exePath = process.execPath
-    try {
-      for (const ext of group.exts) {
-        if (enabled) {
-          // 注册关联：HKCU\Software\Classes\.ext → ProgID
-          await execAsync(`reg add "HKCU\\Software\\Classes\\.${ext}" /ve /d "${group.progId}" /f`)
-          // 注册 ProgID
-          await execAsync(`reg add "HKCU\\Software\\Classes\\${group.progId}" /ve /d "${group.name} 文件" /f`)
-          await execAsync(`reg add "HKCU\\Software\\Classes\\${group.progId}\\DefaultIcon" /ve /d "${exePath},0" /f`)
-          await execAsync(`reg add "HKCU\\Software\\Classes\\${group.progId}\\shell\\open\\command" /ve /d "\\"${exePath}\\" \\"%1\\"" /f`)
-        } else {
-          // 注销关联：仅当关联值指向当前 ProgID 时才删除（避免删除其他程序的关联）
-          try {
-            const output = await execAsync(`reg query "HKCU\\Software\\Classes\\.${ext}" /ve`)
-            if (output.includes(group.progId)) {
-              await execAsync(`reg delete "HKCU\\Software\\Classes\\.${ext}" /f`)
-            }
-          } catch {
-            // reg query 失败表示键不存在，无需删除
-          }
-        }
-      }
-      // 更新 config 持久化
-      const config = configStore.readConfig()
-      const groups = new Set(config.fileAssociationGroups || [])
-      if (enabled) groups.add(groupId)
-      else groups.delete(groupId)
-      config.fileAssociationGroups = Array.from(groups)
-      configStore.writeConfig(config)
-      return { success: true }
-    } catch (err) {
-      writeErrorLog('ERROR', `set-file-association-group failed (group=${groupId}, enabled=${enabled}): ${err}`)
-      return { success: false, error: String(err) }
-    }
+  // ★ M7 D-M7-10 / 11：运行态（快捷键注册失败态 / 平台能力）。
+  ipcMain.handle('get-runtime-status', () => {
+    return buildRuntimeStatus({
+      platform: process.platform,
+      shortcutRegistrationFailed,
+      shortcutAccelerator,
+    })
   })
 
 
@@ -2342,7 +2359,7 @@ app.whenReady().then(() => {
       // 路径安全校验
       const resolved = validateFilePath(filePath)
       if (!resolved) {
-        console.error('文件路径无效或不存在:', filePath)
+        console.error('file path invalid or does not exist')
         return null
       }
       const read = await fsPort.read(resolved)
@@ -2361,7 +2378,7 @@ app.whenReady().then(() => {
         filePath: resolved,
       }
     } catch (e) {
-      console.error('打开文件失败:', e)
+  console.error('open-file failed:', e)
       return null
     }
   })
@@ -2378,7 +2395,7 @@ app.whenReady().then(() => {
     try {
       const resolved = validateFilePath(filePath)
       if (!resolved) {
-        console.error('保存路径无效或文件不存在:', filePath)
+  console.error('save path invalid or file does not exist')
         return { success: false, error: 'INVALID_PATH' }
       }
       let writeMeta = meta
@@ -2394,14 +2411,14 @@ app.whenReady().then(() => {
       }
       const result = await fsPort.writeAtomic(resolved, content, writeMeta)
       if (!result.success) {
-        return { success: false, error: result.code ?? 'write failed' }
+        return { success: false, error: result.code ?? ResultCode.WRITE_FAILED }
       }
       const win = BrowserWindow.fromWebContents(event.sender)
       if (win) ignoreNextWatcherEvent(win.id, resolved)
       return { success: true }
     } catch (e) {
-      console.error('保存文件失败:', e)
-      return { success: false, error: String(e) }
+    console.error('save-file failed:', e)
+    return { success: false, error: M7ResultCode.INTERNAL_ERROR }
     }
   })
 
@@ -2453,7 +2470,7 @@ app.whenReady().then(() => {
         mtimeMs: read.mtimeMs,
       }
     } catch (e) {
-      return { success: false, error: String(e) }
+      return { success: false, error: M7ResultCode.INTERNAL_ERROR }
     }
   })
 
@@ -2462,12 +2479,12 @@ app.whenReady().then(() => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win) return null
     const result = await dialog.showOpenDialog(win, {
-      title: '打开文件',
+      title: nativeT('native.openDialog.title'),
       filters: [
-        { name: '常用文本', extensions: ['md', 'markdown', 'txt', 'text', 'log'] },
-        { name: '代码文件', extensions: ['js', 'ts', 'jsx', 'tsx', 'json', 'css', 'html', 'xml', 'py', 'java', 'c', 'cpp', 'go', 'rs', 'sh', 'bat', 'ps1'] },
-        { name: '配置文件', extensions: ['yml', 'yaml', 'toml', 'ini', 'conf', 'cfg', 'env', 'properties'] },
-        { name: '所有文件', extensions: ['*'] },
+        { name: nativeT('native.filters.commonText'), extensions: ['md', 'markdown', 'txt', 'text', 'log'] },
+        { name: nativeT('native.filters.code'), extensions: ['js', 'ts', 'jsx', 'tsx', 'json', 'css', 'html', 'xml', 'py', 'java', 'c', 'cpp', 'go', 'rs', 'sh', 'bat', 'ps1'] },
+        { name: nativeT('native.filters.config'), extensions: ['yml', 'yaml', 'toml', 'ini', 'conf', 'cfg', 'env', 'properties'] },
+        { name: nativeT('native.filters.allFiles'), extensions: ['*'] },
       ],
       properties: ['openFile'],
     })
@@ -2493,7 +2510,7 @@ app.whenReady().then(() => {
         filePath: resolved,
       }
     } catch (e) {
-      console.error('打开文件对话框失败:', e)
+      console.error('open-file-dialog failed:', e)
       return null
     }
   })
@@ -2503,15 +2520,15 @@ app.whenReady().then(() => {
   // ★ M0b：meta 可选 —— 传入 FileMeta 走 writeAtomic 保真写回（§9.3）；不传回退 utf-8
   ipcMain.handle('save-file-as', async (event, content: string, suggestedName?: string, meta?: FileMeta) => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    if (!win) return { success: false, error: '窗口不存在' }
+    if (!win) return { success: false, error: M7ResultCode.WINDOW_NOT_FOUND }
     const result = await dialog.showSaveDialog(win, {
-      title: '另存为',
+      title: nativeT('native.saveDialog.title'),
       defaultPath: suggestedName || 'untitled.md',
       filters: [
-        { name: '常用文本', extensions: ['md', 'markdown', 'txt', 'text', 'log'] },
-        { name: '代码文件', extensions: ['js', 'ts', 'jsx', 'tsx', 'json', 'css', 'html', 'xml', 'py', 'java', 'c', 'cpp', 'go', 'rs', 'sh', 'bat', 'ps1'] },
-        { name: '配置文件', extensions: ['yml', 'yaml', 'toml', 'ini', 'conf', 'cfg', 'env', 'properties'] },
-        { name: '所有文件', extensions: ['*'] },
+        { name: nativeT('native.filters.commonText'), extensions: ['md', 'markdown', 'txt', 'text', 'log'] },
+        { name: nativeT('native.filters.code'), extensions: ['js', 'ts', 'jsx', 'tsx', 'json', 'css', 'html', 'xml', 'py', 'java', 'c', 'cpp', 'go', 'rs', 'sh', 'bat', 'ps1'] },
+        { name: nativeT('native.filters.config'), extensions: ['yml', 'yaml', 'toml', 'ini', 'conf', 'cfg', 'env', 'properties'] },
+        { name: nativeT('native.filters.allFiles'), extensions: ['*'] },
       ],
     })
     if (result.canceled || !result.filePath) return { success: false, error: ResultCode.USER_CANCELLED }
@@ -2541,8 +2558,8 @@ app.whenReady().then(() => {
       windowFiles.set(win.id, result.filePath)
       return { success: true, filePath: result.filePath, fileName: path.basename(result.filePath) }
     } catch (e) {
-      console.error('另存为失败:', e)
-      return { success: false, error: String(e) }
+      console.error('save-file-as failed:', e)
+      return { success: false, error: M7ResultCode.INTERNAL_ERROR }
     }
   })
 
@@ -2654,7 +2671,7 @@ app.whenReady().then(() => {
       }
       fs.appendFileSync(debugLogPath, line, 'utf-8')
     } catch (e) {
-      console.error('写入调试日志失败:', e)
+      console.error('failed to write debug log:', e)
     }
     return debugLogPath
   })

@@ -76,8 +76,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setTitleBarOverlay: (colors: { color?: string; symbolColor?: string; height?: number }) => ipcRenderer.invoke('set-title-bar-overlay', colors),
   // v1.2.0 P0-B：获取可选文件关联分组列表及当前启用状态
   getFileAssociationGroups: () => ipcRenderer.invoke('get-file-association-groups'),
-  // v1.2.0 P0-B：设置文件关联分组（动态注册/注销 Windows 注册表）
+  // v1.2.0 P0-B：设置文件关联分组（Windows 注册表 / Linux mimeapps，M7 起按平台分派）
   setFileAssociationGroup: (groupId: string, enabled: boolean) => ipcRenderer.invoke('set-file-association-group', groupId, enabled),
+  // M7：移除本应用拥有的全部文件关联（不支持的平台 no-op 成功）
+  clearFileAssociations: () => ipcRenderer.invoke('clear-file-associations'),
+  // M7：运行态（平台能力 / 快捷键注册失败态），设置页据此渲染
+  getRuntimeStatus: () => ipcRenderer.invoke('get-runtime-status'),
 
   // ===== 工作区相关 IPC 方法 =====
   getWorkspaces: () => ipcRenderer.invoke('get-workspaces'),
