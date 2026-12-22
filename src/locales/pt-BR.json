@@ -47,14 +47,14 @@
       "render-fallback": "{{count}} parte(s) renderizada(s) com o motor base",
       "syntax-rule-degraded": "{{count}} correspondência(s) exportada(s) com o estilo alternativo",
       "syntax-budget": "{{count}} item(ns) acima do orçamento de sintaxe exportado(s) como está",
-      "large-document": "Documento grande: parte do processamento de sintaxe foi simplificado",
-      "mermaid-unavailable": "Mermaid indisponível — {{count}} diagrama(s) exportado(s) como fonte",
-      "mermaid-degraded": "{{count}} diagrama(s) com falha de renderização, exportado(s) como fonte",
-      "diagrams-capped": "Limite de diagramas excedido — {{count}} exportado(s) como fonte",
+      "large-document": "Documento grande: parte do processamento de sintaxe foi simplificada",
+      "mermaid-unavailable": "Mermaid indisponível — {{count}} diagrama(s) exportado(s) como código-fonte",
+      "mermaid-degraded": "{{count}} diagrama(s) com falha de renderização, exportado(s) como código-fonte",
+      "diagrams-capped": "Limite de diagramas excedido — {{count}} exportado(s) como código-fonte",
       "img-unreadable": "{{count}} imagem(ns) local(is) ilegível(is), exportada(s) como marcadores de posição",
       "img-capped": "Limite de imagens excedido — {{count}} exportada(s) como marcadores de posição",
       "remote-img-dropped": "O PDF não inclui imagens remotas — {{count}} substituída(s) por marcadores de posição",
-      "katex-unavailable": "Renderização de fórmulas indisponível — fórmulas exportadas como escritas"
+      "katex-unavailable": "Renderização de fórmulas indisponível — fórmulas exportadas como foram escritas"
     },
     "err": {
       "E_EXPORT_FORBIDDEN_SENDER": "Solicitação de exportação rejeitada (verificação de origem falhou)",
@@ -65,7 +65,7 @@
       "E_EXPORT_IO": "Falha ao gravar o arquivo — tente novamente ou escolha outro local",
       "E_EXPORT_PRINT_FAILED": "Falha na impressão do PDF — tente novamente",
       "E_EXPORT_PRINT_TIMEOUT": "Tempo esgotado ao gerar o PDF — tente novamente ou reduza o documento",
-      "E_EXPORT_PRINT_UNSUPPORTED": "A impressão PDF não é compatível com este ambiente"
+      "E_EXPORT_PRINT_UNSUPPORTED": "A impressão PDF não é suportada neste ambiente"
     }
   },
 
@@ -433,7 +433,7 @@
       "edit": "Editar",
       "exportBtn": "Exportar",
       "deleteBtn": "Excluir",
-      "invalidEntryHint": "Os dados armazenados desta entrada estão corrompidos (entrada de marcador); não é possível editar nem exportar. Exclua-a e importe-a novamente.",
+      "invalidEntryHint": "Os dados armazenados desta entrada estão corrompidos (entrada de marcador de posição); não é possível editar nem exportar. Exclua-a e importe-a novamente.",
       "enableConfirmTitle": "Habilitar pacote de sintaxe",
       "enableConfirmDesc": "Quando habilitado, o texto correspondente aparece como links clicáveis na visualização somente leitura e abre no navegador do sistema ao clicar; clicar não gera requisições de rede.",
       "enableBtn": "Habilitar",

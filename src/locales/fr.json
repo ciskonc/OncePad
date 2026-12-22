@@ -38,9 +38,9 @@
     "fontMissingCjk": "Aucune police CJK détectée — les caractères CJK peuvent apparaître en carrés dans le PDF",
     "remoteImagesNote": "{{n}} image(s) distante(s) : conservées en liens dans le HTML (Internet requis) ; absentes du PDF",
     "untitled": "Sans titre",
-    "errLoad": "Échec du chargement de la boîte d'export",
+      "errLoad": "Échec du chargement de la boîte de dialogue d'export",
     "a11y": {
-      "dialogLabel": "Boîte d'export",
+      "dialogLabel": "Boîte de dialogue d'export",
       "progressLabel": "Progression de l'export"
     },
     "notice": {
@@ -458,7 +458,7 @@
       "resetTitle": "Réinitialiser tous les paquets de syntaxe ?",
       "resetDesc": "Cela supprimera {{count}} paquets de syntaxe et est irréversible. Le fichier original sera sauvegardé si possible ; les fichiers de sauvegarde contiennent des paramètres en texte clair comme le stockage local — conserve-les ou supprime-les en toute sécurité.",
       "resetConfirmBtn": "Confirmer la réinitialisation",
-      "resetConfirmHint": "Cette action supprimera tous les paquets de syntaxe et réinitialisera le stockage. Un fichier de sauvegarde est d'abord créé ; la sauvegarde contient également des paramètres en clair — à conserver ou à supprimer vous-même.",
+      "resetConfirmHint": "Cette action supprimera tous les paquets de syntaxe et réinitialisera le stockage. Un fichier de sauvegarde est d'abord créé ; la sauvegarde contient également des paramètres en texte clair — à conserver ou à supprimer toi-même.",
       "storeErrorBanner": "Le fichier de stockage des paquets de syntaxe est corrompu, trop volumineux ou provient d'une version plus récente. Le contenu existant a été ignoré et les écritures sont verrouillées.",
       "exportSuccess": "{{name}} exporté",
       "noticeRuleFused": "La règle de paquet de syntaxe « {{pkg}} / {{rule}} » est désactivée (délai d'attente de correspondance) ; le texte associé est affiché tel quel.",
