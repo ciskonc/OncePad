@@ -6,7 +6,7 @@
 // ============================================================================
 
 import { describe, it, expect } from 'vitest'
-import { isTrustedSyntaxSender, type TrustedWindow, type FromWebContents } from './sender'
+import { isTrustedOwnerSender, isTrustedSyntaxSender, type TrustedWindow, type FromWebContents } from './sender'
 
 // 假窗口集合
 const win1: TrustedWindow = { id: 1 }
@@ -29,6 +29,10 @@ function fwc (mapping: Record<string, TrustedWindow | null>): FromWebContents {
 }
 
 describe('isTrustedSyntaxSender', () => {
+  it('isTrustedOwnerSender 与 isTrustedSyntaxSender 同引用（export 域复用同口径）', () => {
+    expect(isTrustedOwnerSender).toBe(isTrustedSyntaxSender)
+  })
+
   it('合法：属主窗口 + 主帧 → true', () => {
     const f = fwc({ senderA: win1 })
     expect(isTrustedSyntaxSender({ sender: senderA, senderFrame: frameA }, windows, f)).toBe(true)

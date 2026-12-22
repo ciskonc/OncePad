@@ -41,3 +41,9 @@ export function isTrustedSyntaxSender (
   if (frame !== mainFrame) return false
   return true
 }
+
+/**
+ * M6 导出 IPC 的 sender 鉴权别名（§4.4：与 syntax 同口径——属主窗口 + 主帧）。
+ * 同一引用：接线层用同一 windows Map 与 fromWebContents 注入。
+ */
+export const isTrustedOwnerSender = isTrustedSyntaxSender
