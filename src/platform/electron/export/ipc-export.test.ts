@@ -7,12 +7,13 @@
 // ============================================================================
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { runExport, registerExportIpc, type ExportIpcEnv, type ExportIpcEvent } from './ipc-export'
 import { resolveExportImages } from './resolve-images'
-import { ExportError } from '../../../core/export/images'
+import { BUNDLE_FILES_PLACEHOLDER, ExportError } from '../../../core/export/images'
 import { EXPORT_CHANNELS } from '../../../core/export/port'
 import type { ExportRequest, ExportResult } from '../../../core/export/types'
 
@@ -33,6 +34,7 @@ interface CallRecord {
   bundleFiles: number
   atomicBytes: Uint8Array | null
   dialogOpts: Record<string, unknown> | null
+  bundleHtml: string | null
 }
 
 let dir: string
@@ -88,6 +90,7 @@ function setup(over: Partial<ExportIpcEnv> = {}): void {
     bundleFiles: -1,
     atomicBytes: null,
     dialogOpts: null,
+    bundleHtml: null,
   }
   writtenFiles = new Map()
   trusted = true
@@ -126,6 +129,7 @@ function setup(over: Partial<ExportIpcEnv> = {}): void {
       calls.writeBundle += 1
       calls.order.push('writeBundle')
       calls.bundleFiles = o.files.length
+      calls.bundleHtml = o.html
       return { fileName: `${o.baseName}.html` }
     },
     renderPdf: async () => {
@@ -295,6 +299,38 @@ describe('三 target 分派', () => {
     expect(r).toMatchObject({ ok: true, canceled: false, fileName: 'bundle.html' })
     expect(calls.order).toEqual(['resolve', 'dialog', 'writeBundle'])
     expect(calls.bundleFiles).toBe(1)
+  })
+
+  it('D2 改名：保存对话框改名后 writeBundle 收到的 HTML 引用实际 base_files/ 且零占位', async () => {
+    setup()
+    savePath = path.join(dir, 'renamed-output.html')
+    const r = await resultOf(invoke(makeRequest({ target: { kind: 'html-bundle' } })))
+    expect(r).toMatchObject({ ok: true })
+    const imgName = `img-${createHash('sha1').update(PNG).digest('hex').slice(0, 8)}.png`
+    expect(calls.bundleHtml).toContain(`src="renamed-output_files/${imgName}"`)
+    expect(calls.bundleHtml).not.toContain(BUNDLE_FILES_PLACEHOLDER)
+    // 建议名（SECRET_PATH doc）不得残留在引用目录里
+    expect(calls.bundleHtml).not.toContain('SECRET_PATH doc_files/')
+  })
+
+  it('D2 不改名：引用目录 = 建议名 sanitize 后的 base_files/（不回归）', async () => {
+    setup()
+    savePath = path.join(dir, 'SECRET_PATH doc.html')
+    await resultOf(invoke(makeRequest({ target: { kind: 'html-bundle' } })))
+    const imgName = `img-${createHash('sha1').update(PNG).digest('hex').slice(0, 8)}.png`
+    expect(calls.bundleHtml).toContain(`src="SECRET_PATH doc_files/${imgName}"`)
+    expect(calls.bundleHtml).not.toContain(BUNDLE_FILES_PLACEHOLDER)
+  })
+
+  it('D2 零图片 bundle：HTML 无占位可正常写出', async () => {
+    setup()
+    const req = makeRequest({ target: { kind: 'html-bundle' } })
+    req.intent.bodyHtml = '<p>no images</p>'
+    req.intent.images = []
+    const r = await resultOf(invoke(req))
+    expect(r).toMatchObject({ ok: true })
+    expect(calls.bundleHtml).not.toContain(BUNDLE_FILES_PLACEHOLDER)
+    expect(calls.bundleHtml).toContain('<p>no images</p>')
   })
 
   it('pdf：先 renderPdf 再 dialog 再原子写（§7.4）', async () => {

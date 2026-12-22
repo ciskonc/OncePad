@@ -21,7 +21,7 @@
 
 import { createHash } from 'node:crypto'
 import { buildExportDocument } from '../../../core/export/document'
-import { ExportError } from '../../../core/export/images'
+import { BUNDLE_FILES_PLACEHOLDER, ExportError } from '../../../core/export/images'
 import { checkIntentBytes, checkRequestShape, utf8ByteLength } from '../../../core/export/limits'
 import { EXPORT_CHANNELS } from '../../../core/export/port'
 import type { ExportIntent, ExportRequest, ExportResult, ExportTargetKind, PdfTargetOptions } from '../../../core/export/types'
@@ -144,6 +144,23 @@ function baseFileName(base: string, ext: string): string {
 }
 
 /**
+ * D2（L2，2026-12-22）：resolve-images 的 bundle 分支以唯一占位前缀写引用
+ * （保存对话框之前拿不到用户最终文件名）；本函数在拿到保存路径、确定实际
+ * baseName 后整体替换为 `<实际 base>_files/`。改名与不改名走同一路径。
+ * 防御：有图片清单时占位必须至少出现一次（引用链完整性，断为 IMG_ALIAS）；
+ * 替换后零占位残留（占位出现在正文文本中也会被替换，不影响正确性）。
+ */
+export function applyBundleFilesPrefix(html: string, base: string): string {
+  const occurrences = html.split(BUNDLE_FILES_PLACEHOLDER).length - 1
+  let replaced = html
+  if (occurrences > 0) replaced = html.split(BUNDLE_FILES_PLACEHOLDER).join(`${base}_files/`)
+  if (replaced.includes(BUNDLE_FILES_PLACEHOLDER)) {
+    throw new ExportError('E_EXPORT_BAD_REQUEST', 'bundle placeholder residue')
+  }
+  return replaced
+}
+
+/**
  * 导出编排（§4.4 分派）。req 运行时来自 IPC（可能脏），内部先 checkRequestShape
  * 防御再分派；任何失败返回错误码，绝不向渲染层抛原始异常 / 路径。
  */
@@ -229,9 +246,26 @@ export async function runExport(
     }
     const dir = env.pathDirname(save.filePath)
     const base = sanitizeBaseName(stripKnownExt(env.pathBasename(save.filePath)))
-    const written = target.kind === 'html-bundle'
-      ? await env.writeBundle({ dir, baseName: base, html: doc.html, files: resolved.files })
-      : await env.writeSingleHtml({ dir, baseName: base, html: doc.html })
+    if (target.kind === 'html-bundle') {
+      // D2：占位 → 实际 <base>_files/（在对话框确认之后、落盘之前）。
+      if (resolved.files.length > 0 && !doc.html.includes(BUNDLE_FILES_PLACEHOLDER)) {
+        throw new ExportError('E_EXPORT_IMG_ALIAS')
+      }
+      const written = await env.writeBundle({
+        dir,
+        baseName: base,
+        html: applyBundleFilesPrefix(doc.html, base),
+        files: resolved.files,
+      })
+      logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'ok')
+      return {
+        ok: true,
+        canceled: false,
+        fileName: written.fileName,
+        warnings: resolved.warnings,
+      }
+    }
+    const written = await env.writeSingleHtml({ dir, baseName: base, html: doc.html })
     logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'ok')
     return {
       ok: true,

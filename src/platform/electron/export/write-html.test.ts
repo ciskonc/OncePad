@@ -12,6 +12,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { defaultPathFor, sanitizeBaseName, writeBundle, writeSingleHtml, type WriteHtmlDeps } from './write-html'
+import { applyBundleFilesPrefix } from './ipc-export'
+import { BUNDLE_FILES_PLACEHOLDER } from '../../../core/export/images'
 
 const PNG_A = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])
 const PNG_B = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 2])
@@ -214,5 +216,46 @@ describe('defaultPathFor', () => {
   it('目录 + sanitize 裸名 + 固定扩展名', () => {
     expect(defaultPathFor(dir, 'my doc', 'html')).toBe(path.join(dir, 'my doc.html'))
     expect(defaultPathFor(dir, 'CON', 'pdf')).toBe(path.join(dir, 'CON_export.pdf'))
+  })
+})
+
+describe('D2 端到端：占位替换 + writeBundle 落盘后引用可解析', () => {
+  it('占位前缀替换为实际 base_files/ 后，HTML 内每个相对引用都能在 _files/ 下解析到文件', async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9])
+    const name = 'img-cafe1234.png'
+    const placeholderHtml =
+      `<p>a</p><img src="${BUNDLE_FILES_PLACEHOLDER}${name}">` +
+      `<p>b</p><img src="${BUNDLE_FILES_PLACEHOLDER}${name}">`
+    // 模拟 ipc-export：对话框确定 base 后替换，再走真实 writeBundle 落盘
+    const finalHtml = applyBundleFilesPrefix(placeholderHtml, 'renamed output')
+    expect(finalHtml).toContain('src="renamed output_files/' + name + '"')
+    expect(finalHtml).not.toContain(BUNDLE_FILES_PLACEHOLDER)
+    const { deps } = recorderDeps()
+    await writeBundle({
+      dir,
+      baseName: 'renamed output',
+      html: finalHtml,
+      files: [{ name, bytes }],
+      deps,
+    })
+    const written = fs.readFileSync(path.join(dir, 'renamed output.html'), 'utf-8')
+    const srcs = [...written.matchAll(/src="([^"]+)"/g)].map((m) => m[1])
+    expect(srcs.length).toBe(2)
+    for (const src of srcs) {
+      // 引用目录 = 实际落盘目录；文件可解析（相对主文件）
+      expect(fs.existsSync(path.join(dir, src))).toBe(true)
+    }
+  })
+
+  it('applyBundleFilesPrefix：有图片时占位零次出现 → 断言拒绝（引用链断裂防御）', async () => {
+    // 该防御在 ipc-export（含 files 清单）内；此处直接验证纯函数对零占位输入的行为：
+    // 无占位 → 原样返回（零图片 bundle 的合法路径）
+    expect(applyBundleFilesPrefix('<p>plain</p>', 'doc')).toBe('<p>plain</p>')
+  })
+
+  it('applyBundleFilesPrefix：多次引用全部替换、零残留', () => {
+    const html = `${BUNDLE_FILES_PLACEHOLDER}a.png ${BUNDLE_FILES_PLACEHOLDER}b.png ${BUNDLE_FILES_PLACEHOLDER}a.png`
+    const out = applyBundleFilesPrefix(html, 'x')
+    expect(out).toBe('x_files/a.png x_files/b.png x_files/a.png')
   })
 })

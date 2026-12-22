@@ -4,8 +4,10 @@
 //
 // 主进程侧图片解析编排（core/export/images 纯函数之上的落地决策）：
 //   - single / pdf：别名 → data:<mime>;base64（内嵌，单文件无外部依赖）；
-//   - html-bundle：别名 → <bundleBase>_files/img-<hash8>.<ext> 相对路径，
-//     files 供 writeBundle 落盘（同内容哈希同名复用，files 按文件名去重）；
+//   - html-bundle：别名 → BUNDLE_FILES_PLACEHOLDER + img-<hash8>.<ext>（占位
+//     前缀与建议名无关，L2 D2：主进程拿到保存路径后由 ipc-export 替换为
+//     `<实际 base>_files/`，改名场景引用不断链），files 供 writeBundle 落盘
+//     （同内容哈希同名复用，files 按文件名去重）；
 //   - 替换由 core/export/images.replaceAliases 完成（某别名 0 次出现 /
 //     替换后残留别名前缀 → E_EXPORT_IMG_ALIAS）；
 //   - 单文件产物预估超限先拒绝（A-P2-1：在内嵌之前拒绝）。
@@ -18,6 +20,7 @@
 
 import {
   ALIAS_PREFIX,
+  BUNDLE_FILES_PLACEHOLDER,
   ExportError,
   assignBundleNames,
   effectiveMime,
@@ -84,9 +87,13 @@ export function resolveExportImages(
       const name = names.get(image.alias) as string
       if (!byName.has(name)) byName.set(name, image.bytes)
     }
-    const prefix = `${target.bundleBaseName as string}_files/`
+    // D2（L2，2026-12-22）：本函数在保存对话框之前运行，baseName 是渲染层
+    // 建议名而非用户最终确认名；直接拼 `<base>_files/` 会在改名后断链。
+    // 引用一律写成唯一占位前缀（与建议名无关），由 ipc-export 在拿到保存
+    // 路径后整体替换为 `<实际 base>_files/`（见 applyBundleFilesPrefix）。
+    // bundleBaseName 保留为必填防御参数（校验入口完整性），不再进入 HTML。
     files = Array.from(byName.entries(), ([name, bytes]) => ({ name, bytes }))
-    resolve = (image) => prefix + (names.get(image.alias) as string)
+    resolve = (image) => BUNDLE_FILES_PLACEHOLDER + (names.get(image.alias) as string)
   } else {
     resolve = (image) => dataUrl(image, deps)
   }

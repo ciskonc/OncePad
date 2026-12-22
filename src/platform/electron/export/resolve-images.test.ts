@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'node:crypto'
 import { resolveExportImages } from './resolve-images'
-import { ALIAS_PREFIX, ExportError } from '../../../core/export/images'
+import { ALIAS_PREFIX, BUNDLE_FILES_PLACEHOLDER, ExportError } from '../../../core/export/images'
 import type { ExportImage, ExportIntent } from '../../../core/export/types'
 
 const NONCE = 'abcdef0123456789'
@@ -77,15 +77,16 @@ describe('resolveExportImages —— single / pdf（data: 内嵌）', () => {
 })
 
 describe('resolveExportImages —— html-bundle（相对路径 + 哈希名）', () => {
-  it('别名 → <base>_files/img-<hash8>.<ext>，files 含字节', () => {
+  it('别名 → 占位前缀 + img-<hash8>.<ext>（D2：不绑定建议名，files 含字节）', () => {
     const r = resolveExportImages(
       minimalIntent(),
       { encodeBase64, hash8 },
       { kind: 'html-bundle', bundleBaseName: 'doc' },
     )
     const name = `img-${hash8(PNG_MAGIC)}.png`
-    expect(r.html).toContain(`src="doc_files/${name}"`)
+    expect(r.html).toContain(`src="${BUNDLE_FILES_PLACEHOLDER}${name}"`)
     expect(r.html.includes(ALIAS_PREFIX)).toBe(false)
+    expect(r.html.includes('doc_files/')).toBe(false)
     expect(r.files).toEqual([{ name, bytes: PNG_MAGIC }])
   })
 
@@ -96,7 +97,13 @@ describe('resolveExportImages —— html-bundle（相对路径 + 哈希名）',
     })
     const r = resolveExportImages(intent, { encodeBase64, hash8 }, { kind: 'html-bundle', bundleBaseName: 'doc' })
     expect(r.files).toHaveLength(1)
-    expect(r.html.match(/doc_files\//g)).toHaveLength(2)
+    expect(r.html.match(new RegExp(BUNDLE_FILES_PLACEHOLDER.replace(/[/]/g, '\\/'), 'g'))).toHaveLength(2)
+  })
+
+  it('D2：HTML 前缀与 bundleBaseName（建议名）无关（改名场景不断链）', () => {
+    const a = resolveExportImages(minimalIntent(), { encodeBase64, hash8 }, { kind: 'html-bundle', bundleBaseName: 'doc' })
+    const b = resolveExportImages(minimalIntent(), { encodeBase64, hash8 }, { kind: 'html-bundle', bundleBaseName: 'totally-renamed' })
+    expect(b.html).toBe(a.html)
   })
 
   it('bundle 缺 baseName → E_EXPORT_BAD_REQUEST', () => {
@@ -155,7 +162,7 @@ describe('resolveExportImages —— 单文件上限豁免（html-bundle 不内�
   it('html-bundle：不内嵌 → 豁免单文件上限，正常产出 files', () => {
     const r = resolveExportImages(bigIntent(), { encodeBase64, hash8 }, { kind: 'html-bundle', bundleBaseName: 'doc' })
     expect(r.files).toHaveLength(2)
-    expect(r.html).toContain('doc_files/img-')
+    expect(r.html).toContain(`${BUNDLE_FILES_PLACEHOLDER}img-`)
     expect(r.html.includes(ALIAS_PREFIX)).toBe(false)
   })
 })

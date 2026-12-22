@@ -21,6 +21,16 @@ export const ALIAS_SCHEME = 'oncepad-export-img://'
 /** 残留断言前缀（不含 `//`，覆盖一切别名 URL 形态） */
 export const ALIAS_PREFIX = 'oncepad-export-img:'
 
+/**
+ * html-bundle 图片目录占位前缀（L2 D2，2026-12-22）。
+ * resolve-images 在保存对话框**之前**运行，拿不到用户最终确认的文件名；
+ * bundle 形态的引用一律先写成此占位前缀，主进程拿到保存路径后由
+ * ipc-export.applyBundleFilesPrefix 整体替换为 `<实际 base>_files/`。
+ * 字符集不含引号 / 空白 / `<>`，可安全出现在 HTML 属性值中；与别名前缀
+ * （oncepad-export-img:）及产物校验器的残留探针互不冲突。
+ */
+export const BUNDLE_FILES_PLACEHOLDER = '__oncepad_export_files__/'
+
 /** nonce 规则：8 字节 = 16 个小写 hex 字符 */
 const NONCE_RE = /^[0-9a-f]{16}$/
 /** 完整别名规则：协议 + nonce + 正整数序号（从 1 起） */
