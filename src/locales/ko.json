@@ -474,6 +474,56 @@
       "exampleDescription": "예시: note 블록 컨테이너 1개와 #번호 인라인 규칙 1개(링크 주소는 매개변수로 결정, 기본값은 미입력).",
       "exampleBlockTitle": "팁",
       "packCount": "구문 패키지 총 {{count}}개"
+    },
+    "debugModeTitle": "디버그 모드",
+    "debugModeDesc": "활성화하면 레이아웃·렌더링 디버그 정보를 기록하여 UI 문제 해결에 도움을 줍니다",
+    "debugLogsTitle": "디버그 로그",
+    "debugLogsEmpty": "로그가 아직 없습니다. 작업 후 표시됩니다",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "웹·마크업 파일",
+          "desc": "HTML / CSS / XML / SVG / Vue / Svelte 등 마크업·스타일 파일"
+        },
+        "sourceCode": {
+          "name": "일반 코드",
+          "desc": "JavaScript / TypeScript / Python / Java / C++ 등 프로그래밍 언어 소스 코드"
+        },
+        "configExt": {
+          "name": "확장 설정 파일",
+          "desc": "TOML / INI / Conf 설정 파일 (JSON / YML / YAML은 기본으로 연결됨)"
+        },
+        "data": {
+          "name": "데이터 파일",
+          "desc": "CSV / TSV / SQL 데이터 파일"
+        },
+        "script": {
+          "name": "스크립트 파일",
+          "desc": "Shell / PowerShell 스크립트 (시스템 배치 보호를 위해 .bat / .cmd 제외)"
+        }
+      },
+      "platformLinuxDesc": "Linux에서는 freedesktop mimeapps.list와 앱 메뉴 항목으로 파일 연결을 관리합니다. OncePad이 등록한 유형만 영향을 받습니다",
+      "linuxUnsupportedNote": "다음 유형은 Linux에서 연결할 수 없습니다: {{exts}}",
+      "enableConfirmBody": "이 파일 유형들의 기본 열기 방식을 변경합니다. 취소하면 아무것도 기록하지 않습니다.",
+      "confirmBtn": "확인",
+      "cancelBtn": "취소",
+      "clearBtn": "파일 연결 지우기",
+      "clearConfirmBody": "OncePad이 등록한 모든 파일 연결을 제거합니다 (기본 연결은 영향 없음). 계속하시겠습니까?"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "현재 플랫폼에서는 이 작업이 지원되지 않습니다",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "알 수 없는 파일 연결 그룹입니다",
+      "E_WRITE_FAILED": "쓰기에 실패했습니다. 디스크나 권한을 확인한 후 다시 시도하세요",
+      "E_WINDOW_NOT_FOUND": "창이 닫혔습니다. 다시 시도하세요",
+      "E_INTERNAL_ERROR": "작업에 실패했습니다. 다시 시도하세요",
+      "UNKNOWN": "알 수 없는 문제가 발생했습니다. 다시 시도하세요"
+    },
+    "shortcut": {
+      "registrationFailed": "전역 단축키 {{accel}} 등록에 실패했습니다. 다른 앱과 충돌할 수 있습니다. 아래 버튼에서 변경하세요",
+      "goToShortcuts": "단축키 설정으로 이동"
+    },
+    "loginItem": {
+      "linuxUnsupported": "Linux 버전은 아직 자동 시작을 지원하지 않습니다"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "导航",
     "hintOpen": "打开",
     "hintClose": "关闭"
+  },
+  "common": {
+    "confirm": "확인",
+    "cancel": "취소"
   }
 }

@@ -474,6 +474,56 @@
       "exampleDescription": "示例：一个 note 块容器与一个 #编号 行内规则（链接地址由参数决定，默认未填写）。",
       "exampleBlockTitle": "提示",
       "packCount": "共 {{count}} 个语法包"
+    },
+    "debugModeTitle": "调试模式",
+    "debugModeDesc": "开启后记录布局、渲染等调试信息，帮助排查界面异常",
+    "debugLogsTitle": "调试日志",
+    "debugLogsEmpty": "暂无日志，请操作后查看",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "Web 代码",
+          "desc": "HTML / CSS / XML / SVG / Vue / Svelte 等标记和样式文件"
+        },
+        "sourceCode": {
+          "name": "通用代码",
+          "desc": "JavaScript / TypeScript / Python / Java / C++ 等编程语言源代码"
+        },
+        "configExt": {
+          "name": "扩展配置文件",
+          "desc": "TOML / INI / Conf 等配置文件（JSON / YML / YAML 已默认关联）"
+        },
+        "data": {
+          "name": "数据文件",
+          "desc": "CSV / TSV / SQL 等数据文件"
+        },
+        "script": {
+          "name": "脚本文件",
+          "desc": "Shell / PowerShell 脚本（不含 .bat / .cmd，避免影响系统批处理）"
+        }
+      },
+      "platformLinuxDesc": "Linux 通过 freedesktop 的 mimeapps.list 与应用菜单项管理文件关联，仅影响 OncePad 登记的类型",
+      "linuxUnsupportedNote": "以下类型在 Linux 不支持关联：{{exts}}",
+      "enableConfirmBody": "将改变这些文件类型的默认打开方式（取消则不做任何更改）",
+      "confirmBtn": "确认",
+      "cancelBtn": "取消",
+      "clearBtn": "清除文件关联",
+      "clearConfirmBody": "将移除 OncePad 登记的全部文件关联（默认关联不受影响），确认继续？"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "当前平台不支持此操作",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "未知的文件关联分组",
+      "E_WRITE_FAILED": "写入失败，请检查磁盘或权限后重试",
+      "E_WINDOW_NOT_FOUND": "窗口已关闭，请重试",
+      "E_INTERNAL_ERROR": "操作失败，请重试",
+      "UNKNOWN": "出现未知问题，请重试"
+    },
+    "shortcut": {
+      "registrationFailed": "全局快捷键 {{accel}} 注册失败，可能与其他应用冲突；点击下方按钮前往修改",
+      "goToShortcuts": "去快捷键设置修改"
+    },
+    "loginItem": {
+      "linuxUnsupported": "Linux 版暂不支持开机自启"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "导航",
     "hintOpen": "打开",
     "hintClose": "关闭"
+  },
+  "common": {
+    "confirm": "确认",
+    "cancel": "取消"
   }
 }

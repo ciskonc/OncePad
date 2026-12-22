@@ -474,6 +474,56 @@
       "exampleDescription": "範例：一個 note 塊容器與一個 #編號 行內規則（連結位址由參數決定，預設未填寫）。",
       "exampleBlockTitle": "提示",
       "packCount": "共 {{count}} 個語法包"
+    },
+    "debugModeTitle": "偵錯模式",
+    "debugModeDesc": "開啟後記錄版面配置、渲染等偵錯資訊，協助排查介面異常",
+    "debugLogsTitle": "偵錯日誌",
+    "debugLogsEmpty": "尚無日誌，請操作後查看",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "Web 程式碼",
+          "desc": "HTML / CSS / XML / SVG / Vue / Svelte 等標記與樣式檔案"
+        },
+        "sourceCode": {
+          "name": "通用程式碼",
+          "desc": "JavaScript / TypeScript / Python / Java / C++ 等程式語言原始碼"
+        },
+        "configExt": {
+          "name": "延伸設定檔",
+          "desc": "TOML / INI / Conf 等設定檔（JSON / YML / YAML 已預設關聯）"
+        },
+        "data": {
+          "name": "資料檔案",
+          "desc": "CSV / TSV / SQL 等資料檔案"
+        },
+        "script": {
+          "name": "指令碼檔案",
+          "desc": "Shell / PowerShell 指令碼（不含 .bat / .cmd，避免影響系統批次檔）"
+        }
+      },
+      "platformLinuxDesc": "Linux 透過 freedesktop 的 mimeapps.list 與應用程式選單項目管理檔案關聯，僅影響 OncePad 登記的類型",
+      "linuxUnsupportedNote": "以下類型在 Linux 不支援關聯：{{exts}}",
+      "enableConfirmBody": "將改變這些檔案類型的預設開啟方式（取消則不做任何變更）",
+      "confirmBtn": "確認",
+      "cancelBtn": "取消",
+      "clearBtn": "清除檔案關聯",
+      "clearConfirmBody": "將移除 OncePad 登記的全部檔案關聯（預設關聯不受影響），確認繼續？"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "目前平台不支援此操作",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "未知的檔案關聯分組",
+      "E_WRITE_FAILED": "寫入失敗，請檢查磁碟或權限後重試",
+      "E_WINDOW_NOT_FOUND": "視窗已關閉，請重試",
+      "E_INTERNAL_ERROR": "操作失敗，請重試",
+      "UNKNOWN": "發生未知問題，請重試"
+    },
+    "shortcut": {
+      "registrationFailed": "全域快速鍵 {{accel}} 註冊失敗，可能與其他應用程式衝突；點擊下方按鈕前往修改",
+      "goToShortcuts": "前往快速鍵設定修改"
+    },
+    "loginItem": {
+      "linuxUnsupported": "Linux 版暫不支援開機自動啟動"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "导航",
     "hintOpen": "打开",
     "hintClose": "关闭"
+  },
+  "common": {
+    "confirm": "確認",
+    "cancel": "取消"
   }
 }

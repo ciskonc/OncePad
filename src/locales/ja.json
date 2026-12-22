@@ -474,6 +474,56 @@
       "exampleDescription": "例：note ブロックコンテナ 1 つと #番号 インラインルール 1 つ（リンクアドレスはパラメータで決定、既定は未入力）。",
       "exampleBlockTitle": "ヒント",
       "packCount": "構文パッケージ 合計 {{count}} 個"
+    },
+    "debugModeTitle": "デバッグモード",
+    "debugModeDesc": "有効にするとレイアウトや描画のデバッグ情報を記録し、UI の問題解決に役立ちます",
+    "debugLogsTitle": "デバッグログ",
+    "debugLogsEmpty": "ログはまだありません。操作後に表示されます",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "Web・マークアップファイル",
+          "desc": "HTML / CSS / XML / SVG / Vue / Svelte などのマークアップ・スタイルファイル"
+        },
+        "sourceCode": {
+          "name": "汎用コード",
+          "desc": "JavaScript / TypeScript / Python / Java / C++ などのプログラミング言語ソースコード"
+        },
+        "configExt": {
+          "name": "拡張設定ファイル",
+          "desc": "TOML / INI / Conf などの設定ファイル（JSON / YML / YAML はデフォルトで関連付け済み）"
+        },
+        "data": {
+          "name": "データファイル",
+          "desc": "CSV / TSV / SQL のデータファイル"
+        },
+        "script": {
+          "name": "スクリプトファイル",
+          "desc": "Shell / PowerShell スクリプト（システムのバッチを保護するため .bat / .cmd は対象外）"
+        }
+      },
+      "platformLinuxDesc": "Linux では freedesktop の mimeapps.list とアプリのメニューエントリでファイルの関連付けを管理します。OncePad が登録したタイプのみが対象です",
+      "linuxUnsupportedNote": "これらのタイプは Linux では関連付けできません: {{exts}}",
+      "enableConfirmBody": "これらのファイルタイプの既定の開き方を変更します。キャンセルした場合は何も書き込みません。",
+      "confirmBtn": "確認",
+      "cancelBtn": "キャンセル",
+      "clearBtn": "ファイル関連付けをクリア",
+      "clearConfirmBody": "OncePad が登録したすべてのファイル関連付けを削除します（既定の関連付けは影響を受けません）。続行しますか？"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "現在のプラットフォームではこの操作はサポートされていません",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "不明なファイル関連付けグループです",
+      "E_WRITE_FAILED": "書き込みに失敗しました。ディスクまたは権限を確認して再試行してください",
+      "E_WINDOW_NOT_FOUND": "ウィンドウは閉じられました。再試行してください",
+      "E_INTERNAL_ERROR": "操作に失敗しました。再試行してください",
+      "UNKNOWN": "不明な問題が発生しました。再試行してください"
+    },
+    "shortcut": {
+      "registrationFailed": "グローバルショートカット {{accel}} の登録に失敗しました。他のアプリと競合している可能性があります。下のボタンから変更できます",
+      "goToShortcuts": "ショートカット設定へ移動"
+    },
+    "loginItem": {
+      "linuxUnsupported": "Linux 版はまだ自動起動に対応していません"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "导航",
     "hintOpen": "打开",
     "hintClose": "关闭"
+  },
+  "common": {
+    "confirm": "確認",
+    "cancel": "キャンセル"
   }
 }

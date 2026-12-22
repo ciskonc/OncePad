@@ -474,6 +474,56 @@
       "exampleDescription": "Ejemplo: un contenedor de bloque note y una regla en línea #número (la dirección del enlace la determina un ajuste, sin rellenar de forma predeterminada).",
       "exampleBlockTitle": "Nota",
       "packCount": "{{count}} paquetes de sintaxis en total"
+    },
+    "debugModeTitle": "Modo de depuración",
+    "debugModeDesc": "Al activarlo, registra información de diseño y renderizado para facilitar el diagnóstico de la interfaz",
+    "debugLogsTitle": "Registro de depuración",
+    "debugLogsEmpty": "Aún no hay registros; aparecerán tras realizar acciones",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "Archivos web y de marcado",
+          "desc": "Archivos HTML / CSS / XML / SVG / Vue / Svelte de marcado y estilo"
+        },
+        "sourceCode": {
+          "name": "Código general",
+          "desc": "Fuentes de JavaScript / TypeScript / Python / Java / C++ y otros lenguajes"
+        },
+        "configExt": {
+          "name": "Archivos de configuración extendida",
+          "desc": "TOML / INI / Conf (JSON / YML / YAML ya están asociados por defecto)"
+        },
+        "data": {
+          "name": "Archivos de datos",
+          "desc": "Archivos CSV / TSV / SQL"
+        },
+        "script": {
+          "name": "Archivos de scripts",
+          "desc": "Scripts de Shell / PowerShell (excepto .bat / .cmd para proteger los lotes del sistema)"
+        }
+      },
+      "platformLinuxDesc": "En Linux, las asociaciones se gestionan mediante mimeapps.list (freedesktop) y la entrada del menú de la aplicación; solo se ven afectados los tipos registrados por OncePad",
+      "linuxUnsupportedNote": "Estos tipos no se pueden asociar en Linux: {{exts}}",
+      "enableConfirmBody": "Esto cambiará la aplicación predeterminada de estos tipos de archivo. Si cancelas, no se escribirá nada.",
+      "confirmBtn": "Confirmar",
+      "cancelBtn": "Cancelar",
+      "clearBtn": "Borrar asociaciones de archivos",
+      "clearConfirmBody": "Esto elimina todas las asociaciones registradas por OncePad (las asociaciones predeterminadas no se ven afectadas). ¿Continuar?"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "Esta operación no es compatible con la plataforma actual",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "Grupo de asociación desconocido",
+      "E_WRITE_FAILED": "Error al escribir; comprueba el espacio en disco o los permisos e inténtalo de nuevo",
+      "E_WINDOW_NOT_FOUND": "La ventana se ha cerrado. Inténtalo de nuevo.",
+      "E_INTERNAL_ERROR": "La operación ha fallado. Inténtalo de nuevo.",
+      "UNKNOWN": "Se produjo un problema desconocido. Inténtalo de nuevo."
+    },
+    "shortcut": {
+      "registrationFailed": "No se pudo registrar el atajo global {{accel}}, posible conflicto con otra aplicación; cámbialo abajo",
+      "goToShortcuts": "Ir a los ajustes de atajos"
+    },
+    "loginItem": {
+      "linuxUnsupported": "El inicio automático aún no es compatible con la versión de Linux"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "导航",
     "hintOpen": "打开",
     "hintClose": "关闭"
+  },
+  "common": {
+    "confirm": "Confirmar",
+    "cancel": "Cancelar"
   }
 }

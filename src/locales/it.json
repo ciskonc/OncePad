@@ -474,6 +474,56 @@
       "exampleDescription": "Esempio: un container di blocco note e una regola inline #numero (l'indirizzo del link è determinato da un'impostazione, non compilata per impostazione predefinita).",
       "exampleBlockTitle": "Suggerimento",
       "packCount": "{{count}} pacchetti di sintassi in totale"
+    },
+    "debugModeTitle": "Modalità debug",
+    "debugModeDesc": "Se attivata, registra informazioni su layout e rendering per facilitare la diagnosi dell'interfaccia",
+    "debugLogsTitle": "Log di debug",
+    "debugLogsEmpty": "Nessun log per ora; apparirà dopo le azioni",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "File web e di markup",
+          "desc": "File HTML / CSS / XML / SVG / Vue / Svelte di markup e stile"
+        },
+        "sourceCode": {
+          "name": "Codice generico",
+          "desc": "Sorgenti JavaScript / TypeScript / Python / Java / C++ e altri linguaggi"
+        },
+        "configExt": {
+          "name": "File di configurazione estesa",
+          "desc": "TOML / INI / Conf (JSON / YML / YAML già associati per impostazione predefinita)"
+        },
+        "data": {
+          "name": "File di dati",
+          "desc": "File CSV / TSV / SQL"
+        },
+        "script": {
+          "name": "File di script",
+          "desc": "Script Shell / PowerShell (esclusi .bat / .cmd per proteggere i batch di sistema)"
+        }
+      },
+      "platformLinuxDesc": "Su Linux le associazioni sono gestite tramite mimeapps.list (freedesktop) e la voce di menu dell'app; sono interessati solo i tipi registrati da OncePad",
+      "linuxUnsupportedNote": "Questi tipi non sono supportati per l'associazione su Linux: {{exts}}",
+      "enableConfirmBody": "L'app predefinita per questi tipi di file verrà modificata. Se annulli, nulla verrà scritto.",
+      "confirmBtn": "Conferma",
+      "cancelBtn": "Annulla",
+      "clearBtn": "Rimuovi le associazioni dei file",
+      "clearConfirmBody": "Rimuove tutte le associazioni registrate da OncePad (le associazioni predefinite non sono influenzate). Continuare?"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "Questa operazione non è supportata sulla piattaforma corrente",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "Gruppo di associazione sconosciuto",
+      "E_WRITE_FAILED": "Scrittura non riuscita; verifica lo spazio su disco o i permessi e riprova",
+      "E_WINDOW_NOT_FOUND": "La finestra è stata chiusa. Riprova.",
+      "E_INTERNAL_ERROR": "Operazione non riuscita. Riprova.",
+      "UNKNOWN": "Si è verificato un problema sconosciuto. Riprova."
+    },
+    "shortcut": {
+      "registrationFailed": "Registrazione della scorciatoia globale {{accel}} non riuscita, possibile conflitto con un'altra app; modificala qui sotto",
+      "goToShortcuts": "Vai alle impostazioni delle scorciatoie"
+    },
+    "loginItem": {
+      "linuxUnsupported": "L'avvio automatico non è ancora supportato nella versione Linux"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "导航",
     "hintOpen": "打开",
     "hintClose": "关闭"
+  },
+  "common": {
+    "confirm": "Conferma",
+    "cancel": "Annulla"
   }
 }

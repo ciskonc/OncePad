@@ -474,6 +474,56 @@
       "exampleDescription": "Example: one note block container and one #number inline rule (link address determined by a setting, unfilled by default).",
       "exampleBlockTitle": "Note",
       "packCount": "{{count}} syntax packs total"
+    },
+    "debugModeTitle": "Debug mode",
+    "debugModeDesc": "When enabled, records layout and rendering debug info to help troubleshoot UI issues",
+    "debugLogsTitle": "Debug logs",
+    "debugLogsEmpty": "No logs yet; they will appear after actions",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "Web & markup files",
+          "desc": "HTML / CSS / XML / SVG / Vue / Svelte markup and style files"
+        },
+        "sourceCode": {
+          "name": "General code",
+          "desc": "JavaScript / TypeScript / Python / Java / C++ and other programming language sources"
+        },
+        "configExt": {
+          "name": "Extended config files",
+          "desc": "TOML / INI / Conf config files (JSON / YML / YAML are associated by default)"
+        },
+        "data": {
+          "name": "Data files",
+          "desc": "CSV / TSV / SQL data files"
+        },
+        "script": {
+          "name": "Script files",
+          "desc": "Shell / PowerShell scripts (excluding .bat / .cmd to keep system batch files intact)"
+        }
+      },
+      "platformLinuxDesc": "On Linux, file associations are managed via freedesktop mimeapps.list and the application menu entry; only types registered by OncePad are affected",
+      "linuxUnsupportedNote": "These types are not supported for association on Linux: {{exts}}",
+      "enableConfirmBody": "This will change the default app for these file types. Nothing is written if you cancel.",
+      "confirmBtn": "Confirm",
+      "cancelBtn": "Cancel",
+      "clearBtn": "Clear file associations",
+      "clearConfirmBody": "This removes every file association registered by OncePad (default associations are unaffected). Continue?"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "This operation is not supported on the current platform",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "Unknown file-association group",
+      "E_WRITE_FAILED": "Write failed; check disk space or permissions and try again",
+      "E_WINDOW_NOT_FOUND": "The window has been closed. Please try again.",
+      "E_INTERNAL_ERROR": "Operation failed. Please try again.",
+      "UNKNOWN": "An unknown problem occurred. Please try again."
+    },
+    "shortcut": {
+      "registrationFailed": "Global shortcut {{accel}} failed to register, possibly conflicting with another app. Use the button below to change it.",
+      "goToShortcuts": "Go to shortcut settings"
+    },
+    "loginItem": {
+      "linuxUnsupported": "Auto-launch is not supported in the Linux build yet"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "Navigate",
     "hintOpen": "Open",
     "hintClose": "Close"
+  },
+  "common": {
+    "confirm": "Confirm",
+    "cancel": "Cancel"
   }
 }

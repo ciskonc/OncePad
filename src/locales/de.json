@@ -474,6 +474,56 @@
       "exampleDescription": "Beispiel: ein note-Blockcontainer und eine #Nummer-Inline-Regel (Link-Adresse wird durch einen Parameter bestimmt, standardmäßig nicht ausgefüllt).",
       "exampleBlockTitle": "Hinweis",
       "packCount": "Insgesamt {{count}} Syntaxpakete"
+    },
+    "debugModeTitle": "Debug-Modus",
+    "debugModeDesc": "Zeichnet bei Aktivierung Layout- und Rendering-Informationen auf, um UI-Probleme zu diagnostizieren",
+    "debugLogsTitle": "Debug-Protokoll",
+    "debugLogsEmpty": "Noch keine Protokolle; sie erscheinen nach Aktionen",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "Web- & Markup-Dateien",
+          "desc": "HTML / CSS / XML / SVG / Vue / Svelte Markup- und Stil-Dateien"
+        },
+        "sourceCode": {
+          "name": "Allgemeiner Code",
+          "desc": "Quellcode von JavaScript / TypeScript / Python / Java / C++ u. a. Programmiersprachen"
+        },
+        "configExt": {
+          "name": "Erweiterte Konfigurationsdateien",
+          "desc": "TOML / INI / Conf (JSON / YML / YAML sind standardmäßig zugeordnet)"
+        },
+        "data": {
+          "name": "Datendateien",
+          "desc": "CSV / TSV / SQL Datendateien"
+        },
+        "script": {
+          "name": "Skriptdateien",
+          "desc": "Shell / PowerShell (ohne .bat / .cmd, um System-Batches zu schützen)"
+        }
+      },
+      "platformLinuxDesc": "Unter Linux werden Dateizuordnungen über freedesktop mimeapps.list und den App-Menüeintrag verwaltet; nur von OncePad registrierte Typen sind betroffen",
+      "linuxUnsupportedNote": "Diese Typen werden unter Linux nicht unterstützt: {{exts}}",
+      "enableConfirmBody": "Dies ändert die Standard-App für diese Dateitypen. Bei Abbruch wird nichts geschrieben.",
+      "confirmBtn": "Bestätigen",
+      "cancelBtn": "Abbrechen",
+      "clearBtn": "Dateizuordnungen entfernen",
+      "clearConfirmBody": "Entfernt alle von OncePad registrierten Zuordnungen (Standardzuordnungen bleiben unberührt). Fortfahren?"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "Dieser Vorgang wird auf der aktuellen Plattform nicht unterstützt",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "Unbekannte Dateizuordnungs-Gruppe",
+      "E_WRITE_FAILED": "Schreiben fehlgeschlagen; Speicherplatz oder Berechtigungen prüfen und erneut versuchen",
+      "E_WINDOW_NOT_FOUND": "Das Fenster wurde geschlossen. Bitte erneut versuchen.",
+      "E_INTERNAL_ERROR": "Vorgang fehlgeschlagen. Bitte erneut versuchen.",
+      "UNKNOWN": "Ein unbekanntes Problem ist aufgetreten. Bitte erneut versuchen."
+    },
+    "shortcut": {
+      "registrationFailed": "Globale Verknüpfung {{accel}} konnte nicht registriert werden, evtl. Konflikt mit einer anderen App; unten ändern",
+      "goToShortcuts": "Zu den Verknüpfungseinstellungen"
+    },
+    "loginItem": {
+      "linuxUnsupported": "Autostart wird in der Linux-Version noch nicht unterstützt"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "导航",
     "hintOpen": "打开",
     "hintClose": "关闭"
+  },
+  "common": {
+    "confirm": "Bestätigen",
+    "cancel": "Abbrechen"
   }
 }

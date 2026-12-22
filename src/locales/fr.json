@@ -474,6 +474,56 @@
       "exampleDescription": "Exemple : un conteneur de bloc note et une règle inline #numéro (l'adresse du lien est déterminée par un paramètre, non remplie par défaut).",
       "exampleBlockTitle": "Astuce",
       "packCount": "{{count}} paquets de syntaxe au total"
+    },
+    "debugModeTitle": "Mode debug",
+    "debugModeDesc": "Enregistre les informations de mise en page et de rendu pour faciliter le diagnostic de l'interface",
+    "debugLogsTitle": "Journal de debug",
+    "debugLogsEmpty": "Aucun journal pour l'instant ; il apparaîtra après des actions",
+    "fileAssoc": {
+      "groups": {
+        "webCode": {
+          "name": "Fichiers web et balisage",
+          "desc": "Fichiers HTML / CSS / XML / SVG / Vue / Svelte de balisage et de style"
+        },
+        "sourceCode": {
+          "name": "Code général",
+          "desc": "Sources JavaScript / TypeScript / Python / Java / C++ et autres langages"
+        },
+        "configExt": {
+          "name": "Fichiers de configuration étendue",
+          "desc": "TOML / INI / Conf (JSON / YML / YAML déjà associés par défaut)"
+        },
+        "data": {
+          "name": "Fichiers de données",
+          "desc": "Fichiers CSV / TSV / SQL"
+        },
+        "script": {
+          "name": "Fichiers de script",
+          "desc": "Scripts Shell / PowerShell (hors .bat / .cmd pour préserver les lots système)"
+        }
+      },
+      "platformLinuxDesc": "Sous Linux, les associations sont gérées via mimeapps.list (freedesktop) et l'entrée de menu de l'application ; seuls les types enregistrés par OncePad sont concernés",
+      "linuxUnsupportedNote": "Ces types ne sont pas pris en charge sous Linux : {{exts}}",
+      "enableConfirmBody": "Cela modifiera l'application par défaut pour ces types de fichiers. Aucune écriture en cas d'annulation.",
+      "confirmBtn": "Confirmer",
+      "cancelBtn": "Annuler",
+      "clearBtn": "Effacer les associations de fichiers",
+      "clearConfirmBody": "Ceci supprime toutes les associations enregistrées par OncePad (les associations par défaut ne sont pas affectées). Continuer ?"
+    },
+    "errors": {
+      "E_UNSUPPORTED_PLATFORM": "Cette opération n'est pas prise en charge sur cette plateforme",
+      "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "Groupe d'association inconnu",
+      "E_WRITE_FAILED": "Échec de l'écriture ; vérifiez l'espace disque ou les permissions puis réessayez",
+      "E_WINDOW_NOT_FOUND": "La fenêtre a été fermée. Veuillez réessayer.",
+      "E_INTERNAL_ERROR": "Échec de l'opération. Veuillez réessayer.",
+      "UNKNOWN": "Un problème inconnu est survenu. Veuillez réessayer."
+    },
+    "shortcut": {
+      "registrationFailed": "Échec de l'enregistrement du raccourci global {{accel}}, conflit possible avec une autre application ; modifiez-le ci-dessous",
+      "goToShortcuts": "Aller aux réglages des raccourcis"
+    },
+    "loginItem": {
+      "linuxUnsupported": "Le démarrage automatique n'est pas encore pris en charge sous Linux"
     }
   },
   "about": {
@@ -529,5 +579,9 @@
     "hintNavigate": "导航",
     "hintOpen": "打开",
     "hintClose": "关闭"
+  },
+  "common": {
+    "confirm": "Confirmer",
+    "cancel": "Annuler"
   }
 }
