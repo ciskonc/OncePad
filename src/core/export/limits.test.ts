@@ -26,6 +26,7 @@ import {
   estimateSingleFileBytes,
   utf8ByteLength,
 } from './limits'
+import { MAX_ASSET_BYTES } from '../../platform/electron/assets/asset-store'
 import type { ExportIntent } from './types'
 
 const NONCE = 'abcdef0123456789'
@@ -74,6 +75,10 @@ describe('D-M6-13 常量初值', () => {
     expect(LARGE_EXPORT_DIAGRAMS).toBe(30)
     expect(LARGE_EXPORT_IMAGES).toBe(50)
     expect(BASE64_EXPANSION).toBe(1.37)
+  })
+
+  it('MAX_EXPORT_IMAGE_BYTES 与 MAX_ASSET_BYTES 一致（防漂移；测试文件豁免 core→platform 门禁）', () => {
+    expect(MAX_EXPORT_IMAGE_BYTES).toBe(MAX_ASSET_BYTES)
   })
 })
 
