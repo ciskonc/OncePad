@@ -169,10 +169,18 @@ export interface ElectronAPI {
   onWindowMaximizeChange: (callback: (maximized: boolean) => void) => () => void
   // v1.4.1：同步 WCO 原生窗口按钮配色（跟随主题）
   setTitleBarOverlay: (colors: { color?: string; symbolColor?: string; height?: number }) => Promise<boolean>
-  // v1.2.0 P0-B：获取可选文件关联分组列表及当前启用状态
-  getFileAssociationGroups: () => Promise<Array<{ id: string; name: string; description: string; exts: string[]; enabled: boolean }>>
-  // v1.2.0 P0-B：设置文件关联分组（动态注册/注销 Windows 注册表）
+  // v1.2.0 P0-B / M7 contract freeze: optional file-association groups.
+  // `name` / `description` are the main-process ENGLISH fallback (no user-language
+  // copy in main); the renderer localizes by `id` first and falls back to them.
+  // `linuxUnsupportedExts` is only present on Linux for dynamic groups whose
+  // extensions have no freedesktop MIME type.
+  getFileAssociationGroups: () => Promise<Array<{ id: string; name: string; description: string; exts: string[]; enabled: boolean; linuxUnsupportedExts?: string[] }>>
+  // v1.2.0 P0-B: toggle a file-association group (Windows registry / Linux mimeapps)
   setFileAssociationGroup: (groupId: string, enabled: boolean) => Promise<{ success: boolean; error?: string; dev?: boolean }>
+  // M7: remove every file association this app owns (no-op on unsupported platforms)
+  clearFileAssociations: () => Promise<{ success: boolean; error?: string }>
+  // M7: runtime status for the Settings page (shortcut registration, platform capabilities)
+  getRuntimeStatus: () => Promise<{ platform: string; shortcutRegistrationFailed: boolean; shortcutAccelerator: string; supportsLoginItem: boolean; fileAssociationSupported: boolean }>
   // 导航栏按钮配置
   navbarButtons?: {
     pin: boolean
