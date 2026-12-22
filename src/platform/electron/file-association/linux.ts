@@ -13,6 +13,15 @@
 //      once the list is empty. Other sections and comment lines are kept
 //      byte-for-byte. The previous content is kept as mimeapps.list.bak.
 //
+// Packed .desktop parity: the packaged app registers five static default
+// MIME types via the installer (package.json build.linux.mimeTypes, the
+// Windows fileAssociations). The AppImage has no installer, so the
+// runtime-written .desktop re-applies them (STATIC_DEFAULT_MIME_TYPES
+// first, then the enabled groups' types) and enabling ANY group also
+// writes them into [Default Applications] -- .md / .txt / .json then open
+// with OncePad by default, matching the README promise. "Clear file
+// associations" removes those five entries again (user-kept order kept).
+//
 // Clearing order: mimeapps.list keys first, then the .desktop file. All log
 // lines carry enum reasons only (no user paths). fs/homedir/env/execPath are
 // injected; tests drive the real fs against a temporary HOME.
@@ -41,6 +50,18 @@ export interface LinuxAssocDeps {
 
 export const DESKTOP_FILE_NAME = 'OncePad.desktop'
 export const APP_DESKTOP_ID = DESKTOP_FILE_NAME
+/**
+ * Static default MIME types of the PACKED .desktop (package.json
+ * build.linux.mimeTypes <- build.fileAssociations). Must stay in sync with
+ * package.json; a drift-guard test asserts set equality.
+ */
+export const STATIC_DEFAULT_MIME_TYPES = [
+  'text/markdown',
+  'text/x-markdown',
+  'text/plain',
+  'application/json',
+  'application/yaml',
+] as const
 /** B-P2-2: hicolor icon name -- app-owned name, safe to remove on clear. */
 const HICOLOR_ICON_NAME = 'oncepad.png'
 
@@ -149,8 +170,19 @@ async function installHicolorIcon (deps: LinuxAssocDeps): Promise<void> {
   }
 }
 
+/**
+ * Static packed defaults FIRST, then the given mimes, deduplicated -- the
+ * runtime .desktop must declare the same set as the packed one.
+ */
+function withStaticDefaults (mimes: string[]): string[] {
+  const out: string[] = [...STATIC_DEFAULT_MIME_TYPES]
+  for (const m of mimes) if (!out.includes(m)) out.push(m)
+  return out
+}
+
 export function buildDesktopFileContent (deps: LinuxAssocDeps, mimes: string[]): string {
-  for (const m of mimes) assertValidMime(m)
+  const all = withStaticDefaults(mimes)
+  for (const m of all) assertValidMime(m)
   const lines = [
     '[Desktop Entry]',
     'Type=Application',
@@ -159,7 +191,7 @@ export function buildDesktopFileContent (deps: LinuxAssocDeps, mimes: string[]):
     'Categories=Utility;TextEditor;',
     'Icon=oncepad',
     `Exec=${buildExecValue(deps)}`,
-    `MimeType=${mimes.join(';')}${mimes.length ? ';' : ''}`,
+    `MimeType=${all.join(';')}${all.length ? ';' : ''}`,
   ]
   return `${lines.join('\n')}\n`
 }
@@ -372,14 +404,18 @@ export function createLinuxAdapter (deps: LinuxAssocDeps): LinuxFileAssociationA
       const mimes = linuxMimesForExts(group.exts)
       if (enabled) {
         await writeDesktopFile(deps, ALL_LINUX_MIMES)
-        await updateMimeApps(deps, mimes, true)
+        // Installing the .desktop also makes the static defaults (.md /
+        // .txt / .json / ...) open with OncePad (README promise).
+        await updateMimeApps(deps, withStaticDefaults(mimes), true)
         await updateDesktopDatabase(deps)
       } else {
+        // Disabling one group only drops its dynamic types; the static
+        // defaults stay until "clear file associations".
         await updateMimeApps(deps, mimes, false)
       }
     },
     async clearAll () {
-      await clearLinuxAssociations(deps, ALL_LINUX_MIMES)
+      await clearLinuxAssociations(deps, withStaticDefaults(ALL_LINUX_MIMES))
     },
   }
 }

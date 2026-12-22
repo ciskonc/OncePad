@@ -136,7 +136,7 @@ OncePad 支持声明式「语法包」：用 JSON 描述块容器（`:::name`）
 - **Windows（安装版，推荐）**：下载 `OncePad-Setup-2.0.0.exe` 运行，OncePad 将安装到 `AppData\Local\Programs\OncePad\`。安装包未签名，SmartScreen 可能弹出「Windows 已保护你的电脑」：点**更多信息 → 仍要运行**。默认注册常见文件类型关联（`.md` / `.markdown` / `.txt` / `.log` / `.json` / `.yml` / `.yaml`），更多分组可在设置页按组启用。安装版也会出现在资源管理器的「打开方式」菜单中。
 - **Windows（便携版）**：下载 `OncePad-2.0.0-portable.exe` 直接运行，无需安装。注意：便携版是 7z 自解压可执行文件（约 200 MB），每次启动会解压到临时目录，可能有数秒延迟。日常使用强烈建议选择安装版。
 - **macOS**：下载 `OncePad-2.0.0.dmg`。未签名——若被 macOS 阻止，运行 `xattr -cr "/Applications/OncePad.app"`。
-- **Linux**：下载 `OncePad-2.0.0.AppImage`，首次使用先赋予执行权限（`chmod +x OncePad-2.0.0.AppImage`）再运行。Wayland 下全局快捷键依赖系统门户（portal）授权；部分文件类型在 Linux 不支持关联（无对应注册 MIME 类型），这些分组会在设置页标注。
+- **Linux**：下载 `OncePad-2.0.0.AppImage`，首次使用先赋予执行权限（`chmod +x OncePad-2.0.0.AppImage`）再运行。Wayland 下全局快捷键依赖系统门户（portal）授权；部分文件类型在 Linux 不支持关联（无对应注册 MIME 类型），这些分组会在设置页标注。首次在设置页启用任一文件关联分组后，`.md` / `.txt` / `.json` 等常用类型会设为默认由 OncePad 打开（可在设置页「清除文件关联」恢复）。
 
 ### 从源码构建
 

@@ -15,6 +15,7 @@ import {
   updateMimeApps,
   writeDesktopFile,
   clearLinuxAssociations,
+  STATIC_DEFAULT_MIME_TYPES,
   AssociationError,
   type LinuxAssocDeps,
 } from './linux'
@@ -25,6 +26,14 @@ let deps: LinuxAssocDeps
 
 function readMimeApps(): string {
   return fs.readFileSync(mimeAppsPath(deps), 'utf-8')
+}
+
+function keyOf(content: string, mime: string): string | null {
+  const prefix = `${mime}=`
+  for (const line of content.split(/\r?\n/)) {
+    if (line.startsWith(prefix)) return line.slice(prefix.length)
+  }
+  return null
 }
 
 beforeEach(() => {
@@ -332,5 +341,80 @@ describe('adapter', () => {
     expect(readMimeApps()).not.toContain('OncePad.desktop')
     expect(readMimeApps()).toContain('other.desktop;')
     expect(fs.existsSync(desktopFilePath(deps))).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Static default MIME types (packed .desktop parity): the AppImage runtime
+// has no installer, so the runtime-written .desktop and mimeapps.list must
+// also cover the types the Windows installer registers statically
+// (package.json build.linux.mimeTypes).
+// ---------------------------------------------------------------------------
+
+describe('static default MIME types (packed .desktop parity)', () => {
+  const dataGroup = { id: 'data', name: 'Data Files', description: '', exts: ['csv', 'tsv', 'sql'], progId: 'OncePad.DataFile' }
+
+  it('.desktop MimeType = static defaults first + dynamic group mimes, deduplicated', async () => {
+    await writeDesktopFile(deps, ['text/csv', 'text/plain'])
+    const c = fs.readFileSync(desktopFilePath(deps), 'utf-8')
+    expect(c).toMatch(/^MimeType=text\/markdown;text\/x-markdown;text\/plain;application\/json;application\/yaml;text\/csv;$/m)
+  })
+
+  it('enabling any group also makes the static defaults default apps in mimeapps.list', async () => {
+    const adapter = createLinuxAdapter(deps)
+    await adapter.setGroup(dataGroup, true)
+    const out = readMimeApps()
+    expect(keyOf(out, 'text/markdown')).toBe('OncePad.desktop;')
+    expect(keyOf(out, 'text/x-markdown')).toBe('OncePad.desktop;')
+    expect(keyOf(out, 'text/plain')).toBe('OncePad.desktop;')
+    expect(keyOf(out, 'application/json')).toBe('OncePad.desktop;')
+    expect(keyOf(out, 'application/yaml')).toBe('OncePad.desktop;')
+    // dynamic group types are still recorded
+    expect(keyOf(out, 'text/csv')).toBe('OncePad.desktop;')
+  })
+
+  it('keeps the user order: text/markdown=gedit.desktop becomes OncePad.desktop;gedit.desktop', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    fs.writeFileSync(mimeAppsPath(deps), '[Default Applications]\ntext/markdown=gedit.desktop;\ntext/plain=gedit.desktop;\n')
+    const adapter = createLinuxAdapter(deps)
+    await adapter.setGroup(dataGroup, true)
+    const out = readMimeApps()
+    expect(keyOf(out, 'text/markdown')).toBe('OncePad.desktop;gedit.desktop;')
+    expect(keyOf(out, 'text/plain')).toBe('OncePad.desktop;gedit.desktop;')
+  })
+
+  it('clearAll removes the static-default entries pointing at OncePad and keeps user entries', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    fs.writeFileSync(mimeAppsPath(deps), '[Default Applications]\ntext/plain=gedit.desktop;\n')
+    const adapter = createLinuxAdapter(deps)
+    await adapter.setGroup(dataGroup, true)
+    expect(keyOf(readMimeApps(), 'text/plain')).toBe('OncePad.desktop;gedit.desktop;')
+    await adapter.clearAll()
+    const out = readMimeApps()
+    expect(out).not.toContain('OncePad.desktop')
+    expect(keyOf(out, 'text/plain')).toBe('gedit.desktop;')
+  })
+
+  it('clearAll drops the static-default keys entirely when nothing else references them', async () => {
+    const adapter = createLinuxAdapter(deps)
+    await adapter.setGroup(dataGroup, true)
+    expect(keyOf(readMimeApps(), 'text/markdown')).toBe('OncePad.desktop;')
+    await adapter.clearAll()
+    const out = readMimeApps()
+    expect(keyOf(out, 'text/markdown')).toBe(null)
+    expect(keyOf(out, 'application/json')).toBe(null)
+    expect(keyOf(out, 'text/csv')).toBe(null)
+    expect(fs.existsSync(desktopFilePath(deps))).toBe(false)
+  })
+
+  it('STATIC_DEFAULT_MIME_TYPES == package.json build.linux.mimeTypes (drift guard)', () => {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../../../../package.json', import.meta.url), 'utf-8')) as {
+      build: { linux: { mimeTypes: string[] } }
+    }
+    const packed = pkg.build.linux.mimeTypes
+    // set equality ...
+    expect(new Set(STATIC_DEFAULT_MIME_TYPES)).toEqual(new Set(packed))
+    // ... and the constant mirrors the packed declaration order
+    expect([...STATIC_DEFAULT_MIME_TYPES]).toEqual(packed)
   })
 })
