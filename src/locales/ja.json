@@ -510,6 +510,9 @@
       "clearBtn": "ファイル関連付けをクリア",
       "clearConfirmBody": "OncePad が登録したすべてのファイル関連付けを削除します（デフォルトの関連付けは影響を受けません）。続行しますか？"
     },
+    "runtimeStatus": {
+      "unavailable": "実行ステータスの取得に失敗しました。一部の設定項目は既定値で表示される場合があります。"
+    },
     "errors": {
       "E_UNSUPPORTED_PLATFORM": "現在のプラットフォームではこの操作はサポートされていません",
       "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "不明なファイル関連付けグループです",

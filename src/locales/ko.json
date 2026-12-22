@@ -510,6 +510,9 @@
       "clearBtn": "파일 연결 지우기",
       "clearConfirmBody": "OncePad이 등록한 모든 파일 연결을 제거합니다 (기본 연결은 영향 없음). 계속하시겠습니까?"
     },
+    "runtimeStatus": {
+      "unavailable": "런타임 상태를 가져오지 못했습니다. 일부 설정이 기본값으로 표시될 수 있습니다."
+    },
     "errors": {
       "E_UNSUPPORTED_PLATFORM": "현재 플랫폼에서는 이 작업이 지원되지 않습니다",
       "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "알 수 없는 파일 연결 그룹입니다",

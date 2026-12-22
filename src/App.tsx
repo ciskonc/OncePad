@@ -21,7 +21,7 @@ import { useAutoSave } from './hooks/useAutoSave'
 import { SettingsPanel, SyntaxPacksErrorBoundary, type SettingsTab, type ShortcutTarget } from './components/SettingsPanel'
 // ★ M7：页内提示组件（替代原生 alert/confirm，A-P2-8）+ getRuntimeStatus 运行态规整（任务 5）
 import { InlineNotice } from './components/InlineNotice'
-import { toRuntimeStatus, FALLBACK_RUNTIME_STATUS, type RuntimeStatus } from './components/runtime-status'
+import { toRuntimeStatus, fetchRuntimeStatus, type RuntimeStatus } from './components/runtime-status'
 // ★ M5 L0：语法包运行态单源（B-P1-6）—— App 调 syntax.state() 拉取并持有；
 //   设置面板受控传入，写后经 onSyntaxRefresh 重拉；预览不读盘（单源在此）。
 //   type-only import 不进运行时静态图（面板/校验器仍走各自懒 chunk）。
@@ -300,6 +300,8 @@ function App() {
   const [shortcutConflictNotice, setShortcutConflictNotice] = useState<string | null>(null)
   // ★ M7：设置页运行态（getRuntimeStatus；失败按保守默认，不崩）
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
+  // ★ M7 终审（B-P2-3）：快捷键保存成功后主动重拉运行态（effect 依赖此计数）
+  const [runtimeStatusRefresh, setRuntimeStatusRefresh] = useState(0)
   const [indentType, setIndentType] = useState<'space' | 'tab'>('space')
   const [indentSize, setIndentSize] = useState(2)
   const [fontEn, setFontEn] = useState('SF Mono')
@@ -623,14 +625,14 @@ function App() {
   }, [])
 
   // ★ M7（任务 5）：打开设置页时拉取运行态；IPC 失败 → 保守默认（全 false / 不支持），不崩。
+  // ★ M7 终审（B-P2-3）：失败重试一次；两次都失败置未知态（unavailable 标记）。
   useEffect(() => {
     if (!showSettings) return
     let cancelled = false
-    window.electronAPI.getRuntimeStatus()
-      .then((raw) => { if (!cancelled) setRuntimeStatus(toRuntimeStatus(raw)) })
-      .catch(() => { if (!cancelled) setRuntimeStatus(FALLBACK_RUNTIME_STATUS) })
+    fetchRuntimeStatus(() => window.electronAPI.getRuntimeStatus())
+      .then((s) => { if (!cancelled) setRuntimeStatus(s) })
     return () => { cancelled = true }
-  }, [showSettings])
+  }, [showSettings, runtimeStatusRefresh])
 
   // 检测当前内容是否包含 Markdown 语法（用于决定是否显示模式切换按钮）
   // 笔记已标记为 md 格式 或 内容检测到 MD 语法时，都应显示按钮
@@ -1674,6 +1676,7 @@ function App() {
       const success = await window.electronAPI.settings.set('shortcut', toggleShortcutInput)
       if (success) {
         setToggleShortcut(toggleShortcutInput)
+        setRuntimeStatusRefresh((c) => c + 1) // B-P2-3: shortcut registration changed
       }
     }
   }, [toggleShortcutInput, newShortcut, copyShortcut, t])
@@ -1694,6 +1697,7 @@ function App() {
       const success = await window.electronAPI.settings.set('localShortcut', { name: 'new', shortcut: newShortcutInput })
       if (success) {
         setNewShortcut(newShortcutInput)
+        setRuntimeStatusRefresh((c) => c + 1) // B-P2-3: shortcut registration changed
       }
     }
   }, [newShortcutInput, toggleShortcut, copyShortcut, t])
@@ -1714,6 +1718,7 @@ function App() {
       const success = await window.electronAPI.settings.set('localShortcut', { name: 'copy', shortcut: copyShortcutInput })
       if (success) {
         setCopyShortcut(copyShortcutInput)
+        setRuntimeStatusRefresh((c) => c + 1) // B-P2-3: shortcut registration changed
       }
     }
   }, [copyShortcutInput, toggleShortcut, newShortcut, t])
@@ -1724,6 +1729,7 @@ function App() {
     if (success) {
       setToggleShortcut(DEFAULT_TOGGLE_SHORTCUT)
       setToggleShortcutInput(DEFAULT_TOGGLE_SHORTCUT)
+      setRuntimeStatusRefresh((c) => c + 1) // B-P2-3: shortcut registration changed
     }
   }, [])
 
@@ -1732,6 +1738,7 @@ function App() {
     if (success) {
       setNewShortcut(DEFAULT_NEW_SHORTCUT)
       setNewShortcutInput(DEFAULT_NEW_SHORTCUT)
+      setRuntimeStatusRefresh((c) => c + 1) // B-P2-3: shortcut registration changed
     }
   }, [])
 
@@ -1740,6 +1747,7 @@ function App() {
     if (success) {
       setCopyShortcut(DEFAULT_COPY_SHORTCUT)
       setCopyShortcutInput(DEFAULT_COPY_SHORTCUT)
+      setRuntimeStatusRefresh((c) => c + 1) // B-P2-3: shortcut registration changed
     }
   }, [])
 
@@ -1773,6 +1781,7 @@ function App() {
       const success = await window.electronAPI.settings.set('localShortcut', { name: 'recentFiles', shortcut: recentFilesShortcutInput })
       if (success) {
         setRecentFilesShortcut(recentFilesShortcutInput)
+        setRuntimeStatusRefresh((c) => c + 1) // B-P2-3: shortcut registration changed
       }
     }
   }, [recentFilesShortcutInput, toggleShortcut, newShortcut, copyShortcut, t])

@@ -510,6 +510,9 @@
       "clearBtn": "清除文件关联",
       "clearConfirmBody": "将移除 OncePad 登记的全部文件关联（默认关联不受影响），确认继续？"
     },
+    "runtimeStatus": {
+      "unavailable": "运行态获取失败，部分设置项可能显示为默认状态。"
+    },
     "errors": {
       "E_UNSUPPORTED_PLATFORM": "当前平台不支持此操作",
       "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "未知的文件关联分组",

@@ -300,6 +300,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
   // 运行态（IPC 失败 / 未取到 → 保守默认：全 false / 不支持，不崩）
   const runtimeStatus = props.runtimeStatus ?? FALLBACK_RUNTIME_STATUS
   const loginItemUnsupported = isLoginItemUnsupported(runtimeStatus)
+  // ★ M7 终审（B-P2-3）：拉取+重试都失败 → 未知态；置顶提示且不隐藏手动入口
+  const runtimeUnavailable = props.runtimeStatus?.unavailable === true
   // ★ M7：失败码 → 页内文案（未知码回落 settings.errors.UNKNOWN）
   const fileAssocErrorText = fileAssocError
     ? t(`settings.errors.${fileAssocError}`, { defaultValue: t('settings.errors.UNKNOWN') })
@@ -465,6 +467,11 @@ export function SettingsPanel(props: SettingsPanelProps) {
 
       {/* ★ M7（D-M7-10）：快捷键注册失败 → 打开设置页即置顶提示（含按键组合 + 引导；
           role=status / aria-live=polite，不阻断面板其余内容） */}
+      {runtimeUnavailable && (
+        <div className="m7-runtime-unavailable-notice-wrap" style={{ padding: '0 12px 8px' }}>
+          <InlineNotice kind="error" message={t('settings.runtimeStatus.unavailable')} />
+        </div>
+      )}
       {runtimeStatus.shortcutRegistrationFailed && (
         <div className="m7-shortcut-failed-notice-wrap" style={{ padding: '0 12px 8px' }}>
           <InlineNotice
@@ -1482,8 +1489,9 @@ export function SettingsPanel(props: SettingsPanelProps) {
                     />
                   </div>
                 )}
-                {/* ★ M7：清除文件关联（仅 fileAssociationSupported 显示；页内两步确认） */}
-                {runtimeStatus.fileAssociationSupported && (
+                {/* ★ M7：清除文件关联（fileAssociationSupported 或未知态显示——B-P2-3
+                    未知态不隐藏手动入口；页内两步确认） */}
+                {(runtimeStatus.fileAssociationSupported || runtimeUnavailable) && (
                   <div className="settings-item">
                     {fileAssocClearConfirm ? (
                       <InlineNotice

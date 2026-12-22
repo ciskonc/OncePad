@@ -389,6 +389,33 @@ describe('M7 开机自启（Linux 禁用态）与快捷键失败置顶提示', (
     })
     expect(host.querySelector('.m7-shortcut-failed-notice-wrap')).toBeNull()
   })
+
+  it('(10c) B-P2-3：未知态（unavailable）置顶提示「运行态获取失败」+ 不隐藏清除按钮', async () => {
+    await render({
+      activeTab: 'general',
+      runtimeStatus: { platform: '', shortcutRegistrationFailed: false, shortcutAccelerator: '', supportsLoginItem: false, fileAssociationSupported: false, unavailable: true },
+    })
+    const notice = host.querySelector('.m7-runtime-unavailable-notice-wrap [role="alert"]')
+    expect(notice).not.toBeNull()
+    expect(notice!.textContent).toContain('运行态获取失败')
+    // 清除按钮不被未知态隐藏（fileAssociationSupported=false + unavailable=true）
+    await render({
+      activeTab: 'management',
+      runtimeStatus: { platform: '', shortcutRegistrationFailed: false, shortcutAccelerator: '', supportsLoginItem: false, fileAssociationSupported: false, unavailable: true },
+    })
+    await openFileAssocTab()
+    expect(host.querySelector('.m7-fileassoc-clear-btn')).not.toBeNull()
+  })
+
+  it('(10d) 正常态（无 unavailable 标记）不渲染未知态提示', async () => {
+    await render({
+      activeTab: 'general',
+      runtimeStatus: { platform: 'win32', shortcutRegistrationFailed: false, shortcutAccelerator: '', supportsLoginItem: true, fileAssociationSupported: true },
+    })
+    expect(host.querySelector('.m7-runtime-unavailable-notice-wrap')).toBeNull()
+    await render({ activeTab: 'general', runtimeStatus: null })
+    expect(host.querySelector('.m7-runtime-unavailable-notice-wrap')).toBeNull()
+  })
 })
 
 describe('M7 调试 Tab 文案 t() 化（硬编码清零）', () => {

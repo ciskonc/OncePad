@@ -510,6 +510,9 @@
       "clearBtn": "Dateizuordnungen entfernen",
       "clearConfirmBody": "Entfernt alle von OncePad registrierten Zuordnungen (Standardzuordnungen bleiben unberührt). Fortfahren?"
     },
+    "runtimeStatus": {
+      "unavailable": "Laufzeitstatus konnte nicht abgerufen werden; einige Einstellungen zeigen möglicherweise Standardwerte."
+    },
     "errors": {
       "E_UNSUPPORTED_PLATFORM": "Dieser Vorgang wird auf der aktuellen Plattform nicht unterstützt",
       "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "Unbekannte Dateizuordnungs-Gruppe",

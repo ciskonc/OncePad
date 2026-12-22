@@ -510,6 +510,9 @@
       "clearBtn": "清除檔案關聯",
       "clearConfirmBody": "將移除 OncePad 登記的全部檔案關聯（預設關聯不受影響），確認繼續？"
     },
+    "runtimeStatus": {
+      "unavailable": "執行狀態取得失敗，部分設定項目可能顯示為預設狀態。"
+    },
     "errors": {
       "E_UNSUPPORTED_PLATFORM": "目前平台不支援此操作",
       "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "未知的檔案關聯分組",

@@ -510,6 +510,9 @@
       "clearBtn": "Borrar asociaciones de archivos",
       "clearConfirmBody": "Esto elimina todas las asociaciones registradas por OncePad (las asociaciones predeterminadas no se ven afectadas). ¿Continuar?"
     },
+    "runtimeStatus": {
+      "unavailable": "No se pudo obtener el estado de ejecución; algunos ajustes pueden mostrar valores predeterminados."
+    },
     "errors": {
       "E_UNSUPPORTED_PLATFORM": "Esta operación no se admite en la plataforma actual",
       "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "Grupo de asociación desconocido",

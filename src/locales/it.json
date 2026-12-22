@@ -510,6 +510,9 @@
       "clearBtn": "Rimuovi le associazioni dei file",
       "clearConfirmBody": "Rimuove tutte le associazioni registrate da OncePad (le associazioni predefinite non sono influenzate). Continuare?"
     },
+    "runtimeStatus": {
+      "unavailable": "Impossibile ottenere lo stato di runtime; alcune impostazioni potrebbero mostrare i valori predefiniti."
+    },
     "errors": {
       "E_UNSUPPORTED_PLATFORM": "Questa operazione non è supportata sulla piattaforma corrente",
       "E_UNKNOWN_FILE_ASSOCIATION_GROUP": "Gruppo di associazione sconosciuto",
