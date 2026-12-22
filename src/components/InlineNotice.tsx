@@ -52,6 +52,34 @@ export function InlineNotice(props: InlineNoticeProps) {
   const { kind, message, confirmLabel, cancelLabel, onClose, closeLabel, onConfirm, onCancel } = props
   const msgId = useId()
   const cancelRef = useRef<HTMLButtonElement | null>(null)
+  // B-P2-1: element to restore focus to on unmount (confirm/cancel/close).
+  const restoreFocusRef = useRef<HTMLElement | null>(null)
+  // Latest cancel callback for the document-level Escape listener below.
+  const onCancelRef = useRef(onCancel)
+  onCancelRef.current = onCancel
+
+  // B-P2-1: remember the previously focused element, restore it on unmount
+  // (only when it still exists in the document and accepts focus).
+  useEffect(() => {
+    restoreFocusRef.current = (document.activeElement as HTMLElement | null)
+  }, [])
+  useEffect(() => {
+    return () => {
+      const el = restoreFocusRef.current
+      if (el && document.contains(el) && typeof el.focus === 'function') el.focus()
+    }
+  }, [])
+
+  // B-P2-1: Escape is handled at document level while the notice is up, so it
+  // works even when focus is not inside the notice (removed on unmount).
+  useEffect(() => {
+    if (kind !== 'confirm') return
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onCancelRef.current?.()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => { document.removeEventListener('keydown', onKeyDown) }
+  }, [kind])
 
   // confirm 型：挂载把焦点放在「取消」（安全方向），Escape = 取消
   useEffect(() => {
@@ -64,11 +92,7 @@ export function InlineNotice(props: InlineNoticeProps) {
       <div
         role="alertdialog"
         aria-labelledby={msgId}
-        aria-describedby={msgId}
         style={{ ...BASE_STYLE, borderLeft: `3px solid ${KIND_ACCENT.confirm}` }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onCancel?.()
-        }}
       >
         <div id={msgId}>{message}</div>
         <div style={{ display: 'flex', gap: 8 }}>

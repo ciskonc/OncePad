@@ -129,4 +129,58 @@ describe('InlineNotice（页内提示，替代原生 alert/confirm）', () => {
     expect(alert).not.toBeNull()
     expect(alert!.querySelector('button')).toBeNull()
   })
+
+  // B-P2-1：aria-labelledby 与 aria-describedby 不得绑同一 id。
+  it('(8) confirm：aria-labelledby 存在且 aria-describedby 不与其绑同一 id', async () => {
+    await render({ kind: 'confirm', confirmLabel: 'OK', cancelLabel: 'CANCEL' })
+    const dialog = host.querySelector('[role="alertdialog"]')!
+    const lb = dialog.getAttribute('aria-labelledby')
+    expect(lb).not.toBeNull()
+    const db = dialog.getAttribute('aria-describedby')
+    expect(db === null || db !== lb).toBe(true)
+  })
+
+  // B-P2-1：卸载（确认/取消/关闭）后焦点还原到挂载前的元素。
+  function focusTrigger(): HTMLButtonElement {
+    const trigger = document.createElement('button')
+    trigger.textContent = 'TRIGGER'
+    document.body.appendChild(trigger)
+    trigger.focus()
+    expect(document.activeElement).toBe(trigger)
+    return trigger
+  }
+
+  it('(9) confirm 卸载后焦点还原到触发按钮', async () => {
+    const trigger = focusTrigger()
+    await render({ kind: 'confirm', confirmLabel: 'OK', cancelLabel: 'CANCEL' })
+    // 挂起期间焦点移到取消按钮；卸载后还原
+    expect(document.activeElement!.textContent).toBe('CANCEL')
+    act(() => { root.unmount() })
+    expect(document.activeElement).toBe(trigger)
+    root = createRoot(host)
+    trigger.remove()
+  })
+
+  it('(10) error + onClose：关闭后焦点已移到按钮，卸载后还原到触发按钮', async () => {
+    const trigger = focusTrigger()
+    await render({ kind: 'error', message: 'ERR', onClose: vi.fn(), closeLabel: 'CLOSE' })
+    const btn = host.querySelector('[role="alert"] button') as HTMLButtonElement
+    btn.focus()
+    expect(document.activeElement).toBe(btn) // 点击关闭后焦点停在按钮上
+    act(() => { root.unmount() })
+    expect(document.activeElement).toBe(trigger)
+    root = createRoot(host)
+    trigger.remove()
+  })
+
+  // B-P2-1：Escape 在挂起期间用 document 级监听（焦点不在条内也能取消）。
+  it('(11) confirm：焦点在 body 时 document 级 Escape 触发 onCancel 恰一次', async () => {
+    const onCancel = vi.fn()
+    await render({ kind: 'confirm', confirmLabel: 'OK', cancelLabel: 'CANCEL', onCancel })
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
 })
