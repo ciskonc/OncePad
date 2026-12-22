@@ -386,6 +386,7 @@
       "resetTitle": "Redefinir todos os pacotes de sintaxe?",
       "resetDesc": "Isso excluirá {{count}} pacotes de sintaxe e não pode ser desfeito. O arquivo original será salvo como backup quando possível; os arquivos de backup contêm configurações em texto simples como o armazenamento local — guarde-os ou exclua-os com segurança.",
       "resetConfirmBtn": "Confirmar redefinição",
+      "resetConfirmHint": "Isso removerá todos os pacotes de sintaxe e redefinirá o armazenamento. Um arquivo de backup é criado primeiro; o backup também contém parâmetros em texto puro — guarde-o ou exclua-o você mesmo.",
       "storeErrorBanner": "O arquivo de armazenamento de pacotes de sintaxe está corrompido, muito grande ou é de uma versão mais recente. O conteúdo existente foi ignorado e as gravações estão bloqueadas.",
       "exportSuccess": "{{name}} exportado",
       "noticeRuleFused": "A regra do pacote de sintaxe \"{{pkg}} / {{rule}}\" foi desativada (tempo limite de correspondência); o texto relacionado é exibido como está.",

@@ -270,6 +270,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const [managementSubTab, setManagementSubTab] = useState<'workspace' | 'tag' | 'advanced' | 'fileAssociation' | 'syntaxPacks'>('workspace')
   // P1-2：语法包 ErrorBoundary 重置键——存储重置成功后递增，强制重建 ErrorBoundary（清 failed 态恢复面板）
   const [syntaxResetKey, setSyntaxResetKey] = useState(0)
+  // P2-1：重置存储两步确认——首击仅进入页内确认态，「确认重置」才真正调用 reset（不用原生 confirm）
+  const [syntaxResetConfirm, setSyntaxResetConfirm] = useState(false)
   // v1.1.1：异常日志路径（设置→管理→高级中显示，用户可快速跳转到日志目录）
   const [logsPath, setLogsPath] = useState('')
 
@@ -1362,20 +1364,44 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 fallback={
                   <div className="settings-item">
                     <div className="setting-description">{t('settings.syntax.errIo')}</div>
-                    {/* P1-2：ErrorBoundary 兜底提供「重置存储」出口——点击调 reset 清空损坏存储，
-                        重拉运行态并重建 ErrorBoundary（key 递增清 failed 态）恢复面板 */}
+                    {/* P1-2：ErrorBoundary 兜底提供「重置存储」出口；P2-1：两步确认——
+                        首击进入页内确认态（明示备份含明文参数），「确认重置」才调 reset 清空
+                        损坏存储、重拉运行态并重建 ErrorBoundary（key 递增清 failed 态）恢复面板 */}
                     <div style={{ marginTop: 8 }}>
-                      <button
-                        className="btn-secondary"
-                        onClick={() => {
-                          void window.electronAPI?.syntax?.reset().then(() => {
-                            void props.onSyntaxRefresh?.()
-                            setSyntaxResetKey((k) => k + 1)
-                          })
-                        }}
-                      >
-                        {t('settings.syntax.resetAllBtn')}
-                      </button>
+                      {syntaxResetConfirm ? (
+                        <>
+                          <div className="setting-description" role="note">
+                            {t('settings.syntax.resetConfirmHint')}
+                          </div>
+                          <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
+                            <button
+                              className="btn-secondary"
+                              onClick={() => {
+                                setSyntaxResetConfirm(false)
+                                void window.electronAPI?.syntax?.reset().then(() => {
+                                  void props.onSyntaxRefresh?.()
+                                  setSyntaxResetKey((k) => k + 1)
+                                })
+                              }}
+                            >
+                              {t('settings.syntax.resetConfirmBtn')}
+                            </button>
+                            <button
+                              className="btn-secondary"
+                              onClick={() => setSyntaxResetConfirm(false)}
+                            >
+                              {t('settings.syntax.cancel')}
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <button
+                          className="btn-secondary"
+                          onClick={() => setSyntaxResetConfirm(true)}
+                        >
+                          {t('settings.syntax.resetAllBtn')}
+                        </button>
+                      )}
                     </div>
                   </div>
                 }

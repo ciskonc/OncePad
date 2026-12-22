@@ -386,6 +386,7 @@
       "resetTitle": "¿Restablecer todos los paquetes de sintaxis?",
       "resetDesc": "Esto eliminará {{count}} paquetes de sintaxis y no se puede deshacer. El archivo original se guardará como copia de seguridad cuando sea posible; los archivos de copia de seguridad contienen ajustes en texto sin cifrar como el almacenamiento local — guárdalos o elimínalos de forma segura.",
       "resetConfirmBtn": "Confirmar restablecimiento",
+      "resetConfirmHint": "Esto eliminará todos los paquetes de sintaxis y restablecerá el almacenamiento. Primero se crea una copia de seguridad; la copia también contiene parámetros en texto plano: consérvela o elimínela usted mismo.",
       "storeErrorBanner": "El archivo de almacenamiento de paquetes de sintaxis está dañado, es demasiado grande o es de una versión más reciente. Se ignoró el contenido existente y las escrituras están bloqueadas.",
       "exportSuccess": "{{name}} exportado",
       "noticeRuleFused": "La regla del paquete de sintaxis \"{{pkg}} / {{rule}}\" está deshabilitada (tiempo de espera de coincidencia); el texto relacionado se muestra tal cual.",

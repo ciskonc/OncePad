@@ -386,6 +386,7 @@
       "resetTitle": "Reset all syntax packs?",
       "resetDesc": "This will delete {{count}} syntax packs and cannot be undone. The original file will be backed up where possible; backup files contain plain-text settings like the local store — keep or delete them securely.",
       "resetConfirmBtn": "Confirm reset",
+      "resetConfirmHint": "This will remove all syntax packs and reset the store. A backup file is created first; the backup also contains plaintext parameters — keep or delete it yourself.",
       "storeErrorBanner": "The syntax pack store file is corrupt, too large, or from a newer version. Existing content was ignored and writes are locked.",
       "exportSuccess": "Exported {{name}}",
       "noticeRuleFused": "Syntax pack rule \"{{pkg}} / {{rule}}\" is disabled (match timeout); related text is shown as-is.",

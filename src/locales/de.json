@@ -386,6 +386,7 @@
       "resetTitle": "Alle Syntaxpakete zurücksetzen?",
       "resetDesc": "Dies löscht {{count}} Syntaxpakete und kann nicht rückgängig gemacht werden. Die Originaldatei wird nach Möglichkeit gesichert; Sicherungsdateien enthalten wie der lokale Speicher Klartext-Parameter — bewahre sie sicher auf oder lösche sie.",
       "resetConfirmBtn": "Zurücksetzen bestätigen",
+      "resetConfirmHint": "Dies entfernt alle Syntaxpakete und setzt den Speicher zurück. Zuerst wird eine Sicherungsdatei erstellt; die Sicherung enthält ebenfalls Klartext-Parameter — bitte selbst aufbewahren oder löschen.",
       "storeErrorBanner": "Die Syntaxpaket-Speicherdatei ist beschädigt, zu groß oder aus einer neueren Version. Vorhandene Inhalte wurden ignoriert und Schreibvorgänge gesperrt.",
       "exportSuccess": "{{name}} exportiert",
       "noticeRuleFused": "Syntaxpaket-Regel \"{{pkg}} / {{rule}}\" wurde deaktiviert (Match-Timeout); zugehöriger Text wird unverändert angezeigt.",

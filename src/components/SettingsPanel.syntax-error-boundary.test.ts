@@ -262,8 +262,8 @@ describe('SyntaxPacksErrorBoundary 机制（P1-2，A 组）', () => {
   })
 })
 
-describe('SettingsPanel · SyntaxPacksErrorBoundary 重置存储出口（P1-2，B 组）', () => {
-  it('懒容器抛错 → fallback 显示 errIo + 重置按钮；点击调用 reset + onSyntaxRefresh 并重建边界', async () => {
+describe('SettingsPanel · SyntaxPacksErrorBoundary 重置存储出口（P2-1 两步确认，B 组）', () => {
+  it('懒容器抛错 → fallback 显示 errIo + 重置按钮；首次点击仅进入确认态（不调 reset），确认后才调用 reset + onSyntaxRefresh 并重建边界', async () => {
     await render({ activeTab: 'management', onSyntaxRefresh: () => { refreshed++ } })
     // 切到「语法包」子页签（management-subtab）
     const subtab = Array.from(host.querySelectorAll('.management-subtab'))
@@ -276,11 +276,26 @@ describe('SettingsPanel · SyntaxPacksErrorBoundary 重置存储出口（P1-2，
     expect(resetBtn).toBeTruthy()
     expect(host.textContent).not.toContain('settings.syntax.errIo') // 无裸 key
 
-    // 点击重置前记录容器渲染次数（用于验证重建后容器被重新挂载）
-    const before = h.renderCount
+    // P2-1：首次点击只进入页内确认态——不调用 reset、不刷新
     click(resetBtn)
     await flushAll()
-    // (1) reset 被调用一次
+    // (0) 首次点击：reset 与 onSyntaxRefresh 均未被调用
+    expect(resetCalls).toBe(0)
+    expect(refreshed).toBe(0)
+    // 确认态出现：提示文案含明文参数警示 + 备份说明（真实 i18n，无裸 key），
+    // 且提供「确认重置」/「取消」两个页内按钮（不用原生 window.confirm）
+    expect(host.textContent).toContain('明文参数')
+    expect(host.textContent).toContain('备份')
+    expect(host.textContent).not.toContain('settings.syntax.resetConfirmHint')
+    const confirmBtn = btnByText('button', '确认重置')
+    expect(confirmBtn).toBeTruthy()
+    expect(btnByText('button', '取消')).toBeTruthy()
+
+    // 确认前记录容器渲染次数（用于验证重建后容器被重新挂载）
+    const before = h.renderCount
+    click(confirmBtn)
+    await flushAll()
+    // (1) reset 被调用恰一次
     expect(resetCalls).toBe(1)
     // (2) onSyntaxRefresh 被调用一次
     expect(refreshed).toBe(1)
@@ -288,5 +303,24 @@ describe('SettingsPanel · SyntaxPacksErrorBoundary 重置存储出口（P1-2，
     //     （mock 持续抛错，故 renderCount 递增且 fallback 保持）
     expect(h.renderCount).toBeGreaterThan(before)
     expect(host.textContent).toContain('读写语法包文件时发生输入 / 输出错误')
+  })
+
+  it('确认态点「取消」：不调用 reset，回到初始态（重置按钮再次出现）', async () => {
+    await render({ activeTab: 'management', onSyntaxRefresh: () => { refreshed++ } })
+    const subtab = Array.from(host.querySelectorAll('.management-subtab'))
+      .find((b) => b.textContent?.includes('语法包'))
+    click(subtab)
+    await flushAll()
+    click(btnByText('button', '重置全部语法包'))
+    await flushAll()
+    expect(host.textContent).toContain('明文参数') // 已进入确认态
+    click(btnByText('button', '取消'))
+    await flushAll()
+    // 取消：reset 不被调用，确认态消失，回到初始重置按钮
+    expect(resetCalls).toBe(0)
+    expect(refreshed).toBe(0)
+    expect(host.textContent).not.toContain('明文参数')
+    expect(btnByText('button', '重置全部语法包')).toBeTruthy()
+    expect(btnByText('button', '确认重置')).toBeUndefined()
   })
 })

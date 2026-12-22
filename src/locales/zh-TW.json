@@ -386,6 +386,7 @@
       "resetTitle": "重設全部語法包？",
       "resetDesc": "將刪除 {{count}} 個語法包，不可復原。原檔案會盡量備份為備份檔案，備份檔案與本機儲存一樣含明文參數，請自行保管或刪除。",
       "resetConfirmBtn": "確認重設",
+      "resetConfirmHint": "即將清空全部語法包並重設儲存。會先產生備份檔案，備份同樣含明文參數，請自行保管或刪除。",
       "storeErrorBanner": "語法包儲存檔案損毀、過大或版本過新，已忽略現有內容並鎖定寫入。",
       "exportSuccess": "已匯出 {{name}}",
       "noticeRuleFused": "語法包規則「{{pkg}} / {{rule}}」已停用（比對逾時），相關文字按原文顯示。",

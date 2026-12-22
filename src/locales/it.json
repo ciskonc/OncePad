@@ -386,6 +386,7 @@
       "resetTitle": "Reimpostare tutti i pacchetti di sintassi?",
       "resetDesc": "Questo eliminerà {{count}} pacchetti di sintassi e non può essere annullato. Il file originale verrà salvato come backup dove possibile; i file di backup contengono parametri in testo chiaro come l'archivio locale — conservarli o eliminarli in modo sicuro.",
       "resetConfirmBtn": "Conferma reimpostazione",
+      "resetConfirmHint": "Questa azione rimuoverà tutti i pacchetti di sintassi e ripristinerà l'archivio. Prima viene creato un file di backup; il backup contiene anch'esso parametri in chiaro: conservalo o eliminalo tu stesso.",
       "storeErrorBanner": "Il file di archiviazione dei pacchetti di sintassi è corrotto, troppo grande o proviene da una versione più recente. Il contenuto esistente è stato ignorato e le scritture sono bloccate.",
       "exportSuccess": "{{name}} esportato",
       "noticeRuleFused": "La regola del pacchetto di sintassi \"{{pkg}} / {{rule}}\" è disattivata (timeout di corrispondenza); il testo correlato è visualizzato così come è.",

@@ -386,6 +386,7 @@
       "resetTitle": "Réinitialiser tous les paquets de syntaxe ?",
       "resetDesc": "Cela supprimera {{count}} paquets de syntaxe et est irréversible. Le fichier original sera sauvegardé si possible ; les fichiers de sauvegarde contiennent des paramètres en texte clair comme le stockage local — conserve-les ou supprime-les en toute sécurité.",
       "resetConfirmBtn": "Confirmer la réinitialisation",
+      "resetConfirmHint": "Cette action supprimera tous les paquets de syntaxe et réinitialisera le stockage. Un fichier de sauvegarde est d'abord créé ; la sauvegarde contient également des paramètres en clair — à conserver ou à supprimer vous-même.",
       "storeErrorBanner": "Le fichier de stockage des paquets de syntaxe est corrompu, trop volumineux ou provient d'une version plus récente. Le contenu existant a été ignoré et les écritures sont verrouillées.",
       "exportSuccess": "{{name}} exporté",
       "noticeRuleFused": "La règle de paquet de syntaxe « {{pkg}} / {{rule}} » est désactivée (délai d'attente de correspondance) ; le texte associé est affiché tel quel.",
