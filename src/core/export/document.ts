@@ -55,7 +55,9 @@ export function buildHeaderFooterTemplates(pdf: PdfTargetOptions): {
   headerTemplate: string
   footerTemplate: string
 } {
-  const color = PRINT_VARS['--print-hf-color'] ?? '#888888'
+  // 无字面量 fallback（core 非 theme 目录零色值，门禁②）：键存在性由
+  // core/theme/print.ts 的 PRINT_EXPORT_VARS 单点保证（theme-snapshot.test 锁定）。
+  const color = PRINT_VARS['--print-hf-color'] as string
   const headerTemplate =
     `<div style="font-size:9px; color:${color}; width:100%; margin:0 16mm;">` +
     `<span class="title"></span>` +
