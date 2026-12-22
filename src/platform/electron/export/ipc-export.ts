@@ -22,7 +22,7 @@
 import { createHash } from 'node:crypto'
 import { buildExportDocument } from '../../../core/export/document'
 import { BUNDLE_FILES_PLACEHOLDER, ExportError } from '../../../core/export/images'
-import { checkIntentBytes, checkRequestShape, utf8ByteLength } from '../../../core/export/limits'
+import { checkIntentBytes, checkRequestShape, MAX_EXPORT_CHARS, utf8ByteLength } from '../../../core/export/limits'
 import { EXPORT_CHANNELS } from '../../../core/export/port'
 import type { ExportIntent, ExportRequest, ExportResult, ExportTargetKind, PdfTargetOptions } from '../../../core/export/types'
 import type { ResolvedExportImages } from './resolve-images'
@@ -111,14 +111,14 @@ function exportLogLine(
   kind: unknown,
   mode: unknown,
   images: unknown,
-  notices: unknown,
+  diagrams: unknown,
   bytes: number,
   elapsedMs: number,
   code: string,
 ): string {
   return (
     `[export] fmt=${safeKind(kind)} mode=${safeMode(mode)} bytes=${safeInt(bytes)}` +
-    ` imgs=${safeInt(images)} diag=${safeInt(notices)} ms=${safeInt(elapsedMs)} code=${safeCode(code)}`
+    ` imgs=${safeInt(images)} diag=${safeInt(diagrams)} ms=${safeInt(elapsedMs)} code=${safeCode(code)}`
   )
 }
 
@@ -172,8 +172,8 @@ export async function runExport(
   const started = env.now()
   let bytes = 0
 
-  function logLine(kind: unknown, mode: unknown, images: unknown, notices: unknown, code: string): void {
-    env.log(exportLogLine(kind, mode, images, notices, bytes, env.now() - started, code))
+  function logLine(kind: unknown, mode: unknown, images: unknown, diagrams: unknown, code: string): void {
+    env.log(exportLogLine(kind, mode, images, diagrams, bytes, env.now() - started, code))
   }
 
   // ---- 形状校验（主进程再次校验，不信任渲染层，§9）----
@@ -186,7 +186,7 @@ export async function runExport(
   const target = req.target
   const intent = req.intent
   if (target.kind === 'pdf' && !isPdfTargetOptions(target.pdf)) {
-    logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'E_EXPORT_BAD_REQUEST')
+    logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, 'E_EXPORT_BAD_REQUEST')
     return { ok: false, code: 'E_EXPORT_BAD_REQUEST' }
   }
   // ---- 意图字节上限（§9：全部上限主进程再次校验；D-M6-13）----
@@ -199,8 +199,14 @@ export async function runExport(
     intent.images.reduce((n, img) => n + img.bytes.byteLength, 0)
   const intentTooLarge = checkIntentBytes(intentApproxBytes)
   if (intentTooLarge !== null) {
-    logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, intentTooLarge)
+    logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, intentTooLarge)
     return { ok: false, code: intentTooLarge }
+  }
+  // A-P2-1（终审 R1）：字符数硬上限主进程复验（渲染层 estimate 已拒，此处
+  // 不信任渲染层同一常量复验）；零副作用拒绝，在 resolve 之前。
+  if (intent.stats.chars > MAX_EXPORT_CHARS) {
+    logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, 'E_EXPORT_BAD_REQUEST')
+    return { ok: false, code: 'E_EXPORT_BAD_REQUEST' }
   }
 
   try {
@@ -223,13 +229,13 @@ export async function runExport(
       bytes = pdfBytes.length
       const save = await env.dialog.showSaveDialog(owner, { defaultPath, filters: PDF_FILTERS })
       if (save.canceled || !save.filePath) {
-        logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'ok')
+        logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, 'ok')
         return { ok: true, canceled: true }
       }
       const dir = env.pathDirname(save.filePath)
       const base = sanitizeBaseName(stripKnownExt(env.pathBasename(save.filePath)))
       await env.fsWriteFileAtomic(env.pathJoin(dir, baseFileName(base, 'pdf')), pdfBytes)
-      logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'ok')
+      logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, 'ok')
       return {
         ok: true,
         canceled: false,
@@ -241,7 +247,7 @@ export async function runExport(
     // ---- html 两形态：先对话框（取消零写盘）再落盘 ----
     const save = await env.dialog.showSaveDialog(owner, { defaultPath, filters: HTML_FILTERS })
     if (save.canceled || !save.filePath) {
-      logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'ok')
+      logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, 'ok')
       return { ok: true, canceled: true }
     }
     const dir = env.pathDirname(save.filePath)
@@ -257,7 +263,7 @@ export async function runExport(
         html: applyBundleFilesPrefix(doc.html, base),
         files: resolved.files,
       })
-      logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'ok')
+      logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, 'ok')
       return {
         ok: true,
         canceled: false,
@@ -266,7 +272,7 @@ export async function runExport(
       }
     }
     const written = await env.writeSingleHtml({ dir, baseName: base, html: doc.html })
-    logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'ok')
+    logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, 'ok')
     return {
       ok: true,
       canceled: false,
@@ -275,7 +281,7 @@ export async function runExport(
     }
   } catch (e) {
     const code = e instanceof ExportError ? e.code : 'E_EXPORT_IO'
-    logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, code)
+    logLine(target.kind, intent.style.mode, intent.images.length, intent.stats.diagrams, code)
     return { ok: false, code }
   }
 }
@@ -320,7 +326,7 @@ export function registerExportIpc(options: RegisterExportIpcOptions): void {
           r.target.kind,
           r.intent.style.mode,
           r.intent.images.length,
-          r.intent.notices.length,
+          r.intent.stats.diagrams,
           0,
           0,
           'E_EXPORT_BUSY',

@@ -14,6 +14,7 @@ import path from 'node:path'
 import { runExport, registerExportIpc, type ExportIpcEnv, type ExportIpcEvent } from './ipc-export'
 import { resolveExportImages } from './resolve-images'
 import { BUNDLE_FILES_PLACEHOLDER, ExportError } from '../../../core/export/images'
+import { MAX_EXPORT_CHARS } from '../../../core/export/limits'
 import { EXPORT_CHANNELS } from '../../../core/export/port'
 import type { ExportRequest, ExportResult } from '../../../core/export/types'
 
@@ -285,7 +286,7 @@ describe('三 target 分派', () => {
     expect(calls.dialogOpts).toMatchObject({ filters: [{ name: 'HTML', extensions: ['html'] }] })
     // suggestedName 中间空格合法保留；defaultDir = 测试临时目录
     expect(calls.dialogOpts!.defaultPath).toBe(path.join(dir, 'SECRET_PATH doc.html'))
-    expect(logs[0]).toMatch(/^\[export\] fmt=html-single mode=theme bytes=\d+ imgs=1 diag=1 ms=\d+ code=ok$/)
+    expect(logs[0]).toMatch(/^\[export\] fmt=html-single mode=theme bytes=\d+ imgs=1 diag=0 ms=\d+ code=ok$/)
   })
 
   it('html-bundle：writeBundle 收 files；不触碰 writeSingleHtml', async () => {
@@ -345,7 +346,7 @@ describe('三 target 分派', () => {
     expect(calls.order).toEqual(['resolve', 'renderPdf', 'dialog', 'atomic'])
     expect(Array.from(calls.atomicBytes!)).toEqual(Array.from(Buffer.from('PDFX')))
     expect(writtenFiles.size).toBe(1)
-    expect(logs[0]).toMatch(/^\[export\] fmt=pdf mode=theme bytes=4 imgs=1 diag=1 ms=\d+ code=ok$/)
+    expect(logs[0]).toMatch(/^\[export\] fmt=pdf mode=theme bytes=4 imgs=1 diag=0 ms=\d+ code=ok$/)
   })
 
   it('用户改名后错误扩展名被剥离并固定追加正确扩展名', async () => {
@@ -409,5 +410,36 @@ describe('runExport 直调（绕过 busy 包装）', () => {
     const r = await runExport(null as unknown as ExportRequest, env, fakeEvent)
     expect(r).toEqual({ ok: false, code: 'E_EXPORT_BAD_REQUEST' })
     expect(logLines[0]).toContain('fmt=invalid')
+  })
+})
+
+describe('终审 R1 修复（A-P2-1 / A-P2-4）', () => {
+  it('A-P2-1：stats.chars 恰 MAX_EXPORT_CHARS 通过；+1 → E_EXPORT_BAD_REQUEST 且零副作用', async () => {
+    setup()
+    const okReq = makeRequest()
+    okReq.intent.stats = { ...okReq.intent.stats, chars: MAX_EXPORT_CHARS }
+    const ok = await resultOf(invoke(okReq))
+    expect(ok.ok).toBe(true)
+    expect(calls.resolve).toBe(1)
+
+    setup()
+    const badReq = makeRequest()
+    badReq.intent.stats = { ...badReq.intent.stats, chars: MAX_EXPORT_CHARS + 1 }
+    const bad = await resultOf(invoke(badReq))
+    expect(bad).toEqual({ ok: false, code: 'E_EXPORT_BAD_REQUEST' })
+    expect(calls.resolve).toBe(0)
+    expect(calls.dialog).toBe(0)
+    expect(calls.renderPdf).toBe(0)
+    expect(calls.atomic).toBe(0)
+    expect(writtenFiles.size).toBe(0)
+    expect(logs[0]).toContain('code=E_EXPORT_BAD_REQUEST')
+  })
+
+  it('A-P2-4：日志 diag= 取 stats.diagrams（图表数），不再取 notices.length', async () => {
+    setup()
+    const req = makeRequest()
+    req.intent.stats = { ...req.intent.stats, diagrams: 5 }
+    await resultOf(invoke(req))
+    expect(logs[0]).toMatch(/^\[export\] fmt=html-single mode=theme bytes=\d+ imgs=1 diag=5 ms=\d+ code=ok$/)
   })
 })

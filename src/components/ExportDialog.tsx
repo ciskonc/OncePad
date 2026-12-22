@@ -303,7 +303,7 @@ export default function ExportDialog(props: ExportDialogProps) {
         if (abortRef.current === controller) abortRef.current = null
       }
     })()
-  }, [phase, docTitle, t, syntaxRuntime, katexRenderer, mermaidLabels, paper, landscape, headerFooter, outline, text, format, styleMode, schemeId, lang, breaks, imageContext])
+  }, [phase, docTitle, t, syntaxRuntime, katexRenderer, mermaidLabels, paper, landscape, headerFooter, outline, text, format, styleMode, schemeId, themeMode, lang, breaks, imageContext])
 
   const cancelExport = useCallback(() => {
     abortRef.current?.abort()
@@ -537,8 +537,10 @@ export default function ExportDialog(props: ExportDialogProps) {
                 </button>
                 {noticesOpen && (
                   <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                    {result.notices.map((n) => (
-                      <li key={`${n.kind}`}>
+                    {result.notices.map((n, i) => (
+                      // A-P2-2: same kind can repeat (dedup is kind+pkgId+ruleId+reason),
+                      // so the key must cover the whole identity; index is the fallback.
+                      <li key={`${n.kind}|${n.pkgId ?? ''}|${n.ruleId ?? ''}|${n.reason ?? ''}|${i}`}>
                         {t(`export.notice.${n.kind}`, { count: n.count })}
                       </li>
                     ))}

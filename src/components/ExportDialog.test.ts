@@ -443,3 +443,40 @@ describe('lazy chunk failure boundary', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
+
+// ---------------------------------------------------------------------------
+// Notices list keys (final-review R1 A-P2-2: same kind can repeat after the
+// kind+pkgId+ruleId+reason dedup, so the React key must include more than kind)
+// ---------------------------------------------------------------------------
+
+describe('notices list keys (A-P2-2)', () => {
+  it('two notices with the same kind but different pkgId both render, no duplicate-key warning', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      installApi(async () => makeRunResult())
+      const intent = {
+        ...INTENT,
+        notices: [
+          { kind: 'img-unreadable', count: 1, pkgId: 'pkg-a' },
+          { kind: 'img-unreadable', count: 1, pkgId: 'pkg-b' },
+        ],
+      }
+      vi.mocked(buildExportPlan).mockResolvedValue(intent as never)
+      await renderDialog()
+      await click('[data-export="confirm"]')
+      await click('.export-result button')
+      const items = qq('.export-result li')
+      expect(items.length).toBe(2)
+      for (const li of items) {
+        expect(li.textContent).toContain('1 张本地图片不可读，已用占位符导出')
+      }
+      // React duplicate-key warnings surface through console.error
+      const dupKey = consoleError.mock.calls.filter((args) =>
+        args.some((a) => String(a).includes('same key')),
+      )
+      expect(dupKey).toHaveLength(0)
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+})
