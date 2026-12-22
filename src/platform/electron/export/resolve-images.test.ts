@@ -128,3 +128,34 @@ describe('resolveExportImages —— 拒绝路径', () => {
     )
   })
 })
+
+describe('resolveExportImages —— 单文件上限豁免（html-bundle 不内嵌图片）', () => {
+  // 2×40MB×1.37 ≈ 109.6MB > 100MB（单文件上限）；80MB < 200MB（意图字节上限，各形态照常）
+  const big1 = new Uint8Array(40 * 1024 * 1024).fill(1)
+  const big2 = new Uint8Array(40 * 1024 * 1024).fill(2)
+  function bigIntent(): ExportIntent {
+    return minimalIntent({
+      bodyHtml: `<img src="${aliasOf(1)}"><img src="${aliasOf(2)}">`,
+      images: [makeImage(1, big1), makeImage(2, big2)],
+    })
+  }
+
+  it('html-single：内嵌预估超 100MB → E_EXPORT_TOO_LARGE', () => {
+    expect(
+      codeOf(() => resolveExportImages(bigIntent(), { encodeBase64, hash8 }, { kind: 'html-single' })),
+    ).toBe('E_EXPORT_TOO_LARGE')
+  })
+
+  it('pdf：同为内嵌形态 → 受单文件上限', () => {
+    expect(
+      codeOf(() => resolveExportImages(bigIntent(), { encodeBase64, hash8 }, { kind: 'pdf' })),
+    ).toBe('E_EXPORT_TOO_LARGE')
+  })
+
+  it('html-bundle：不内嵌 → 豁免单文件上限，正常产出 files', () => {
+    const r = resolveExportImages(bigIntent(), { encodeBase64, hash8 }, { kind: 'html-bundle', bundleBaseName: 'doc' })
+    expect(r.files).toHaveLength(2)
+    expect(r.html).toContain('doc_files/img-')
+    expect(r.html.includes(ALIAS_PREFIX)).toBe(false)
+  })
+})

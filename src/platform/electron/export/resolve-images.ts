@@ -62,9 +62,14 @@ export function resolveExportImages(
   deps: ResolveImagesDeps,
   target: ResolveImagesTarget,
 ): ResolvedExportImages {
-  // A-P2-1：内嵌之前拒绝（预估公式含 base64 膨胀，见 core/export/limits）
-  const tooLarge = checkSingleFileLimit(intent)
-  if (tooLarge !== null) throw new ExportError(tooLarge)
+  // A-P2-1：内嵌之前拒绝（预估公式含 base64 膨胀，见 core/export/limits）。
+  // 仅内嵌形态（html-single / pdf）检查；html-bundle 不内嵌图片，豁免单文件
+  // 上限（超限出路即文件夹包，§10）；意图序列化字节上限（MAX_EXPORT_INTENT_BYTES）
+  // 对所有形态另行生效，不受本豁免影响。
+  if (target.kind !== 'html-bundle') {
+    const tooLarge = checkSingleFileLimit(intent)
+    if (tooLarge !== null) throw new ExportError(tooLarge)
+  }
 
   if (target.kind === 'html-bundle' && typeof target.bundleBaseName !== 'string') {
     throw new ExportError('E_EXPORT_BAD_REQUEST', 'bundle base name')
