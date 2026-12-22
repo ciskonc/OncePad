@@ -99,7 +99,7 @@ const CONTAINER_CLASS = 'cm-live-rendered-mermaid'
 const FALLBACK_NOTE_CLASS = 'cm-mermaid-fallback-note'
 const FALLBACK_SOURCE_CLASS = 'cm-mermaid-fallback-source'
 /** 布局重测事件名（冻结；CodeMirrorEditor 在编辑器容器监听 → view.requestMeasure） */
-const LAYOUT_EVENT = 'oncepad:block-layout-changed'
+export const LAYOUT_EVENT = 'oncepad:block-layout-changed'
 const ID_PREFIX = 'oncepad-mmd-'
 const DEFAULT_TIMEOUT_MS = 10000
 const DEFAULT_MAX_TEXT_SIZE = 50000

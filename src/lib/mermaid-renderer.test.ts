@@ -22,7 +22,7 @@
 // ============================================================================
 
 import { describe, it, expect, afterEach } from 'vitest'
-import { createMermaidRenderer } from './mermaid-renderer'
+import { createMermaidRenderer, LAYOUT_EVENT } from './mermaid-renderer'
 import type { MermaidLike, MermaidRenderContext, MermaidTheme } from './mermaid-renderer'
 
 // ---------------------------------------------------------------------------
@@ -615,6 +615,28 @@ describe('D3 回归 · 主题切换后新主题任务不被误拦', () => {
     await waitUntil(() => el1.querySelector('svg') !== null)
     expect(el1.getAttribute('data-theme')).toBe('default')
     expect(el1.querySelector('svg')).not.toBeNull()
+    r.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// M6 导出链路（lib/export/mermaid-batch.ts 依赖）：LAYOUT_EVENT 必须可导入，
+// 且导出值与容器上实际派发的布局事件名一致（变异锚点：改任一侧 → 本用例红）。
+// ---------------------------------------------------------------------------
+
+describe('LAYOUT_EVENT export (M6 export batch contract)', () => {
+  it('exported LAYOUT_EVENT matches the event dispatched on the container', async () => {
+    expect(LAYOUT_EVENT).toBe('oncepad:block-layout-changed')
+    const fake = makeFakeMermaid()
+    const r = createMermaidRenderer({ loadMermaid: async () => fake })
+    const el = r.render(ctx('graph TD;E-->F'))
+    mount(el)
+    const seen: string[] = []
+    el.addEventListener(LAYOUT_EVENT, (e) => {
+      seen.push((e as Event).type)
+    })
+    await waitUntil(() => el.querySelector('svg') !== null)
+    expect(seen).toContain(LAYOUT_EVENT)
     r.dispose()
   })
 })
