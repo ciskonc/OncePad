@@ -362,6 +362,7 @@
       "edit": "Modifier",
       "exportBtn": "Exporter",
       "deleteBtn": "Supprimer",
+      "invalidEntryHint": "Les données stockées de cette entrée sont corrompues (entrée de substitution) ; modification et export sont impossibles. Supprimez-la puis réimportez-la.",
       "enableConfirmTitle": "Activer le paquet de syntaxe",
       "enableConfirmDesc": "Une fois activé, le texte correspondant s'affiche sous forme de liens cliquables dans l'aperçu en lecture seule et s'ouvre dans le navigateur du système au clic ; aucun requête réseau n'est générée sans clic.",
       "enableBtn": "Activer",

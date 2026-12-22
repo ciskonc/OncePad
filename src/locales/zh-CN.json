@@ -362,6 +362,7 @@
       "edit": "编辑",
       "exportBtn": "导出",
       "deleteBtn": "删除",
+      "invalidEntryHint": "该条目的存储数据已损坏（占位条目），无法编辑或导出；可删除后重新导入。",
       "enableConfirmTitle": "启用语法包",
       "enableConfirmDesc": "启用后，命中的文本在只读预览中显示为可点击链接，点击时用系统浏览器打开；不点击不会产生任何网络请求。",
       "enableBtn": "启用",

@@ -362,6 +362,7 @@
       "edit": "編輯",
       "exportBtn": "匯出",
       "deleteBtn": "刪除",
+      "invalidEntryHint": "該條目的儲存資料已損壞（佔位條目），無法編輯或匯出；可刪除後重新匯入。",
       "enableConfirmTitle": "啟用語法包",
       "enableConfirmDesc": "啟用後，命中的文字在唯讀預覽中顯示為可點擊連結，點擊時用系統瀏覽器開啟；不點擊就不會產生任何網路請求。",
       "enableBtn": "啟用",

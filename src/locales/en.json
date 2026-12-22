@@ -362,6 +362,7 @@
       "edit": "Edit",
       "exportBtn": "Export",
       "deleteBtn": "Delete",
+      "invalidEntryHint": "This entry's stored data is corrupted (placeholder entry); it cannot be edited or exported. Delete it and re-import instead.",
       "enableConfirmTitle": "Enable syntax pack",
       "enableConfirmDesc": "When enabled, matched text appears as clickable links in the read-only preview and opens in the system browser on click; clicking generates no network requests otherwise.",
       "enableBtn": "Enable",

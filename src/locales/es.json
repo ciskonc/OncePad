@@ -362,6 +362,7 @@
       "edit": "Editar",
       "exportBtn": "Exportar",
       "deleteBtn": "Eliminar",
+      "invalidEntryHint": "Los datos almacenados de esta entrada están dañados (entrada de marcador); no se puede editar ni exportar. Elimínela y vuelva a importarla.",
       "enableConfirmTitle": "Habilitar paquete de sintaxis",
       "enableConfirmDesc": "Al habilitarlo, el texto coincidente aparece como enlaces clicables en la vista previa de solo lectura y se abre en el navegador del sistema al hacer clic; hacer clic no genera solicitudes de red.",
       "enableBtn": "Habilitar",

@@ -362,6 +362,7 @@
       "edit": "Modifica",
       "exportBtn": "Esporta",
       "deleteBtn": "Elimina",
+      "invalidEntryHint": "I dati memorizzati di questa voce sono danneggiati (voce segnaposto); non è possibile modificarla o esportarla. Eliminala e reimportala.",
       "enableConfirmTitle": "Abilita pacchetto di sintassi",
       "enableConfirmDesc": "Una volta abilitato, il testo corrispondente viene visualizzato come link cliccabili nell'anteprima in sola lettura e si apre nel browser di sistema al clic; senza clic non vengono generate richieste di rete.",
       "enableBtn": "Abilita",

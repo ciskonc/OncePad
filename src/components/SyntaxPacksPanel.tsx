@@ -893,10 +893,21 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
                   </label>
                 </div>
                 <div style={S.itemActions}>
-                  <button className="btn-secondary" onClick={() => openEditEditor(entry)} disabled={busy}>
+                  {/* P2-2：invalid 占位条目无可用 source——编辑 / 导出禁用（删除保留） */}
+                  <button
+                    className="btn-secondary"
+                    onClick={() => openEditEditor(entry)}
+                    disabled={busy || Boolean(entry.invalid)}
+                    title={entry.invalid ? t('settings.syntax.invalidEntryHint') : undefined}
+                  >
                     {t('settings.syntax.edit')}
                   </button>
-                  <button className="btn-secondary" onClick={() => void exportPack(entry)} disabled={busy}>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => void exportPack(entry)}
+                    disabled={busy || Boolean(entry.invalid)}
+                    title={entry.invalid ? t('settings.syntax.invalidEntryHint') : undefined}
+                  >
                     {t('settings.syntax.exportBtn')}
                   </button>
                   <button className="btn-secondary" onClick={() => setDeleteTarget(entry)} disabled={busy}>
@@ -911,6 +922,11 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
                     <RecheckButton entry={entry} fused={fused} recheckState={recheckState} onRecheck={onRecheck} />
                   )}
                 </div>
+                {entry.invalid && (
+                  <div style={S.muted} role="note">
+                    {t('settings.syntax.invalidEntryHint')}
+                  </div>
+                )}
                 {paramEditing && renderParams(entry)}
               </li>
             )

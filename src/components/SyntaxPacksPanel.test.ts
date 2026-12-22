@@ -225,6 +225,41 @@ describe('SyntaxPacksPanel · 包列表与状态', () => {
     await flush()
     expect(q('[role="alertdialog"]')).toBeTruthy() // 删除确认可达
   })
+
+  it('invalid 条目：编辑 / 导出禁用 + 行内说明出现；删除可用（P2-2，不崩溃）', async () => {
+    const placeholder = makeEntry({
+      source: { schemaVersion: 1, id: '__invalid_0', name: '(invalid)', version: '0.0.0' },
+      invalid: 'E_SYNTAX_TYPE',
+      enabled: false,
+    })
+    await render({ packages: [placeholder] })
+    const edit = qa('button').find((b) => b.textContent?.includes('编辑'))
+    const exp = qa('button').find((b) => b.textContent?.includes('导出'))
+    const del = qa('button').find((b) => b.textContent?.includes('删除'))
+    expect(edit).toBeTruthy()
+    expect(exp).toBeTruthy()
+    expect((edit as HTMLButtonElement).disabled).toBe(true)
+    expect((exp as HTMLButtonElement).disabled).toBe(true)
+    expect((del as HTMLButtonElement).disabled).toBe(false)
+    // 行内说明（真实 i18n，无裸 key）
+    expect(host.textContent).toContain('无法编辑或导出')
+    expect(host.textContent).not.toContain('settings.syntax.invalidEntryHint')
+    // 禁用按钮点击无效果：编辑器不打开、exportDialog 不调用、面板不崩
+    click(edit)
+    await flush()
+    expect(q('#syntax-editor-textarea')).toBeNull()
+    expect(calls.exportDialog).toHaveLength(0)
+    expect(host.textContent).toContain('(invalid)')
+  })
+
+  it('正常条目：编辑 / 导出仍可用（P2-2 不误伤）', async () => {
+    await render({ packages: [makeEntry()] })
+    const edit = qa('button').find((b) => b.textContent?.includes('编辑'))
+    const exp = qa('button').find((b) => b.textContent?.includes('导出'))
+    expect((edit as HTMLButtonElement).disabled).toBe(false)
+    expect((exp as HTMLButtonElement).disabled).toBe(false)
+    expect(host.textContent).not.toContain('无法编辑或导出')
+  })
 })
 
 describe('SyntaxPacksPanel · 启用确认（取消不写）', () => {

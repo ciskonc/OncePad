@@ -362,6 +362,7 @@
       "edit": "Editar",
       "exportBtn": "Exportar",
       "deleteBtn": "Excluir",
+      "invalidEntryHint": "Os dados armazenados desta entrada estão corrompidos (entrada de marcador); não é possível editar nem exportar. Exclua-a e importe-a novamente.",
       "enableConfirmTitle": "Habilitar pacote de sintaxe",
       "enableConfirmDesc": "Quando habilitado, o texto correspondente aparece como links clicáveis na visualização somente leitura e abre no navegador do sistema ao clicar; clicar não gera requisições de rede.",
       "enableBtn": "Habilitar",

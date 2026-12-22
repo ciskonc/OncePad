@@ -362,6 +362,7 @@
       "edit": "Bearbeiten",
       "exportBtn": "Exportieren",
       "deleteBtn": "Löschen",
+      "invalidEntryHint": "Die gespeicherten Daten dieses Eintrags sind beschädigt (Platzhaltereintrag); Bearbeiten und Exportieren sind nicht möglich. Bitte löschen und neu importieren.",
       "enableConfirmTitle": "Syntaxpaket aktivieren",
       "enableConfirmDesc": "Wenn aktiviert, erscheint gematchter Text als anklickbare Links in der schreibgeschützten Vorschau und öffnet sich beim Klick im Systembrowser; ohne Klick entstehen keine Netzwerkanfragen.",
       "enableBtn": "Aktivieren",
