@@ -16,6 +16,15 @@ export interface PrintToPdfOptions {
   margin?: { top?: number; bottom?: number; left?: number; right?: number }
   headerTemplate?: string
   footerTemplate?: string
+  // --- M6 扩展（方案 v1 §4.1 / §6.4；PdfTargetOptions → printToPDF 映射）---
+  /** 横向打印（PdfTargetOptions.landscape → @page size 的 <orientation>） */
+  landscape?: boolean
+  /** 纸张规格（PdfTargetOptions.paper；经 @page + preferCSSPageSize 生效） */
+  pageSize?: 'A4' | 'Letter' | 'Legal'
+  /** 是否启用页眉页脚（false 时主进程不传 headerTemplate / footerTemplate） */
+  headerFooter?: boolean
+  /** 书签大纲开关（PdfTargetOptions.outline → generateDocumentOutline） */
+  outline?: boolean
 }
 
 export interface PrintResult {
