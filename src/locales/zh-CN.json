@@ -65,7 +65,8 @@
       "E_EXPORT_IO": "写入文件失败，请重试或更换保存位置",
       "E_EXPORT_PRINT_FAILED": "PDF 打印失败，请重试",
       "E_EXPORT_PRINT_TIMEOUT": "PDF 生成超时，请重试或缩小文档",
-      "E_EXPORT_PRINT_UNSUPPORTED": "当前环境不支持 PDF 打印"
+      "E_EXPORT_PRINT_UNSUPPORTED": "当前环境不支持 PDF 打印",
+      "E_EXPORT_PRINT_TEMPDIR": "无法创建 PDF 临时目录，请检查临时目录权限或安全软件设置后重试"
     }
   },
 

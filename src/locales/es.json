@@ -65,7 +65,8 @@
       "E_EXPORT_IO": "Error al escribir el archivo — reintenta o elige otra ubicación",
       "E_EXPORT_PRINT_FAILED": "Falló la impresión PDF — inténtalo de nuevo",
       "E_EXPORT_PRINT_TIMEOUT": "Se agotó el tiempo al generar el PDF — reintenta o reduce el documento",
-      "E_EXPORT_PRINT_UNSUPPORTED": "La impresión PDF no está disponible en este entorno"
+      "E_EXPORT_PRINT_UNSUPPORTED": "La impresión PDF no está disponible en este entorno",
+      "E_EXPORT_PRINT_TEMPDIR": "No se pudo crear el directorio temporal de PDF — comprueba los permisos de la carpeta temporal o tu software de seguridad y vuelve a intentarlo"
     }
   },
 

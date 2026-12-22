@@ -65,7 +65,8 @@
       "E_EXPORT_IO": "寫入檔案失敗，請重試或更換儲存位置",
       "E_EXPORT_PRINT_FAILED": "PDF 列印失敗，請重試",
       "E_EXPORT_PRINT_TIMEOUT": "PDF 產生逾時，請重試或縮小文件",
-      "E_EXPORT_PRINT_UNSUPPORTED": "目前環境不支援 PDF 列印"
+      "E_EXPORT_PRINT_UNSUPPORTED": "目前環境不支援 PDF 列印",
+      "E_EXPORT_PRINT_TEMPDIR": "無法建立 PDF 暫存目錄，請檢查暫存目錄權限或安全軟體設定後重試"
     }
   },
 

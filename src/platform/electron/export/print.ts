@@ -59,6 +59,12 @@ const EXPORT_PARTITION = 'oncepad-export'
 const DEFAULT_TIMEOUT_MS = 60_000
 const EXPORT_TEMP_PREFIX = 'oncepad-export-'
 
+/** 提取 Node fs 错误的 errno.code（非 string 归一 UNKNOWN；只记码，不记路径） */
+function fsErrno(e: unknown): string {
+  const code = (e as { code?: unknown }).code
+  return typeof code === 'string' ? code : 'UNKNOWN'
+}
+
 /** 页面就绪脚本（§7.3 原文；executeJavaScript 不受页面 meta CSP 限制）：
  *  等待字体加载完成与全部图片 complete。仅在页面上下文执行。 */
 const READY_SCRIPT =
@@ -114,9 +120,19 @@ export function createPrintPort(deps: PrintPortDeps): ExportPrintPort {
       let win: ElectronBrowserWindow | null = null
       let timer: ReturnType<typeof setTimeout> | undefined
       try {
-        await mkdir(dir, { recursive: true })
+        // 临时目录阶段（建目录 + 写文档）单独分诊：安全软件按进程拦截
+        // OncePad.exe 写 %TEMP% 时 mkdir 抛 EPERM，此前被统一映射为
+        // PRINT_FAILED，用户只看到「打印失败，请重试」而无从诊断。现单列
+        // TEMPDIR 码并记 errno（不记路径）；printToPDF / loadFile 失败仍为
+        // PRINT_FAILED，超时 / 不支持态不变。
         const htmlPath = join(dir, 'index.html')
-        await writeFile(htmlPath, Buffer.from(input.html, 'utf8'))
+        try {
+          await mkdir(dir, { recursive: true })
+          await writeFile(htmlPath, Buffer.from(input.html, 'utf8'))
+        } catch (e) {
+          deps.log(`[export] tempdir-fail reason=tempdir code=${fsErrno(e)}`)
+          throw new ExportError('E_EXPORT_PRINT_TEMPDIR')
+        }
         const w = new deps.BrowserWindow({
           show: false,
           webPreferences: {

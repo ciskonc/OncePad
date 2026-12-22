@@ -65,7 +65,8 @@
       "E_EXPORT_IO": "Scrittura del file non riuscita — riprova o scegli un'altra posizione",
       "E_EXPORT_PRINT_FAILED": "Stampa PDF non riuscita — riprova",
       "E_EXPORT_PRINT_TIMEOUT": "Generazione PDF: tempo scaduto — riprova o riduci il documento",
-      "E_EXPORT_PRINT_UNSUPPORTED": "La stampa PDF non è supportata in questo ambiente"
+      "E_EXPORT_PRINT_UNSUPPORTED": "La stampa PDF non è supportata in questo ambiente",
+      "E_EXPORT_PRINT_TEMPDIR": "Impossibile creare la directory temporanea del PDF — verifica le autorizzazioni della cartella temporanea o il software di sicurezza, quindi riprova"
     }
   },
 

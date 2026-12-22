@@ -65,7 +65,8 @@
       "E_EXPORT_IO": "Datei konnte nicht geschrieben werden — erneut versuchen oder anderen Speicherort wählen",
       "E_EXPORT_PRINT_FAILED": "PDF-Druck fehlgeschlagen — bitte erneut versuchen",
       "E_EXPORT_PRINT_TIMEOUT": "PDF-Erzeugung hat das Zeitlimit überschritten — erneut versuchen oder Dokument verkleinern",
-      "E_EXPORT_PRINT_UNSUPPORTED": "PDF-Druck wird in dieser Umgebung nicht unterstützt"
+      "E_EXPORT_PRINT_UNSUPPORTED": "PDF-Druck wird in dieser Umgebung nicht unterstützt",
+      "E_EXPORT_PRINT_TEMPDIR": "PDF-Tempverzeichnis konnte nicht erstellt werden — Temp-Ordner-Berechtigungen oder Sicherheitssoftware prüfen und erneut versuchen"
     }
   },
 

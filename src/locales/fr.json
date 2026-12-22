@@ -65,7 +65,8 @@
       "E_EXPORT_IO": "Échec de l'écriture du fichier — réessayez ou choisissez un autre emplacement",
       "E_EXPORT_PRINT_FAILED": "Échec de l'impression PDF — veuillez réessayer",
       "E_EXPORT_PRINT_TIMEOUT": "Délai dépassé lors de la génération du PDF — réessayez ou réduisez le document",
-      "E_EXPORT_PRINT_UNSUPPORTED": "L'impression PDF n'est pas prise en charge dans cet environnement"
+      "E_EXPORT_PRINT_UNSUPPORTED": "L'impression PDF n'est pas prise en charge dans cet environnement",
+      "E_EXPORT_PRINT_TEMPDIR": "Impossible de créer le répertoire temporaire du PDF — vérifiez les autorisations du dossier temporaire ou votre logiciel de sécurité, puis réessayez"
     }
   },
 

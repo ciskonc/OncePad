@@ -9,12 +9,38 @@
 // 就绪脚本内容含 fonts.ready 与 images。
 // ============================================================================
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createPrintPort, type PrintPortDeps, type RenderPdfInput } from './print'
 import { ExportError } from '../../../core/export/images'
+
+// -- hoisted switches for the node:fs/promises partial mock ------------------
+const fsPromisesMock = vi.hoisted(() => ({
+  mkdirFail: null as null | (() => Promise<never>),
+  writeFileFail: null as null | (() => Promise<never>),
+}))
+
+// Partial mock: real fs by default; a test can inject a failure for exactly
+// one call (mkdir / writeFile). rm stays real so cleanup is verified for real.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    mkdir: (...args: Parameters<typeof actual.mkdir>) =>
+      fsPromisesMock.mkdirFail ? fsPromisesMock.mkdirFail() : actual.mkdir(...args),
+    writeFile: (...args: Parameters<typeof actual.writeFile>) =>
+      fsPromisesMock.writeFileFail ? fsPromisesMock.writeFileFail() : actual.writeFile(...args),
+  }
+})
+
+/** 构造带 errno.code 的注入错误（模拟安全软件拦截 %TEMP% 写入等 fs 失败） */
+function errnoError(code: string): Error {
+  const e: NodeJS.ErrnoException = new Error(`injected ${code}`)
+  e.code = code
+  return e
+}
 
 type RequestListener = (details: { url: string }, cb: (r: { cancel?: boolean }) => void) => void
 
@@ -284,5 +310,59 @@ describe('三路径收尾（§7.3 / §7.4）', () => {
     } finally {
       FakeBrowserWindow.nextOmitPrintToPdf = false
     }
+  })
+})
+
+describe('临时目录阶段失败 → E_EXPORT_PRINT_TEMPDIR（tempdir 可诊断性）', () => {
+  beforeEach(() => {
+    fsPromisesMock.mkdirFail = null
+    fsPromisesMock.writeFileFail = null
+  })
+
+  it('mkdir 抛 EPERM：TEMPDIR 码、日志 reason=tempdir code=EPERM 且不含路径、未开窗、无残留', async () => {
+    fsPromisesMock.mkdirFail = () => Promise.reject(errnoError('EPERM'))
+    const { port } = setup()
+    const err = await port.renderPdf(pdfInput()).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(err).toBeInstanceOf(ExportError)
+    expect((err as ExportError).code).toBe('E_EXPORT_PRINT_TEMPDIR')
+    const line = logs.find((l) => l.includes('reason=tempdir'))
+    expect(line).toBeDefined()
+    expect(line).toContain('code=EPERM')
+    expect(line).not.toContain(root)
+    expect(FakeBrowserWindow.instances).toHaveLength(0) // 未到开窗步骤即失败
+    expect(fs.existsSync(tempDir())).toBe(false)
+  })
+
+  it('writeFile 抛 EACCES：同码、日志 code=EACCES、真实 mkdir 建出的目录已被 finally 清理', async () => {
+    fsPromisesMock.writeFileFail = () => Promise.reject(errnoError('EACCES'))
+    const { port } = setup()
+    const err = await port.renderPdf(pdfInput()).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(err).toBeInstanceOf(ExportError)
+    expect((err as ExportError).code).toBe('E_EXPORT_PRINT_TEMPDIR')
+    const line = logs.find((l) => l.includes('reason=tempdir'))
+    expect(line).toBeDefined()
+    expect(line).toContain('code=EACCES')
+    expect(FakeBrowserWindow.instances).toHaveLength(0)
+    expect(fs.existsSync(tempDir())).toBe(false) // mkdir 真实成功过，finally rm 清掉
+  })
+
+  it('mkdir 抛 ENOSPC：errno 原样透传到日志，仍为 TEMPDIR 码', async () => {
+    fsPromisesMock.mkdirFail = () => Promise.reject(errnoError('ENOSPC'))
+    const { port } = setup()
+    const err = await port.renderPdf(pdfInput()).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(err).toBeInstanceOf(ExportError)
+    expect((err as ExportError).code).toBe('E_EXPORT_PRINT_TEMPDIR')
+    const line = logs.find((l) => l.includes('reason=tempdir'))
+    expect(line).toBeDefined()
+    expect(line).toContain('code=ENOSPC')
   })
 })

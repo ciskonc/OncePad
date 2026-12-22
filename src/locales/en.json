@@ -65,7 +65,8 @@
       "E_EXPORT_IO": "Writing the file failed — retry or pick another location",
       "E_EXPORT_PRINT_FAILED": "PDF printing failed — please retry",
       "E_EXPORT_PRINT_TIMEOUT": "PDF generation timed out — retry or reduce the document size",
-      "E_EXPORT_PRINT_UNSUPPORTED": "PDF printing is not supported in this environment"
+      "E_EXPORT_PRINT_UNSUPPORTED": "PDF printing is not supported in this environment",
+      "E_EXPORT_PRINT_TEMPDIR": "Could not create the PDF temporary directory — check temp folder permissions or your security software, then retry"
     }
   },
 

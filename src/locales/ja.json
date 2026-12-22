@@ -65,7 +65,8 @@
       "E_EXPORT_IO": "ファイルの書き込みに失敗しました。再試行するか別の場所を選んでください",
       "E_EXPORT_PRINT_FAILED": "PDF の印刷に失敗しました。再試行してください",
       "E_EXPORT_PRINT_TIMEOUT": "PDF の生成がタイムアウトしました。再試行するかドキュメントを縮小してください",
-      "E_EXPORT_PRINT_UNSUPPORTED": "この環境では PDF 印刷に対応していません"
+      "E_EXPORT_PRINT_UNSUPPORTED": "この環境では PDF 印刷に対応していません",
+      "E_EXPORT_PRINT_TEMPDIR": "PDF の一時ディレクトリを作成できませんでした。一時ディレクトリの権限またはセキュリティソフトの設定を確認してから再試行してください"
     }
   },
 

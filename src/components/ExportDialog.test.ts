@@ -373,6 +373,32 @@ describe('state machine', () => {
     expect(q('[data-export="confirm"]')).toBeTruthy()
   })
 
+  it('retry path: enabled retry button, back to idle, second export invokes run again', async () => {
+    // Full retry chain locked after the Windows acceptance report (error state
+    // -> retry -> idle -> confirm again -> run invoked a second time).
+    let calls = 0
+    const api = installApi(async () => {
+      calls += 1
+      return calls === 1 ? { ok: false, code: 'E_EXPORT_BUSY' } : makeRunResult()
+    })
+    vi.mocked(buildExportPlan).mockResolvedValue(INTENT as never)
+    await renderDialog()
+    await click('[data-export="confirm"]')
+    expect(q('[role="alert"]')).toBeTruthy()
+    const retry = btn('[data-export="retry"]')
+    expect(retry).toBeTruthy()
+    expect(retry!.disabled).toBe(false) // retry stays clickable in the error state
+    await click('[data-export="retry"]')
+    expect(q('[role="alert"]')).toBeNull()
+    const confirm = btn('[data-export="confirm"]')
+    expect(confirm).toBeTruthy()
+    expect(confirm!.disabled).toBe(false) // idle form is actionable again
+    await click('[data-export="confirm"]')
+    await act(async () => {})
+    expect(api.run).toHaveBeenCalledTimes(2) // the pipeline ran a second time
+    expect(q('.export-result')).toBeTruthy() // second round reached done
+  })
+
   it('non-ExportError throws surface as E_EXPORT_IO', async () => {
     vi.mocked(createPlanDeps).mockRejectedValue(new Error('lazy chunk gone'))
     installApi(async () => makeRunResult())
