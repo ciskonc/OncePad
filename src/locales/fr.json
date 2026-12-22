@@ -328,6 +328,7 @@
       "errConflictId": "Un paquet de syntaxe avec le même id existe déjà. Confirmez le remplacement pour écraser.",
       "errConflictName": "Le nom du conteneur entre en conflit avec un paquet de syntaxe activé (les noms doivent être uniques entre les paquets activés).",
       "errEnableLimit": "Le nombre d'activations dépasse la limite (limits globaux sur les paquets / blocs / règles inline).",
+      "replaceBlockedHint": "Remplacement refusé : entre en conflit avec un paquet activé. Désactivez ce paquet ou celui en conflit, puis réessayez.",
       "errSettingValue": "Valeur de paramètre invalide (type / longueur / option d'énumération non correspondante). Veuillez corriger et réessayer.",
       "errNotFound": "Le paquet de syntaxe est introuvable ; il a peut-être été supprimé.",
       "errStoreCorrupt": "Le fichier de stockage des paquets de syntaxe est corrompu. Le contenu existant a été ignoré et les écritures sont verrouillées. Tu peux réinitialiser le stockage.",

@@ -536,3 +536,53 @@ describe('SyntaxPacksPanel · 冷却倒计时每秒走动（P2-3a）', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 })
+
+describe('SyntaxPacksPanel · replace 被拒追加提示（P2-4）', () => {
+  /** 编辑已有条目并保存（saveEditor → doUpsert(replace:true)），mock upsert 返回指定错误码 */
+  async function saveWithUpsertCode (code: string): Promise<void> {
+    vi.mocked(validateSyntaxPackText).mockResolvedValue({
+      ok: true,
+      issues: [],
+      warnings: [],
+      source: makeSource(),
+    })
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      syntax: makeSyntaxApi({ upsert: () => Promise.resolve({ ok: false, code }) }),
+    }
+    await render({ packages: [makeEntry()] })
+    const edit = qa('button').find((b) => b.textContent?.includes('编辑'))
+    click(edit)
+    await flush()
+    const saveBtn = qa('button').find((b) => b.textContent?.trim() === '保存')
+    click(saveBtn)
+    await flush()
+  }
+
+  it('replace:true 且 E_SYNTAX_CONFLICT_NAME → 通用码文案之外追加「替换被拒」提示', async () => {
+    await saveWithUpsertCode('E_SYNTAX_CONFLICT_NAME')
+    const status = q('[role="status"]')
+    expect(status).toBeTruthy()
+    // 通用码文案仍在（不替换）
+    expect(status!.textContent).toContain('容器名')
+    // P2-4 追加提示
+    expect(status!.textContent).toContain('替换被拒')
+    expect(status!.textContent).toContain('先停用本包或冲突包')
+    expect(status!.textContent).not.toContain('settings.syntax.replaceBlockedHint') // 无裸 key
+  })
+
+  it('replace:true 且 E_SYNTAX_ENABLE_LIMIT → 同样追加「替换被拒」提示', async () => {
+    await saveWithUpsertCode('E_SYNTAX_ENABLE_LIMIT')
+    const status = q('[role="status"]')
+    expect(status).toBeTruthy()
+    expect(status!.textContent).toContain('上限')
+    expect(status!.textContent).toContain('替换被拒')
+  })
+
+  it('其它码（E_SYNTAX_IO）→ 只显示通用码文案，不误提示「替换被拒」', async () => {
+    await saveWithUpsertCode('E_SYNTAX_IO')
+    const status = q('[role="status"]')
+    expect(status).toBeTruthy()
+    expect(status!.textContent).toContain('输入 / 输出错误')
+    expect(status!.textContent).not.toContain('替换被拒')
+  })
+})

@@ -328,6 +328,7 @@
       "errConflictId": "A syntax pack with the same id already exists. Confirm to replace if you want to overwrite.",
       "errConflictName": "Container name conflicts with an enabled syntax pack (container names must be unique across enabled packs).",
       "errEnableLimit": "Enable count exceeds the limit (global limits on packs / blocks / inline rules).",
+      "replaceBlockedHint": "Replace rejected: it conflicts with an enabled pack. Disable this pack or the conflicting one, then retry.",
       "errSettingValue": "Invalid setting value (type / length / enum option mismatch). Please fix and retry.",
       "errNotFound": "The syntax pack was not found; it may have been deleted.",
       "errStoreCorrupt": "The syntax pack store file is corrupt. Existing content was ignored and writes are locked. You can reset the store.",

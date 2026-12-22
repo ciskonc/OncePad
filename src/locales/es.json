@@ -328,6 +328,7 @@
       "errConflictId": "Ya existe un paquete de sintaxis con el mismo id. Confirma el reemplazo para sobrescribir.",
       "errConflictName": "El nombre del contenedor entra en conflicto con un paquete de sintaxis habilitado (los nombres deben ser únicos entre paquetes habilitados).",
       "errEnableLimit": "El número de habilitaciones supera el límite (límites globales en paquetes / bloques / reglas inline).",
+      "replaceBlockedHint": "Reemplazo rechazado: entra en conflicto con un paquete habilitado. Deshabilite este paquete o el que entra en conflicto y reintente.",
       "errSettingValue": "Valor de ajuste no válido (tipo / longitud / opción de enumeración no coincide). Corríjelo e inténtelo de nuevo.",
       "errNotFound": "No se encontró el paquete de sintaxis; es posible que se haya eliminado.",
       "errStoreCorrupt": "El archivo de almacenamiento de paquetes de sintaxis está dañado. Se ignoró el contenido existente y las escrituras están bloqueadas. Puedes restablecer el almacenamiento.",

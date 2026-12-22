@@ -457,7 +457,12 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
       } else if (result.code === 'E_SYNTAX_CONFLICT_ID') {
         setOverwritePending(true)
       } else {
-        showMsg('error', errText(t, result.code))
+        // P2-4：replace 被主进程启用校验拒绝（容器名冲突 / 启用上限）——通用码文案之外
+        // 追加可操作提示（先停用本包或冲突包后重试）；其它码只显示通用文案
+        const base = errText(t, result.code)
+        const replaceBlocked =
+          replace && (result.code === 'E_SYNTAX_CONFLICT_NAME' || result.code === 'E_SYNTAX_ENABLE_LIMIT')
+        showMsg('error', replaceBlocked ? `${base} ${t('settings.syntax.replaceBlockedHint')}` : base)
       }
     } finally {
       setBusy(false)

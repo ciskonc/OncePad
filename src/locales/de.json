@@ -328,6 +328,7 @@
       "errConflictId": "Ein Syntaxpaket mit derselben id ist bereits vorhanden. Bestätige den Ersatz zum Überschreiben.",
       "errConflictName": "Containername steht in Konflikt mit einem aktivierten Syntaxpaket (Containernamen müssen über aktivierte Pakete hinweg eindeutig sein).",
       "errEnableLimit": "Aktivierungsanzahl überschreitet das Limit (globale Limits für Pakete / Blöcke / Inline-Regeln).",
+      "replaceBlockedHint": "Ersetzen abgelehnt: Konflikt mit einem aktivierten Paket. Bitte dieses oder das kollidierende Paket deaktivieren und erneut versuchen.",
       "errSettingValue": "Ungültiger Einstellungswert (Typ / Länge / Enum-Option stimmt nicht überein). Bitte korrigieren und erneut versuchen.",
       "errNotFound": "Das Syntaxpaket wurde nicht gefunden; es wurde möglicherweise gelöscht.",
       "errStoreCorrupt": "Die Syntaxpaket-Speicherdatei ist beschädigt. Vorhandene Inhalte wurden ignoriert und Schreibvorgänge gesperrt. Du kannst den Speicher zurücksetzen.",

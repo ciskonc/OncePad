@@ -328,6 +328,7 @@
       "errConflictId": "已存在相同 id 的语法包。如需覆盖请确认替换。",
       "errConflictName": "容器名与已启用的语法包冲突（启用包间容器名须唯一）。",
       "errEnableLimit": "启用数量超过上限（包数 / 块容器 / 行内规则有全局上限）。",
+      "replaceBlockedHint": "替换被拒：与已启用的包冲突，请先停用本包或冲突包后重试。",
       "errSettingValue": "参数值非法（类型 / 长度 / 枚举选项不符），请修正后重试。",
       "errNotFound": "未找到对应的语法包，可能已被删除。",
       "errStoreCorrupt": "语法包存储文件损坏，已忽略现有内容并锁定写入。可重置存储。",

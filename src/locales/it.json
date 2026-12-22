@@ -328,6 +328,7 @@
       "errConflictId": "Esiste già un pacchetto di sintassi con lo stesso id. Conferma la sostituzione per sovrascrivere.",
       "errConflictName": "Il nome del container è in conflitto con un pacchetto di sintassi abilitato (i nomi devono essere unici tra i pacchetti abilitati).",
       "errEnableLimit": "Il numero di abilitazioni supera il limite (limiti globali su pacchetti / blocchi / regole inline).",
+      "replaceBlockedHint": "Sostituzione rifiutata: è in conflitto con un pacchetto abilitato. Disabilita questo pacchetto o quello in conflitto e riprova.",
       "errSettingValue": "Valore impostazione non valido (tipo / lunghezza / opzione di enumerazione non corrispondenti). Correggi e riprova.",
       "errNotFound": "Il pacchetto di sintassi non è stato trovato; potrebbe essere stato eliminato.",
       "errStoreCorrupt": "Il file di archiviazione dei pacchetti di sintassi è corrotto. Il contenuto esistente è stato ignorato e le scritture sono bloccate. Puoi reimpostare l'archiviazione.",

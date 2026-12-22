@@ -328,6 +328,7 @@
       "errConflictId": "Já existe um pacote de sintaxe com o mesmo id. Confirme a substituição para sobrescrever.",
       "errConflictName": "O nome do container conflita com um pacote de sintaxe habilitado (os nomes devem ser únicos entre pacotes habilitados).",
       "errEnableLimit": "O número de habilitações excede o limite (limites globais em pacotes / blocos / regras inline).",
+      "replaceBlockedHint": "Substituição recusada: conflita com um pacote habilitado. Desabilite este pacote ou o que conflita e tente novamente.",
       "errSettingValue": "Valor de configuração inválido (tipo / comprimento / opção de enumeração incompatível). Corrija e tente novamente.",
       "errNotFound": "O pacote de sintaxe não foi encontrado; pode ter sido excluído.",
       "errStoreCorrupt": "O arquivo de armazenamento de pacotes de sintaxe está corrompido. O conteúdo existente foi ignorado e as gravações estão bloqueadas. Você pode redefinir o armazenamento.",
