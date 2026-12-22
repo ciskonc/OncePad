@@ -21,6 +21,10 @@ export interface InlineNoticeProps {
   confirmLabel?: string
   /** confirm 型：取消按钮文案 */
   cancelLabel?: string
+  /** error 型：提供后渲染常驻错误条的手动关闭按钮（B-P1-2：失败提示不自动消失） */
+  onClose?: () => void
+  /** error 型：关闭按钮文案 */
+  closeLabel?: string
   onConfirm?: () => void
   onCancel?: () => void
 }
@@ -45,7 +49,7 @@ const KIND_ACCENT: Record<InlineNoticeProps['kind'], string> = {
 }
 
 export function InlineNotice(props: InlineNoticeProps) {
-  const { kind, message, confirmLabel, cancelLabel, onConfirm, onCancel } = props
+  const { kind, message, confirmLabel, cancelLabel, onClose, closeLabel, onConfirm, onCancel } = props
   const msgId = useId()
   const cancelRef = useRef<HTMLButtonElement | null>(null)
 
@@ -86,7 +90,14 @@ export function InlineNotice(props: InlineNoticeProps) {
   if (kind === 'error') {
     return (
       <div role="alert" style={{ ...BASE_STYLE, borderLeft: `3px solid ${KIND_ACCENT.error}` }}>
-        {message}
+        <div>{message}</div>
+        {onClose !== undefined && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="button" className="btn-secondary" onClick={onClose}>
+              {closeLabel}
+            </button>
+          </div>
+        )}
       </div>
     )
   }

@@ -97,4 +97,36 @@ describe('InlineNotice（页内提示，替代原生 alert/confirm）', () => {
     await render({ kind: 'confirm', confirmLabel: 'OK', cancelLabel: 'CANCEL' })
     expect(host.querySelector('[role="alertdialog"]')).not.toBeNull()
   })
+
+  // B-P1-2：保存失败类提示必须常驻（无自动消失），带关闭按钮，点击关闭才回调。
+  it('(6) kind=error + onClose：有关闭按钮、点击回调；3s 后仍不自动消失', async () => {
+    vi.useFakeTimers()
+    try {
+      const onClose = vi.fn()
+      await act(async () => {
+        root.render(createElement(InlineNotice, { kind: 'error', message: 'SAVE-FAILED-REASON', onClose, closeLabel: 'CLOSE-LABEL' }))
+      })
+      const alert = host.querySelector('[role="alert"]')
+      expect(alert).not.toBeNull()
+      expect(alert!.textContent).toContain('SAVE-FAILED-REASON')
+      const btn = alert!.querySelector('button') as HTMLButtonElement | null
+      expect(btn).not.toBeNull()
+      expect(btn!.textContent).toBe('CLOSE-LABEL')
+      // 3s 后仍在（不自动消失）
+      act(() => { vi.advanceTimersByTime(3000) })
+      expect(host.querySelector('[role="alert"]')).not.toBeNull()
+      // 点击关闭才回调（卸载由调用方负责）
+      click(btn!)
+      expect(onClose).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('(7) kind=error 不带 onClose：无关闭按钮（纯提示向后兼容）', async () => {
+    await render({ kind: 'error' })
+    const alert = host.querySelector('[role="alert"]')
+    expect(alert).not.toBeNull()
+    expect(alert!.querySelector('button')).toBeNull()
+  })
 })

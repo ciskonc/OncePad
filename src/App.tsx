@@ -292,6 +292,8 @@ function App() {
   const [copyFeedback, setCopyFeedback] = useState(false)
   // Toast 消息：用于编辑区内的操作反馈（如复制成功）
   const [toastMessage, setToastMessage] = useState<string | null>(null)
+  // ★ M7 终审（B-P1-2）：保存失败提示单源——不自动消失，需手动关闭的页内错误条
+  const [saveFailure, setSaveFailure] = useState<string | null>(null)
   // ★ M7（A-P2-8）：页内确认单源——所有原 window.confirm 的人口（取消零写入）
   const [inlineConfirm, setInlineConfirm] = useState<{ message: string; onConfirm: () => void } | null>(null)
   // ★ M7（D-M7-10）：快捷键冲突页内提示（替代原生 alert，显示在设置面板快捷键页签顶部）
@@ -2145,19 +2147,21 @@ function App() {
   //   见 docs/M0B-IMPLEMENTATION.md 降级清单。
 
   // === Task 12: 保存到文件（文件模式下 Ctrl+S 保存到原文件路径） ===
+  /** B-P1-2：保存失败文案归一（META_PROBE_FAILED 专门文案），失败走常驻错误条 */
+  const reportSaveFailure = useCallback((error?: string) => {
+    setSaveFailure(error === 'META_PROBE_FAILED'
+      ? t('file.saveProbeFailed')
+      : t('file.saveFailed', { error: error || 'unknown' }))
+  }, [t])
+
   const handleSaveToFile = useCallback(async () => {
     if (!fileInfo) return
     // ★ M0b：传入 FileMeta → 主进程 writeAtomic 按编码/行尾/BOM 字符串级还原（§9.3）
     const result = await window.electronAPI.saveFile(fileInfo.filePath, text, fileMeta ?? undefined)
     if (!result.success) {
       // 保存失败时提示用户，而非仅 console.error（用户无感知）。
-      // ★ P1-1：META_PROBE_FAILED（编码探测不出，拒绝盲写）给专门文案。
-      const msg = result.error === 'META_PROBE_FAILED'
-        ? t('file.saveProbeFailed')
-        : t('file.saveFailed', { error: result.error || 'unknown' })
-      // ★ M7（A-P2-8）：失败提示改页内 toast（3s 自动清除；替代原生 alert）
-      setToastMessage(msg)
-      safeTimeout(() => { setToastMessage(null) }, 3000)
+      // ★ M7 终审（B-P1-2）：失败提示改为常驻页内错误条（手动关闭），保留失败原因
+      reportSaveFailure(result.error || undefined)
     } else {
       // v1.1.0：更新 lastSavedText 以清除 dirty 状态
       setLastSavedText(text)
@@ -2171,7 +2175,7 @@ function App() {
       setToastMessage(t('editor.saved'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
     }
-  }, [fileInfo, text, fileMeta, t])
+  }, [fileInfo, text, fileMeta, t, reportSaveFailure])
 
   // v1.1.1：在已有窗口中加载外部文件（双击文件复用窗口场景）
   // 主进程 second-instance 事件中，优先复用已有窗口而非创建新窗口，减少 Electron 进程启动开销
@@ -2225,9 +2229,8 @@ function App() {
         editorRef.current?.markSaved(text)
       } else {
         // v1.1.2 修复 Bug S-3：保存失败时中止后续动作，避免数据丢失
-        // ★ M7（A-P2-8）：失败提示改页内 toast（中止后续动作保持不变）
-        setToastMessage(t('file.saveFailed', { error: result.error || 'unknown' }))
-        safeTimeout(() => { setToastMessage(null) }, 3000)
+        // ★ M7 终审（B-P1-2）：失败提示改为常驻页内错误条（中止后续动作保持不变）
+        reportSaveFailure(result.error || undefined)
         return
       }
     } else if (currentNote || text.trim()) {
@@ -2237,7 +2240,7 @@ function App() {
     const action = pendingActionRef.current
     pendingActionRef.current = null
     if (action) action()
-  }, [fileInfo, text, fileMeta, currentNote, saveCurrentNote])
+  }, [fileInfo, text, fileMeta, currentNote, saveCurrentNote, reportSaveFailure])
 
   // v1.1.0：未保存对话框 - 不保存
   const handleUnsavedDialogDiscard = useCallback(() => {
@@ -2325,15 +2328,10 @@ function App() {
       setToastMessage(t('editor.saved'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
     } else if (!result.success && result.error !== ResultCode.USER_CANCELLED) {
-      // ★ P1-1：META_PROBE_FAILED 给专门文案（编码探测不出，拒绝盲写）
-      const msg = result.error === 'META_PROBE_FAILED'
-        ? t('file.saveProbeFailed')
-        : t('file.saveFailed', { error: result.error || 'unknown' })
-      // ★ M7（A-P2-8）：失败提示改页内 toast（3s 自动清除；替代原生 alert）
-      setToastMessage(msg)
-      safeTimeout(() => { setToastMessage(null) }, 3000)
+      // ★ M7 终审（B-P1-2）：失败提示改为常驻页内错误条（手动关闭），保留失败原因
+      reportSaveFailure(result.error || undefined)
     }
-  }, [fileInfo, text, fileMeta, t])
+  }, [fileInfo, text, fileMeta, t, reportSaveFailure])
 
   // v1.1.0：关闭文件（退出文件模式，回到笔记模式）
   const handleCloseFile = useCallback(() => {
@@ -3232,6 +3230,27 @@ function App() {
             cancelLabel={t('common.cancel', '取消')}
             onConfirm={() => { const run = inlineConfirm.onConfirm; setInlineConfirm(null); run() }}
             onCancel={() => setInlineConfirm(null)}
+          />
+        </div>
+      )}
+
+      {/* ★ M7 终审（B-P1-2）：保存失败常驻错误条 —— 不自动消失，手动关闭后才卸载 */}
+      {saveFailure && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 52,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 2100,
+            width: 'min(480px, calc(100vw - 32px))',
+          }}
+        >
+          <InlineNotice
+            kind="error"
+            message={saveFailure}
+            closeLabel={t('titlebar.close')}
+            onClose={() => setSaveFailure(null)}
           />
         </div>
       )}
