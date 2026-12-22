@@ -162,6 +162,44 @@ describe('exportVarsFor 行为', () => {
     }
   })
 
+  it('D2/D3 锁定：day + default 编辑区三色 = 亮色预览（.light 的 bg-primary/text-primary/bg-active）', () => {
+    // L2 E7 缺陷：day 导出物的 --export-bg 用 default 方案暗色调色板，与
+    // .light 预览（.editor 背景取 var(--bg-primary)）不一致。锁定三色随
+    // App 实际显示：背景/文字/选区 = 亮色容器变量对应键。
+    const vars = exportVarsFor({ schemeId: 'default', mode: 'day' })
+    expect(vars['--export-bg']).toBe(LIGHT_CONTAINER_VARS['--bg-primary'])
+    expect(vars['--export-text']).toBe(LIGHT_CONTAINER_VARS['--text-primary'])
+    expect(vars['--export-selection']).toBe(LIGHT_CONTAINER_VARS['--bg-active'])
+    // 亮色断言（防 LIGHT_CONTAINER_VARS 值本身漂移为暗色）
+    expect(vars['--export-bg']).toBe('#eff1f5')
+    expect(vars['--export-text']).toBe('#4c4f69')
+  })
+
+  it('D3 锁定：night + default 编辑区三色 = 暗色调色板（不回归）', () => {
+    const vars = exportVarsFor({ schemeId: 'default', mode: 'night' })
+    expect(vars['--export-bg']).toBe('#1e1e2e')
+    expect(vars['--export-text']).toBe('#cdd6f4')
+    expect(vars['--export-selection']).toBe('#45475a')
+  })
+
+  it('D3 锁定：default 方案 day / night 两套快照不相等（且键集合一致）', () => {
+    const day = exportVarsFor({ schemeId: 'default', mode: 'day' })
+    const night = exportVarsFor({ schemeId: 'default', mode: 'night' })
+    expect(day).not.toEqual(night)
+    expect(Object.keys(day).sort()).toEqual(Object.keys(night).sort())
+  })
+
+  it('D3 锁定：purewhite 有独立 scheme 块 → 编辑区三色 day / night 一致且为白', () => {
+    const day = exportVarsFor({ schemeId: 'purewhite', mode: 'day' })
+    const night = exportVarsFor({ schemeId: 'purewhite', mode: 'night' })
+    // 编辑区三色保持调色板值（该方案 day/night 同一块 CSS）；UI 语义色
+    // （--accent 等）按设计随 day/night 变化，不在此断言范围。
+    expect(day['--export-bg']).toBe('#ffffff')
+    expect(day['--export-text']).toBe('#1a1a1a')
+    expect([day['--export-bg'], day['--export-text'], day['--export-selection']])
+      .toEqual([night['--export-bg'], night['--export-text'], night['--export-selection']])
+  })
+
   it('night + default：容器变量 = default 方案暗色（--bg-primary 非亮色块值）', () => {
     const vars = exportVarsFor({ schemeId: 'default', mode: 'night' })
     expect(vars['--bg-primary']).not.toBe(LIGHT_CONTAINER_VARS['--bg-primary'])

@@ -68,12 +68,22 @@ export function exportVarsFor(target: ThemeSnapshotTarget | 'print'): Record<str
     ...fullSemanticVars(target.mode),
     ...generateSchemeVars(target.schemeId),
   }
-  // day 模式 + default 方案：容器变量与 App 的 .light 覆盖保持一致（亮色）
+  // day 模式 + default 方案（hasCssBlock === false，走 App :root + .light）：
+  // App 的 .editor/.md-preview 背景/文字取 var(--bg-primary)/var(--text-primary)，
+  // .light 块将其覆盖为亮色基础色 —— 导出物必须反映**实际显示**（L2 E7，D3）：
+  // 容器变量与编辑区三色都取亮色基础色；选区取 --bg-active（与 night 下
+  // scheme.editorSelection === bgActive 的既有映射一致）。
   if (target.mode === 'day' && target.schemeId === 'default') {
     Object.assign(vars, LIGHT_CONTAINER_VARS)
+    vars['--export-bg'] = LIGHT_CONTAINER_VARS['--bg-primary']
+    vars['--export-text'] = LIGHT_CONTAINER_VARS['--text-primary']
+    vars['--export-selection'] = LIGHT_CONTAINER_VARS['--bg-active']
+  } else {
+    // 其余组合（night + default / 任意模式的独立 scheme）：编辑区三色 =
+    // 方案调色板（night+default 预览的 :root 值即调色板，一致）。
+    vars['--export-bg'] = scheme.editorBg
+    vars['--export-text'] = scheme.editorText
+    vars['--export-selection'] = scheme.editorSelection
   }
-  vars['--export-bg'] = scheme.editorBg
-  vars['--export-text'] = scheme.editorText
-  vars['--export-selection'] = scheme.editorSelection
   return filterValues(vars)
 }
