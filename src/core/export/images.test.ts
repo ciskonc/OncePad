@@ -113,6 +113,49 @@ describe('replaceAliases（§5.3 纯字符串替换）', () => {
   })
 })
 
+describe('replaceAliases：≥10 张别名前缀包含（A-P0-1）', () => {
+  /** 替换标记按序号唯一，且标记之间无前缀包含关系（`#` 封边） */
+  const resolve = (image: ExportImage): string => {
+    const n = image.alias.slice(image.alias.lastIndexOf('/') + 1)
+    return `RESOLVED#${n}#`
+  }
+  const at = (n: number): ExportImage => img(makeAlias(NONCE, n))
+
+  it('12 张、清单乱序（/1 先于 /10 /11 /12 处理）：全部替换恰 1 次、零残留、长别名替换内容完整', () => {
+    const order = [1, 10, 11, 12, 2, 3, 4, 5, 6, 7, 8, 9]
+    const images = order.map(at)
+    const body = images.map((im) => `<img src="${im.alias}">`).join('')
+    const expected = order.map((n) => `<img src="RESOLVED#${n}#">`).join('')
+    // 修复前按清单序处理：/1 命中 /10 /11 /12 的前缀（留下 `…#0` 类残尾），
+    // 随后 /10 命中 0 次 → { ok:false, code:'E_EXPORT_IMG_ALIAS' }
+    const result = replaceAliases(body, images, resolve)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.count).toBe(12)
+      expect(result.html).toBe(expected)
+      expect(result.html.includes(ALIAS_PREFIX)).toBe(false)
+    }
+  })
+
+  it('105 张、清单升序（渲染层真实顺序，/1 /10 /100 共存）：全部替换恰 1 次、零残留', () => {
+    const total = 105
+    const images = Array.from({ length: total }, (_, i) => at(i + 1))
+    const body = images.map((im) => `<img src="${im.alias}">`).join('')
+    const result = replaceAliases(body, images, resolve)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.count).toBe(total)
+      expect(result.html.includes(ALIAS_PREFIX)).toBe(false)
+      for (let n = 1; n <= total; n++) {
+        const marker = `RESOLVED#${n}#`
+        expect(result.html.split(marker).length - 1).toBe(1)
+      }
+      expect(result.html).toContain('<img src="RESOLVED#10#">')
+      expect(result.html).toContain('<img src="RESOLVED#100#">')
+    }
+  })
+})
+
 describe('effectiveMime（mime 按扩展名回退，§5.3）', () => {
   it('具体 mime 原样保留', () => {
     expect(effectiveMime({ mime: 'image/png', ext: 'png' })).toBe('image/png')

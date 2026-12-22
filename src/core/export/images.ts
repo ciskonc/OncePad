@@ -96,7 +96,13 @@ export function replaceAliases(
 ): AliasReplaceResult {
   let html = bodyHtml
   let count = 0
-  for (const image of images) {
+  // A-P0-1（2026-12-22）：序号无尾分隔符，短别名是长别名的字符串前缀
+  // （…/<nonce>/1 ⊂ …/<nonce>/10）；清单序（渲染层序号递增）处理 ≥10 张时
+  // 短别名会误切长别名前缀并留下残尾，导致后续长别名命中 0 次。
+  // 按别名长度降序替换：长别名先整体落位，短别名不再误伤；排序稳定，
+  // 等长别名互不为前缀（前缀包含 + 等长 ⇒ 相同串），结果与并列次序无关。
+  const ordered = [...images].sort((a, b) => b.alias.length - a.alias.length)
+  for (const image of ordered) {
     const replacement = resolve(image)
     const parts = html.split(image.alias)
     const hits = parts.length - 1
