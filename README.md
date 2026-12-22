@@ -113,6 +113,18 @@ OncePad supports declarative "syntax packs": JSON describing block containers (`
 - **Inline pattern limit**: an inline regex core must start at a Markdown terminator character (e.g. `#`); patterns starting with pure letters / CJK may not be matched by the inline plugin. The validator now surfaces a non-blocking warning for such patterns (suggesting a terminator start) without preventing save (see implementation record §四.7).
 - **Color contrast status**: pack tone borders (info / success / warning / danger) meet WCAG non-text contrast ≥3:1 in day mode with light themes; however day and night color schemes are selected independently, so cross combinations (e.g. day semantic colors on a dark theme) are not guaranteed (see implementation record §三 P0-E).
 
+### Export
+
+Use **Export** in the title bar to turn the current note into a shareable file.
+
+- **Formats**: HTML single file (self-contained — share it directly), HTML folder bundle (an `.html` plus a same-named `_files` folder holding the images), or PDF.
+- **Defaults & options**: PDF with print style (white background, black text); the style can be switched to follow the current theme. PDF options: paper size (A4 / Letter / Legal), orientation, header & footer (off by default; content is the note title and page numbers) and outline bookmarks (on by default).
+- **No scripts**: exports contain no scripts; local images are self-contained, and so are formulas (KaTeX) and Mermaid diagrams.
+- **Remote images**: HTML exports keep the original URLs — they are not visible offline and need internet access when opened; PDF exports do not include remote images (placeholders are used instead).
+- **Syntax packs**: effects travel with the rendered result (containers, inline decorations and links); exports do not include the pack definitions or your local parameter table. Note that syntax-pack links in the document carry the parameter values you filled in (e.g. an internal repository URL) — review the export before sharing it. Rules that are circuit-broken or exceed the analysis budget are exported as raw Markdown, and a notice is shown when the export completes.
+- **CJK fonts (PDF)**: Chinese PDF export relies on Chinese fonts installed on the system; a notice appears if none is found (the export is not blocked).
+- **Limits**: notes over 2,000,000 characters are refused; beyond 100 Mermaid diagrams or 200 images the excess is exported as source code / placeholders with a notice; diagrams are rendered before exporting — with many diagrams a progress indicator is shown and the export can be canceled.
+
 ## Install
 
 ### Pre-built binaries
