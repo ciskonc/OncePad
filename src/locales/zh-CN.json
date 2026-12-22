@@ -504,7 +504,7 @@
       },
       "platformLinuxDesc": "Linux 通过 freedesktop 的 mimeapps.list 与应用菜单项管理文件关联，仅影响 OncePad 登记的类型",
       "linuxUnsupportedNote": "以下类型在 Linux 不支持关联：{{exts}}",
-      "enableConfirmBody": "将改变这些文件类型的默认打开方式（取消则不做任何更改）",
+      "enableConfirmBody": "将把「{{name}}」设为这些文件类型的默认打开方式，可能影响你现有的默认程序。",
       "confirmBtn": "确认",
       "cancelBtn": "取消",
       "clearBtn": "清除文件关联",

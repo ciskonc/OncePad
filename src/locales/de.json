@@ -504,7 +504,7 @@
       },
       "platformLinuxDesc": "Unter Linux werden Dateizuordnungen über freedesktop mimeapps.list und den App-Menüeintrag verwaltet; nur von OncePad registrierte Typen sind betroffen",
       "linuxUnsupportedNote": "Diese Typen werden unter Linux nicht unterstützt: {{exts}}",
-      "enableConfirmBody": "Dies ändert die Standard-App für diese Dateitypen. Bei Abbruch wird nichts geschrieben.",
+      "enableConfirmBody": "„{{name}}“ wird als Standard-App für diese Dateitypen festgelegt. Vorhandene Standard-Apps könnten ersetzt werden.",
       "confirmBtn": "Bestätigen",
       "cancelBtn": "Abbrechen",
       "clearBtn": "Dateizuordnungen entfernen",

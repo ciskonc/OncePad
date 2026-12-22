@@ -262,6 +262,16 @@ describe('M7 文件关联区块（按 id 本地化 / 平台标注 / 确认 / 清
     expect(groupToggle('webCode').checked).toBe(false)
   })
 
+  it('(4b) B-P2-4：启用确认条点名分组名（enableConfirmBody 的 {{name}} 注入）', async () => {
+    await render({ activeTab: 'management', fileAssociationGroups: [GROUP_WEB] })
+    await openFileAssocTab()
+    clickEl(groupToggle('webCode'))
+    await act(async () => {})
+    const dialog = host.querySelector('[role="alertdialog"]')!
+    expect(dialog.textContent).toContain('Web 代码')
+    expect(dialog.textContent).not.toContain('{{name}}')
+  })
+
   it('(5) 确认启用 → 回调以 (id, true) 恰好调用一次', async () => {
     const onChange = vi.fn().mockResolvedValue({ success: true })
     await render({ activeTab: 'management', fileAssociationGroups: [GROUP_WEB], onFileAssociationGroupChange: onChange })

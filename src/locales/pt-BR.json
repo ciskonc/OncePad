@@ -504,7 +504,7 @@
       },
       "platformLinuxDesc": "No Linux, as associações são gerenciadas via mimeapps.list (freedesktop) e a entrada de menu do app; apenas os tipos registrados pelo OncePad são afetados",
       "linuxUnsupportedNote": "Estes tipos não podem ser associados no Linux: {{exts}}",
-      "enableConfirmBody": "Isso mudará o app padrão para esses tipos de arquivo. Se cancelar, nada será gravado.",
+      "enableConfirmBody": "\"{{name}}\" será definido como o app padrão para esses tipos de arquivo; isso pode substituir suas associações atuais.",
       "confirmBtn": "Confirmar",
       "cancelBtn": "Cancelar",
       "clearBtn": "Limpar associações de arquivos",

@@ -504,7 +504,7 @@
       },
       "platformLinuxDesc": "Linux에서는 freedesktop mimeapps.list와 앱 메뉴 항목으로 파일 연결을 관리합니다. OncePad이 등록한 유형만 영향을 받습니다",
       "linuxUnsupportedNote": "다음 유형은 Linux에서 연결할 수 없습니다: {{exts}}",
-      "enableConfirmBody": "이 파일 유형들의 기본 열기 방식을 변경합니다. 취소하면 아무것도 기록하지 않습니다.",
+      "enableConfirmBody": "\"{{name}}\"을(를) 이 파일 유형의 기본 열기 앱으로 설정합니다. 기존 기본 앱에 영향을 줄 수 있습니다.",
       "confirmBtn": "확인",
       "cancelBtn": "취소",
       "clearBtn": "파일 연결 지우기",

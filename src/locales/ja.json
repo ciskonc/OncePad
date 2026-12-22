@@ -504,7 +504,7 @@
       },
       "platformLinuxDesc": "Linux では freedesktop の mimeapps.list とアプリのメニューエントリでファイルの関連付けを管理します。OncePad が登録したタイプのみが対象です",
       "linuxUnsupportedNote": "これらのタイプは Linux では関連付けできません：{{exts}}",
-      "enableConfirmBody": "これらのファイルタイプのデフォルトの開き方を変更します。キャンセルした場合は何も書き込みません。",
+      "enableConfirmBody": "「{{name}}」をこれらのファイルタイプの既定で開くアプリに設定します。現在の既定のアプリに影響する場合があります。",
       "confirmBtn": "確認",
       "cancelBtn": "キャンセル",
       "clearBtn": "ファイル関連付けをクリア",

@@ -1481,7 +1481,9 @@ export function SettingsPanel(props: SettingsPanelProps) {
                   <div className="settings-item m7-fileassoc-confirm">
                     <InlineNotice
                       kind="confirm"
-                      message={t('settings.fileAssoc.enableConfirmBody')}
+                      message={t('settings.fileAssoc.enableConfirmBody', {
+                        name: t(`settings.fileAssoc.groups.${pendingFileAssocGroup.id}.name`),
+                      })}
                       confirmLabel={t('settings.fileAssoc.confirmBtn')}
                       cancelLabel={t('settings.fileAssoc.cancelBtn')}
                       onConfirm={() => void runFileAssocToggle(pendingFileAssocGroup.id, true)}
