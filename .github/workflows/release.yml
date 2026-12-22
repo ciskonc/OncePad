@@ -12,8 +12,9 @@ name: Release
 # - `push` of a `v*` tag: builds only. `inputs` is empty on push events, so both
 #   publish jobs are skipped — publishing stays driven by a tagged dispatch.
 # - macOS failure does NOT block the Windows/Linux build or the draft release:
-#   publish only needs [build-linux, build-win]; publish-mac runs independently
-#   and appends to the same release (A-P1-5).
+#   publish only needs [build-linux, build-win]; publish-mac waits for publish
+#   (A-P2-1: avoid two concurrent draft creators) but never blocks on its
+#   success and appends to the same release (A-P1-5).
 
 on:
   push:
@@ -209,13 +210,15 @@ jobs:
           draft: true
 
   publish-mac:
-    # macOS publish stays decoupled (A-P1-5): needs only build-mac, never blocks or
-    # waits for the Windows/Linux publish. CHOICE (one of two allowed by D-M7-03):
-    # append to the SAME release by calling the release action with the same
-    # `tag_name` — a second action call on an existing release only adds assets.
+    # macOS publish stays decoupled (A-P1-5), but must NOT run in parallel with
+    # `publish` (A-P2-1): two concurrent first calls on a missing release can
+    # each create its own draft. Sequencing on [build-mac, publish] makes
+    # publish-mac wait for `publish` to finish (creating the draft exactly
+    # once); `always() && !cancelled()` keeps mac unblocked when the Windows/
+    # Linux build or publish failed, and an empty tag still skips the job.
     name: Publish macOS dmg (append to draft release)
-    needs: build-mac
-    if: inputs.tag != ''
+    needs: [build-mac, publish]
+    if: always() && inputs.tag != '' && !cancelled()
     runs-on: ubuntu-latest
     permissions:
       contents: write
