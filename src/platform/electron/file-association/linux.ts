@@ -139,6 +139,10 @@ function editMimeAppsContent (content: string, edit: MimeAppsEdit): string {
 
   let inDefault = false
   let sawDefault = false
+  // B-P1-1: insertion index for missing keys -- one past the LAST non-empty
+  // line currently inside [Default Applications], so new keys land in that
+  // section even when later sections ([Added Associations], ...) follow.
+  let defaultEnd = -1
   const touched = new Set<string>()
   const out: string[] = []
   const sectionRe = /^\s*\[([^\]]+)\]\s*$/
@@ -150,20 +154,21 @@ function editMimeAppsContent (content: string, edit: MimeAppsEdit): string {
       inDefault = section[1] === 'Default Applications'
       if (inDefault) sawDefault = true
       out.push(line)
+      if (inDefault) defaultEnd = out.length
       continue
     }
     if (!inDefault) {
       out.push(line)
       continue
     }
+    out.push(line)
+    if (line.trim().length > 0) defaultEnd = out.length
     const kv = line.match(keyRe)
     if (!kv) {
-      out.push(line) // comments / blank / unknown lines stay verbatim
-      continue
+      continue // comments / blank / unknown lines stay verbatim
     }
     const [, indent, mime, , rawValue] = kv
     if (!edit.mimes.includes(mime) || touched.has(mime)) {
-      out.push(line)
       continue
     }
     touched.add(mime)
@@ -177,19 +182,28 @@ function editMimeAppsContent (content: string, edit: MimeAppsEdit): string {
       next = others
     }
     if (!edit.enable && next.length === 0) {
-      continue // list empty -> drop the key entirely
+      out.pop() // list empty -> drop the key entirely
+      defaultEnd = out.length
+      continue
     }
+    out.pop()
     out.push(`${indent}${mime}=${next.join(';')}${trailingSemi || next.length ? ';' : ''}`)
+    defaultEnd = out.length
   }
 
-  // Keys not present yet: append inside [Default Applications] when enabling.
+  // Keys not present yet: insert inside [Default Applications] when enabling
+  // (B-P1-1: at the section's end, NOT at the file's end).
   const missing = edit.enable ? edit.mimes.filter((m) => !touched.has(m)) : []
   if (missing.length) {
-    if (!sawDefault) {
+    if (sawDefault) {
+      const at = defaultEnd >= 0 ? defaultEnd : out.length
+      const missingLines = missing.map((m) => `${m}=${APP_DESKTOP_ID};`)
+      out.splice(at, 0, ...missingLines)
+    } else {
       if (out.length > 0 && out.some((l) => l.trim().length > 0)) out.push('')
       out.push('[Default Applications]')
+      for (const m of missing) out.push(`${m}=${APP_DESKTOP_ID};`)
     }
-    for (const m of missing) out.push(`${m}=${APP_DESKTOP_ID};`)
   }
 
   let result = out.join(eol)

@@ -128,6 +128,62 @@ describe('corrupted file -> .bak keeps old bytes, new file rebuilt', () => {
   })
 })
 
+describe('missing keys land inside [Default Applications] (B-P1-1)', () => {
+  function parseSections (content: string): Record<string, string[]> {
+    const sections: Record<string, string[]> = { '': [] }
+    let cur = ''
+    for (const line of content.split(/\r?\n/)) {
+      const m = line.match(/^\s*\[([^\]]+)\]\s*$/)
+      if (m) { cur = m[1]; sections[cur] = sections[cur] ?? []; continue }
+      sections[cur].push(line)
+    }
+    return sections
+  }
+
+  it('Default first + Added Associations last: new key goes into Default, Added kept verbatim', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    const raw = '[Default Applications]\ntext/markdown=a.desktop;\n[Added Associations]\napplication/x-demo=foo.desktop;\n'
+    fs.writeFileSync(mimeAppsPath(deps), raw)
+    await updateMimeApps(deps, ['application/json'], true)
+    const out = readMimeApps()
+    const sections = parseSections(out)
+    expect(sections['Default Applications']).toContain('application/json=OncePad.desktop;')
+    expect(sections['Default Applications'].join('\n')).not.toContain('Added')
+    // [Added Associations] section content byte-for-byte after the new key
+    const addedIdx = out.indexOf('[Added Associations]')
+    const jsonIdx = out.indexOf('application/json=OncePad.desktop;')
+    expect(jsonIdx).toBeGreaterThan(-1)
+    expect(jsonIdx).toBeLessThan(addedIdx)
+    expect(out).toContain('[Added Associations]\napplication/x-demo=foo.desktop;\n')
+  })
+
+  it('Default in the middle (other sections before and after): new key stays inside Default', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    const raw = '[Added Associations]\napplication/x-demo=foo.desktop;\n[Default Applications]\ntext/markdown=a.desktop;\n[Default Cached]\nx=y;\n'
+    fs.writeFileSync(mimeAppsPath(deps), raw)
+    await updateMimeApps(deps, ['application/json'], true)
+    const out = readMimeApps()
+    const sections = parseSections(out)
+    expect(sections['Default Applications']).toContain('application/json=OncePad.desktop;')
+    expect(sections['Default Cached'].filter((l) => l.trim().length > 0)).toEqual(['x=y;'])
+    const jsonIdx = out.indexOf('application/json=OncePad.desktop;')
+    const cachedIdx = out.indexOf('[Default Cached]')
+    expect(jsonIdx).toBeGreaterThan(-1)
+    expect(jsonIdx).toBeLessThan(cachedIdx)
+    expect(out).toContain('[Added Associations]\napplication/x-demo=foo.desktop;\n')
+  })
+
+  it('corrupted file rebuilt with Default first: missing keys still go into the Default section', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    const garbage = '[Default Applications]\u0000garbage\r\nno-equals-line\r\n'
+    fs.writeFileSync(mimeAppsPath(deps), garbage)
+    await updateMimeApps(deps, ['text/markdown'], true)
+    const out = readMimeApps()
+    const sections = parseSections(out)
+    expect(sections['Default Applications']).toContain('text/markdown=OncePad.desktop;')
+  })
+})
+
 describe('invalid MIME is rejected', () => {
   it('throws AssociationError E_INVALID_MIME and writes nothing', async () => {
     await expect(updateMimeApps(deps, ['bad mime\n'], true)).rejects.toMatchObject({
