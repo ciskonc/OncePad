@@ -1,0 +1,288 @@
+// ============================================================================
+// linux.ts -- Linux MIME file association (M7 / D-M7-12 / D-M7-12c).
+//
+// Two artifacts, both written atomically:
+//   1. ~/.local/share/applications/OncePad.desktop
+//      Exec takes process.env.APPIMAGE ?? execPath (AppImage mounts to a
+//      throwaway path, so execPath is useless there), quoted and escaped per
+//      the Desktop Entry Specification, ending in the %F field code.
+//   2. ~/.config/mimeapps.list  [Default Applications]
+//      Values are SEMICOLON LISTEN (priority order): enabling prepends
+//      OncePad.desktop while keeping every other entry and its order;
+//      disabling removes ONLY the OncePad.desktop entry and drops the key
+//      once the list is empty. Other sections and comment lines are kept
+//      byte-for-byte. The previous content is kept as mimeapps.list.bak.
+//
+// Clearing order: mimeapps.list keys first, then the .desktop file. All log
+// lines carry enum reasons only (no user paths). fs/homedir/env/execPath are
+// injected; tests drive the real fs against a temporary HOME.
+// ============================================================================
+
+import type { FileAssociationGroupDef } from './types'
+import { linuxMimesForExts, LINUX_MIME_BY_EXT } from './types'
+
+export type LinuxFs = typeof import('node:fs')
+
+export interface LinuxAssocDeps {
+  fs: LinuxFs
+  homedir: () => string
+  env: { APPIMAGE?: string }
+  execPath: string
+  /** update-desktop-database & co; rejects when the tool is unavailable. */
+  runTool: (cmd: string, args: string[]) => Promise<void>
+  /** Whitelist logger (enum reasons only). */
+  log: (line: string) => void
+}
+
+export const DESKTOP_FILE_NAME = 'OncePad.desktop'
+export const APP_DESKTOP_ID = DESKTOP_FILE_NAME
+
+/** Association error carrying a stable enum code (no free text at IPC). */
+export class AssociationError extends Error {
+  code: string
+  constructor (code: string) {
+    super(code)
+    this.code = code
+  }
+}
+
+/** MIME shape guard: type/subtree, no whitespace, no newlines. */
+function assertValidMime (mime: string): void {
+  if (!/^[A-Za-z0-9]+\/[A-Za-z0-9.+-]+$/.test(mime)) {
+    throw new AssociationError('E_INVALID_MIME')
+  }
+}
+
+export function desktopFilePath (deps: LinuxAssocDeps): string {
+  return joinUnder(deps, ['.local', 'share', 'applications', DESKTOP_FILE_NAME])
+}
+
+// node:fs has no path helpers; build paths from the injected homedir.
+function joinUnder (deps: LinuxAssocDeps, parts: string[]): string {
+  // POSIX path join by hand keeps the module free of a path dependency.
+  return `${deps.homedir().replace(/\/+$/, '')}/${parts.join('/')}`
+}
+
+export function mimeAppsPath (deps: LinuxAssocDeps): string {
+  return joinUnder(deps, ['.config', 'mimeapps.list'])
+}
+
+/** Exec value: APPIMAGE ?? execPath, quoted + escaped, ending in %F. */
+export function buildExecValue (deps: LinuxAssocDeps): string {
+  const target = deps.env.APPIMAGE || deps.execPath
+  // Desktop Entry quoted-string escaping: backslash and double quote; a bare
+  // % must be doubled so it is not read as a field code.
+  const escaped = target.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')
+  return `"${escaped}" %F`
+}
+
+function tmpName (target: string): string {
+  return `${target}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+/** Atomic write: same-directory tmp file, then rename over the target. */
+async function atomicWrite (deps: LinuxAssocDeps, target: string, content: string): Promise<void> {
+  const tmp = tmpName(target)
+  await deps.fs.promises.writeFile(tmp, content, 'utf-8')
+  try {
+    await deps.fs.promises.rename(tmp, target)
+  } catch (e) {
+    try { await deps.fs.promises.unlink(tmp) } catch { /* tmp already gone */ }
+    throw e
+  }
+}
+
+export function buildDesktopFileContent (deps: LinuxAssocDeps, mimes: string[]): string {
+  for (const m of mimes) assertValidMime(m)
+  const lines = [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=OncePad',
+    `Exec=${buildExecValue(deps)}`,
+    `MimeType=${mimes.join(';')}${mimes.length ? ';' : ''}`,
+  ]
+  return `${lines.join('\n')}\n`
+}
+
+/** Write OncePad.desktop atomically (creates the applications directory). */
+export async function writeDesktopFile (deps: LinuxAssocDeps, mimes: string[]): Promise<void> {
+  const target = desktopFilePath(deps)
+  try {
+    deps.fs.mkdirSync(dirnameOf(target), { recursive: true })
+    await atomicWrite(deps, target, buildDesktopFileContent(deps, mimes))
+  } catch {
+    throw new AssociationError('E_DESKTOP_WRITE_FAILED')
+  }
+}
+
+function dirnameOf (p: string): string {
+  const i = p.lastIndexOf('/')
+  return i <= 0 ? '/' : p.slice(0, i)
+}
+
+interface MimeAppsEdit {
+  mimes: string[]
+  enable: boolean
+}
+
+/**
+ * Rewrite mimeapps.list with the enable/disable edit applied to
+ * [Default Applications]. Returns true when the file content changed.
+ */
+function editMimeAppsContent (content: string, edit: MimeAppsEdit): string {
+  for (const m of edit.mimes) assertValidMime(m)
+  const eol = content.includes('\r\n') ? '\r\n' : '\n'
+  const lines = content.length ? content.split(/\r?\n/) : []
+  // Drop one trailing empty element produced by a final newline, re-added below.
+  const hadTrailingNewline = lines.length > 0 && lines[lines.length - 1] === ''
+  if (hadTrailingNewline) lines.pop()
+
+  let inDefault = false
+  let sawDefault = false
+  const touched = new Set<string>()
+  const out: string[] = []
+  const sectionRe = /^\s*\[([^\]]+)\]\s*$/
+  const keyRe = /^(\s*)([A-Za-z0-9]+\/[A-Za-z0-9.+-]+)(\s*)=(.*)$/
+
+  for (const line of lines) {
+    const section = line.match(sectionRe)
+    if (section) {
+      inDefault = section[1] === 'Default Applications'
+      if (inDefault) sawDefault = true
+      out.push(line)
+      continue
+    }
+    if (!inDefault) {
+      out.push(line)
+      continue
+    }
+    const kv = line.match(keyRe)
+    if (!kv) {
+      out.push(line) // comments / blank / unknown lines stay verbatim
+      continue
+    }
+    const [, indent, mime, , rawValue] = kv
+    if (!edit.mimes.includes(mime) || touched.has(mime)) {
+      out.push(line)
+      continue
+    }
+    touched.add(mime)
+    const trailingSemi = rawValue.trimEnd().endsWith(';') || rawValue.trimEnd() === ''
+    const entries = rawValue.split(';').map((s) => s.trim()).filter((s) => s.length > 0)
+    const others = entries.filter((s) => s !== APP_DESKTOP_ID)
+    let next: string[]
+    if (edit.enable) {
+      next = [APP_DESKTOP_ID, ...others]
+    } else {
+      next = others
+    }
+    if (!edit.enable && next.length === 0) {
+      continue // list empty -> drop the key entirely
+    }
+    out.push(`${indent}${mime}=${next.join(';')}${trailingSemi || next.length ? ';' : ''}`)
+  }
+
+  // Keys not present yet: append inside [Default Applications] when enabling.
+  const missing = edit.enable ? edit.mimes.filter((m) => !touched.has(m)) : []
+  if (missing.length) {
+    if (!sawDefault) {
+      if (out.length > 0 && out.some((l) => l.trim().length > 0)) out.push('')
+      out.push('[Default Applications]')
+    }
+    for (const m of missing) out.push(`${m}=${APP_DESKTOP_ID};`)
+  }
+
+  let result = out.join(eol)
+  if (hadTrailingNewline || out.length === 0) result += eol
+  return result
+}
+
+/**
+ * Update ~/.config/mimeapps.list atomically; the previous content is first
+ * copied to mimeapps.list.bak (kept even when the old file was corrupted --
+ * we then rebuild a valid structure on top of the parsed lines).
+ */
+export async function updateMimeApps (deps: LinuxAssocDeps, mimes: string[], enable: boolean): Promise<void> {
+  for (const m of mimes) assertValidMime(m)
+  const target = mimeAppsPath(deps)
+  let existing = ''
+  let existed = false
+  try {
+    existing = deps.fs.readFileSync(target, 'utf-8')
+    existed = true
+  } catch {
+    // no file yet: first write
+  }
+  // Disabling with no file at all: nothing to remove, do not create one.
+  if (!existed && !enable) {
+    deps.log('[linux-assoc] mimeapps-nothing-to-clear')
+    return
+  }
+  const next = editMimeAppsContent(existing, { mimes, enable })
+  try {
+    deps.fs.mkdirSync(dirnameOf(target), { recursive: true })
+    if (existed) {
+      await deps.fs.promises.copyFile(target, `${target}.bak`)
+    }
+    await atomicWrite(deps, target, next)
+  } catch {
+    throw new AssociationError('E_MIMEAPPS_WRITE_FAILED')
+  }
+  deps.log('[linux-assoc] mimeapps-updated')
+}
+
+/** Best-effort update-desktop-database; unavailable tool is logged, not fatal. */
+export async function updateDesktopDatabase (deps: LinuxAssocDeps): Promise<void> {
+  const dir = joinUnder(deps, ['.local', 'share', 'applications'])
+  try {
+    await deps.runTool('update-desktop-database', [dir])
+    deps.log('[linux-assoc] desktop-database-updated')
+  } catch {
+    deps.log('[linux-assoc] desktop-database-skipped reason=tool-unavailable')
+  }
+}
+
+/**
+ * Clear every association this app owns: mimeapps.list keys FIRST, then the
+ * .desktop file (D-M7-12 ④). Missing artifacts are fine.
+ */
+export async function clearLinuxAssociations (deps: LinuxAssocDeps, mimes: string[]): Promise<void> {
+  await updateMimeApps(deps, mimes, false).catch(async (e) => {
+    if (e instanceof AssociationError && e.code === 'E_MIMEAPPS_WRITE_FAILED') throw e
+    // no mimeapps.list (or dropped keys): keep clearing
+  })
+  deps.log('[linux-assoc] mimeapps-cleared')
+  const target = desktopFilePath(deps)
+  try {
+    deps.fs.unlinkSync(target)
+    deps.log('[linux-assoc] desktop-removed')
+  } catch {
+    deps.log('[linux-assoc] desktop-removed reason=absent')
+  }
+}
+
+/** Adapter consumed by the IPC dispatcher (ipc-file-association.ts). */
+export interface LinuxFileAssociationAdapter {
+  setGroup (group: FileAssociationGroupDef, enabled: boolean): Promise<void>
+  clearAll (): Promise<void>
+}
+
+const ALL_LINUX_MIMES = Array.from(new Set(Object.values(LINUX_MIME_BY_EXT)))
+
+export function createLinuxAdapter (deps: LinuxAssocDeps): LinuxFileAssociationAdapter {
+  return {
+    async setGroup (group, enabled) {
+      const mimes = linuxMimesForExts(group.exts)
+      if (enabled) {
+        await writeDesktopFile(deps, ALL_LINUX_MIMES)
+        await updateMimeApps(deps, mimes, true)
+        await updateDesktopDatabase(deps)
+      } else {
+        await updateMimeApps(deps, mimes, false)
+      }
+    },
+    async clearAll () {
+      await clearLinuxAssociations(deps, ALL_LINUX_MIMES)
+    },
+  }
+}

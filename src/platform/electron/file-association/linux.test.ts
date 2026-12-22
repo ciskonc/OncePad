@@ -1,0 +1,195 @@
+// ============================================================================
+// linux.test.ts -- MIME association via mimeapps.list + .desktop (D-M7-12)
+// Real fs against a temporary HOME.
+// ============================================================================
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {
+  createLinuxAdapter,
+  desktopFilePath,
+  mimeAppsPath,
+  buildExecValue,
+  updateMimeApps,
+  writeDesktopFile,
+  clearLinuxAssociations,
+  AssociationError,
+  type LinuxAssocDeps,
+} from './linux'
+
+let home: string
+let logs: string[]
+let deps: LinuxAssocDeps
+
+function readMimeApps(): string {
+  return fs.readFileSync(mimeAppsPath(deps), 'utf-8')
+}
+
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'oncepad-linux-assoc-'))
+  logs = []
+  deps = {
+    fs,
+    homedir: () => home,
+    env: {},
+    execPath: '/opt/OncePad/oncepad',
+    runTool: async () => {},
+    log: (line) => logs.push(line),
+  }
+})
+
+afterEach(() => {
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+describe('first write', () => {
+  it('creates mimeapps.list; writeDesktopFile creates OncePad.desktop atomically', async () => {
+    await updateMimeApps(deps, ['text/markdown'], true)
+    expect(readMimeApps()).toContain('[Default Applications]')
+    expect(readMimeApps()).toContain('text/markdown=OncePad.desktop;')
+    await writeDesktopFile(deps, ['text/markdown'])
+    const dp = desktopFilePath(deps)
+    expect(fs.existsSync(dp)).toBe(true)
+    const content = fs.readFileSync(dp, 'utf-8')
+    expect(content).toContain('[Desktop Entry]')
+    expect(content).toContain('Exec="/opt/OncePad/oncepad" %F')
+    expect(content).toContain('text/markdown')
+    // no temp leftovers next to the desktop file
+    const leftovers = fs.readdirSync(path.dirname(dp)).filter((f) => f.includes('.tmp-'))
+    expect(leftovers).toHaveLength(0)
+  })
+})
+
+describe('enable puts OncePad first, keeps user order', () => {
+  it('prepends OncePad.desktop to an existing list, leaves other keys', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    fs.writeFileSync(
+      mimeAppsPath(deps),
+      '# my comment\n[Default Applications]\ntext/markdown=vim.desktop;gedit.desktop;\napplication/json=kate.desktop;\n',
+    )
+    await updateMimeApps(deps, ['application/json'], true)
+    const out = readMimeApps()
+    expect(out).toContain('application/json=OncePad.desktop;kate.desktop;')
+    expect(out).toContain('text/markdown=vim.desktop;gedit.desktop;')
+    expect(out).toContain('# my comment')
+  })
+})
+
+describe('disable removes only our entry', () => {
+  it('keeps the key with remaining entries', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    fs.writeFileSync(
+      mimeAppsPath(deps),
+      '[Default Applications]\ntext/markdown=OncePad.desktop;vim.desktop;gedit.desktop;\n',
+    )
+    await updateMimeApps(deps, ['text/markdown'], false)
+    expect(readMimeApps()).toContain('text/markdown=vim.desktop;gedit.desktop;')
+  })
+
+  it('deletes the key when the list becomes empty; keeps other keys', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    fs.writeFileSync(
+      mimeAppsPath(deps),
+      '[Default Applications]\ntext/csv=OncePad.desktop;\ntext/plain=gedit.desktop;\n',
+    )
+    await updateMimeApps(deps, ['text/csv'], false)
+    const out = readMimeApps()
+    expect(out).not.toContain('text/csv')
+    expect(out).toContain('text/plain=gedit.desktop;')
+  })
+})
+
+describe('comments and other sections survive', () => {
+  it('keeps comments and [Added Associations] byte-for-byte', async () => {
+    const raw = '# top comment\n[Added Associations]\napplication/x-demo=foo.desktop;\n[Default Applications]\ntext/markdown=a.desktop;\n'
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    fs.writeFileSync(mimeAppsPath(deps), raw)
+    await updateMimeApps(deps, ['text/markdown'], true)
+    const out = readMimeApps()
+    expect(out).toContain('# top comment')
+    expect(out).toContain('[Added Associations]\napplication/x-demo=foo.desktop;')
+    expect(out).toContain('text/markdown=OncePad.desktop;a.desktop;')
+  })
+})
+
+describe('corrupted file -> .bak keeps old bytes, new file rebuilt', () => {
+  it('backs up corrupted content and rebuilds a valid structure', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    const garbage = '[Default Applications]\u0000garbage\r\nno-equals-line\n'
+    fs.writeFileSync(mimeAppsPath(deps), garbage)
+    await updateMimeApps(deps, ['text/markdown'], true)
+    const bak = fs.readFileSync(`${mimeAppsPath(deps)}.bak`, 'utf-8')
+    expect(bak).toBe(garbage)
+    const out = readMimeApps()
+    expect(out).toContain('[Default Applications]')
+    expect(out).toContain('text/markdown=OncePad.desktop;')
+  })
+})
+
+describe('invalid MIME is rejected', () => {
+  it('throws AssociationError E_INVALID_MIME and writes nothing', async () => {
+    await expect(updateMimeApps(deps, ['bad mime\n'], true)).rejects.toMatchObject({
+      code: 'E_INVALID_MIME',
+    })
+    await expect(updateMimeApps(deps, ['md\n=text'], true)).rejects.toBeInstanceOf(AssociationError)
+    expect(fs.existsSync(mimeAppsPath(deps))).toBe(false)
+  })
+})
+
+describe('Exec value: APPIMAGE first + Desktop Entry escaping', () => {
+  it('prefers env.APPIMAGE over execPath', () => {
+    const v = buildExecValue({ ...deps, env: { APPIMAGE: '/tmp/.mount_App/AppRun' } })
+    expect(v).toBe('"/tmp/.mount_App/AppRun" %F')
+  })
+
+  it('quotes and escapes quotes/backslashes/percent in execPath', () => {
+    const v = buildExecValue({ ...deps, execPath: '/opt/a"pp\\x%1' })
+    expect(v).toBe('"/opt/a\\"pp\\\\x%%1" %F')
+  })
+})
+
+describe('clear order: mimeapps first, then .desktop', () => {
+  it('updates mimeapps before removing the desktop file', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    fs.writeFileSync(mimeAppsPath(deps), '[Default Applications]\ntext/markdown=OncePad.desktop;\n')
+    await writeDesktopFile(deps, ['text/markdown'])
+    expect(fs.existsSync(desktopFilePath(deps))).toBe(true)
+    await clearLinuxAssociations(deps, ['text/markdown'])
+    expect(fs.existsSync(desktopFilePath(deps))).toBe(false)
+    expect(readMimeApps()).not.toContain('OncePad.desktop')
+    const iMime = logs.findIndex((l) => l.includes('mimeapps-updated'))
+    const iDesk = logs.findIndex((l) => l.includes('desktop-removed'))
+    expect(iMime).toBeGreaterThanOrEqual(0)
+    expect(iDesk).toBeGreaterThan(iMime)
+  })
+})
+
+describe('adapter', () => {
+  it('setGroup(enable) writes both files and calls update-desktop-database', async () => {
+    const tools: string[] = []
+    const d = { ...deps, runTool: async (cmd: string, args: string[]) => { tools.push(`${cmd} ${args.join(' ')}`) } }
+    const adapter = createLinuxAdapter(d)
+    await adapter.setGroup({ id: 'data', name: 'Data Files', description: '', exts: ['csv'], progId: '' }, true)
+    expect(fs.existsSync(desktopFilePath(d))).toBe(true)
+    expect(tools.some((t) => t.startsWith('update-desktop-database'))).toBe(true)
+  })
+
+  it('setGroup(disable) only touches mimeapps; missing files are fine', async () => {
+    const adapter = createLinuxAdapter(deps)
+    await expect(adapter.setGroup({ id: 'data', name: '', description: '', exts: ['csv'], progId: '' }, false)).resolves.toBeUndefined()
+    expect(fs.existsSync(desktopFilePath(deps))).toBe(false)
+  })
+
+  it('clearAll removes every key then the desktop file', async () => {
+    fs.mkdirSync(path.dirname(mimeAppsPath(deps)), { recursive: true })
+    fs.writeFileSync(mimeAppsPath(deps), '[Default Applications]\ntext/csv=OncePad.desktop;\ntext/tab-separated-values=OncePad.desktop;other.desktop;\n')
+    await writeDesktopFile(deps, ['text/markdown'])
+    const adapter = createLinuxAdapter(deps)
+    await adapter.clearAll()
+    expect(readMimeApps()).not.toContain('OncePad.desktop')
+    expect(readMimeApps()).toContain('other.desktop;')
+    expect(fs.existsSync(desktopFilePath(deps))).toBe(false)
+  })
+})
