@@ -332,6 +332,21 @@ export function SyntaxPacksPanel (props: SyntaxPacksPanelProps) {
 
   const showMsg = (type: 'success' | 'error', text: string) => setActionMsg({ type, text })
 
+  // P2-3a：冷却倒计时标签走动——面板内存在冷却中的规则时每秒触发一次重渲，
+  // 让 recheckState() 的剩余秒数随时间递减；全部冷却结束（或组件卸载）时清除定时器。
+  const [, setCooldownTick] = useState(0)
+  const nowRef = useRef(now)
+  nowRef.current = now
+  const hasCoolingRule = Object.values(recheckInfo).some((info) => {
+    if (info.attempts >= maxRecheck) return false
+    return nowRef.current() - info.lastAttemptAt < cooldownMs
+  })
+  useEffect(() => {
+    if (!hasCoolingRule) return
+    const id = window.setInterval(() => setCooldownTick((v) => v + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [hasCoolingRule])
+
   // -------------------------------------------------------------------------
   // 编辑器：打开 / 填入示例 / 校验 / 保存 / 取消
   // -------------------------------------------------------------------------

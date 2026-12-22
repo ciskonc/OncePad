@@ -473,3 +473,66 @@ describe('SyntaxPacksPanel · storeError 横幅', () => {
     expect(reset).toBeTruthy()
   })
 })
+
+describe('SyntaxPacksPanel · 冷却倒计时每秒走动（P2-3a）', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('冷却秒数随时间递减；到期后按钮恢复可用；定时器被清除（fake timers）', async () => {
+    vi.useFakeTimers()
+    const entry = makeEntry({ enabled: true })
+    await render({ packages: [entry] }, {
+      fused: { 'author.callouts/issue/abc123': 'timeout' },
+      recheckInfo: { 'author.callouts/issue/abc123': { attempts: 0, lastAttemptAt: Date.now() } },
+      now: () => Date.now(),
+      cooldownMs: 30000,
+      onRecheck: () => {},
+    })
+    // 冷却中：禁用 + 冷却文案；存在冷却规则 → 恰挂 1 个定时器（每秒 tick）
+    let recheck = qa('button').find((b) => b.textContent?.includes('冷却中'))
+    expect(recheck).toBeTruthy()
+    expect((recheck as HTMLButtonElement).disabled).toBe(true)
+    expect(vi.getTimerCount()).toBe(1)
+    // 1 秒后重渲：倒计时秒数递减（30 → 29）
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    recheck = qa('button').find((b) => b.textContent?.includes('冷却中'))
+    expect(recheck!.textContent).toContain('29')
+    // 走完全部冷却：按钮恢复「重新检测」可用，interval 被清除
+    await act(async () => { await vi.advanceTimersByTimeAsync(31000) })
+    recheck = qa('button').find((b) => b.textContent?.includes('重新检测'))
+    expect(recheck).toBeTruthy()
+    expect((recheck as HTMLButtonElement).disabled).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('无冷却中的规则时不挂定时器；组件卸载后定时器被清除（fake timers）', async () => {
+    vi.useFakeTimers()
+    const entry = makeEntry({ enabled: true })
+    await render({ packages: [entry] }, {
+      fused: { 'author.callouts/issue/abc123': 'timeout' },
+      recheckInfo: { 'author.callouts/issue/abc123': { attempts: 3, lastAttemptAt: Date.now() } },
+      now: () => Date.now(),
+      cooldownMs: 30000,
+      maxRecheck: 3,
+      onRecheck: () => {},
+    })
+    // 已达上限（非冷却）→ 不挂 interval
+    expect(vi.getTimerCount()).toBe(0)
+    // 同 root 换成冷却中 → interval 挂上
+    await render({ packages: [entry] }, {
+      fused: { 'author.callouts/issue/abc123': 'timeout' },
+      recheckInfo: { 'author.callouts/issue/abc123': { attempts: 0, lastAttemptAt: Date.now() } },
+      now: () => Date.now(),
+      cooldownMs: 30000,
+      onRecheck: () => {},
+    })
+    expect(vi.getTimerCount()).toBe(1)
+    // 卸载后定时器被清除
+    act(() => { root.unmount() })
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
