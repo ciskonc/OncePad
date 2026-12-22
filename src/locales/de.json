@@ -44,9 +44,9 @@
       "progressLabel": "Exportfortschritt"
     },
     "notice": {
-      "render-fallback": "{{count}} Teil(e) mit dem Basis-Renderer exportiert",
-      "syntax-rule-degraded": "{{count}} Regeltreffer mit Ersatzstil exportiert",
-      "syntax-budget": "{{count}} Element(e) über dem Syntax-Budget, als Quelle exportiert",
+      "render-fallback": "Erweitertes Rendering war nicht verfügbar; betroffene Inhalte wurden als Text exportiert.",
+      "syntax-rule-degraded": "{{count}} Regel(n) haben das Zeitlimit überschritten und wurden als Text exportiert.",
+      "syntax-budget": "Das Limit der Syntaxanalyse wurde erreicht; {{count}} Regel(n) wurden als Text exportiert.",
       "large-document": "Großes Dokument: Teile der Syntaxverarbeitung wurden vereinfacht",
       "mermaid-unavailable": "Mermaid nicht verfügbar — {{count}} Diagramm(e) als Quellcode exportiert",
       "mermaid-degraded": "{{count}} Diagramm(e) konnten nicht gerendert werden und wurden als Quellcode exportiert",
@@ -57,9 +57,9 @@
       "katex-unavailable": "Formelrendering nicht verfügbar — Formeln wörtlich exportiert"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "Exportanfrage abgelehnt (Absenderprüfung fehlgeschlagen)",
+      "E_EXPORT_FORBIDDEN_SENDER": "Die Exportanfrage wurde abgelehnt.",
       "E_EXPORT_BAD_REQUEST": "Ungültige Exportanfrage — bitte erneut versuchen",
-      "E_EXPORT_TOO_LARGE": "Export überschreitet die Größenbeschränkung — Ordnerformat verwenden oder Dokument aufteilen",
+      "E_EXPORT_TOO_LARGE": "Export überschreitet die Größenbeschränkung — HTML-Ordner verwenden oder Dokument aufteilen",
       "E_EXPORT_IMG_ALIAS": "Einige Bildressourcen fehlen — Export abgebrochen, bitte erneut versuchen",
       "E_EXPORT_BUSY": "Es läuft bereits ein Export — bitte warten",
       "E_EXPORT_IO": "Datei konnte nicht geschrieben werden — erneut versuchen oder anderen Speicherort wählen",

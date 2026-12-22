@@ -5,7 +5,7 @@
     "format": "格式",
     "formatHtmlSingle": "HTML 單檔",
     "formatHtmlSingleDesc": "全部內容打包進一個自包含的 .html 檔案（圖片與字型已內嵌）",
-    "formatHtmlBundle": "HTML 資料夾",
+    "formatHtmlBundle": "HTML 資料夾包",
     "formatHtmlBundleDesc": "一個 .html 主檔，旁邊附圖片資源資料夾",
     "formatPdf": "PDF",
     "formatPdfDesc": "經系統列印引擎產生適合列印的 PDF 文件",
@@ -44,9 +44,9 @@
       "progressLabel": "匯出進度"
     },
     "notice": {
-      "render-fallback": "有 {{count}} 項使用基線渲染匯出",
-      "syntax-rule-degraded": "有 {{count}} 處規則命中按回退樣式匯出",
-      "syntax-budget": "有 {{count}} 項超出語法預算，按原文匯出",
+      "render-fallback": "增強渲染暫不可用，相關內容按原文匯出。",
+      "syntax-rule-degraded": "{{count}} 條規則因逾時已停用，按原文匯出。",
+      "syntax-budget": "語法分析達到上限，{{count}} 條規則按原文匯出。",
       "large-document": "文件較大，部分語法處理已簡化",
       "mermaid-unavailable": "Mermaid 無法使用，{{count}} 張圖表按原始碼匯出",
       "mermaid-degraded": "{{count}} 張圖表渲染失敗，已按原始碼匯出",
@@ -57,9 +57,9 @@
       "katex-unavailable": "公式渲染無法使用，公式按原文匯出"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "匯出請求被拒絕（來源校驗未通過）",
+      "E_EXPORT_FORBIDDEN_SENDER": "匯出請求被拒絕。",
       "E_EXPORT_BAD_REQUEST": "匯出請求無效，請重試",
-      "E_EXPORT_TOO_LARGE": "匯出內容超出大小上限，建議改用資料夾包或拆分文件",
+      "E_EXPORT_TOO_LARGE": "匯出內容超出大小上限，建議改用 HTML 資料夾包或拆分文件",
       "E_EXPORT_IMG_ALIAS": "部分圖片資源缺失，已中止匯出，請重試",
       "E_EXPORT_BUSY": "已有匯出任務進行中，請稍後再試",
       "E_EXPORT_IO": "寫入檔案失敗，請重試或更換儲存位置",

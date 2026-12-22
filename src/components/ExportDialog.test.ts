@@ -343,7 +343,7 @@ describe('state machine', () => {
     expect(document.body.textContent).toContain('已导出 my-note.html')
     expect(document.body.textContent).toContain('有 3 项按原样处理')
     await click('.export-result button')
-    expect(document.body.textContent).toContain('有 2 项使用基线渲染导出')
+    expect(document.body.textContent).toContain('增强渲染暂不可用，相关内容按原文导出')
     expect(document.body.textContent).toContain('1 张本地图片不可读，已用占位符导出')
     expect(document.body.textContent).not.toMatch(/export\.notice\./)
   })

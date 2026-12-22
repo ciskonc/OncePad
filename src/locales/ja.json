@@ -44,9 +44,9 @@
       "progressLabel": "エクスポートの進行状況"
     },
     "notice": {
-      "render-fallback": "{{count}} 件はベースラインレンダラーでエクスポートしました",
-      "syntax-rule-degraded": "{{count}} 件のルール適用は代替スタイルでエクスポートしました",
-      "syntax-budget": "{{count}} 項目は構文予算を超過したため原文のままエクスポートしました",
+      "render-fallback": "拡張レンダリングを利用できなかったため、該当部分は原文どおりにエクスポートしました",
+      "syntax-rule-degraded": "{{count}} 件のルールがタイムアウトしたため、原文どおりにエクスポートしました",
+      "syntax-budget": "構文解析の上限に達したため、{{count}} 件のルールを原文どおりにエクスポートしました",
       "large-document": "ドキュメントが大きいため、一部の構文処理を簡略化しました",
       "mermaid-unavailable": "Mermaid を利用できないため {{count}} 枚の図をソースのままエクスポートしました",
       "mermaid-degraded": "{{count}} 枚の図のレンダリングに失敗し、ソースのままエクスポートしました",
@@ -57,9 +57,9 @@
       "katex-unavailable": "数式レンダリングを利用できないため、数式は記述のままエクスポートしました"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "エクスポート要求が拒否されました（送信元検証に失敗）",
+      "E_EXPORT_FORBIDDEN_SENDER": "エクスポート要求が拒否されました",
       "E_EXPORT_BAD_REQUEST": "エクスポート要求が無効です — 再試行してください",
-      "E_EXPORT_TOO_LARGE": "エクスポートがサイズ上限を超えました — フォルダー形式か分割をご利用ください",
+      "E_EXPORT_TOO_LARGE": "エクスポートがサイズ上限を超えました — HTML フォルダーを利用するか、ドキュメントを分割してください",
       "E_EXPORT_IMG_ALIAS": "一部の画像リソースが見つからず中止しました — 再試行してください",
       "E_EXPORT_BUSY": "エクスポートが既に実行中です — お待ちください",
       "E_EXPORT_IO": "ファイルの書き込みに失敗しました — 再試行するか別の場所を選んでください",

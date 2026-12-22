@@ -44,9 +44,9 @@
       "progressLabel": "Progression de l'export"
     },
     "notice": {
-      "render-fallback": "{{count}} élément(s) rendu(s) avec le moteur de base",
-      "syntax-rule-degraded": "{{count}} correspondance(s) exportée(s) avec le style de repli",
-      "syntax-budget": "{{count}} élément(s) au-delà du budget syntaxique exporté(s) tels quels",
+      "render-fallback": "Le rendu amélioré était indisponible ; le contenu concerné a été exporté en texte brut.",
+      "syntax-rule-degraded": "{{count}} règle(s) ont dépassé le délai et ont été exportée(s) en texte brut.",
+      "syntax-budget": "La limite d'analyse syntaxique a été atteinte ; {{count}} règle(s) ont été exportée(s) en texte brut.",
       "large-document": "Document volumineux : une partie du traitement syntaxique a été simplifiée",
       "mermaid-unavailable": "Mermaid indisponible — {{count}} diagramme(s) exporté(s) en source",
       "mermaid-degraded": "{{count}} diagramme(s) en échec de rendu, exporté(s) en source",
@@ -57,9 +57,9 @@
       "katex-unavailable": "Rendu des formules indisponible — formules exportées telles quelles"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "Requête d'export refusée (vérification de l'émetteur échouée)",
+      "E_EXPORT_FORBIDDEN_SENDER": "La requête d'export a été refusée.",
       "E_EXPORT_BAD_REQUEST": "Requête d'export invalide — veuillez réessayer",
-      "E_EXPORT_TOO_LARGE": "L'export dépasse la taille limite — utilisez le format dossier ou divisez le document",
+      "E_EXPORT_TOO_LARGE": "L'export dépasse la taille limite — utilisez le dossier HTML ou divisez le document",
       "E_EXPORT_IMG_ALIAS": "Ressources d'images manquantes — export interrompu, veuillez réessayer",
       "E_EXPORT_BUSY": "Un export est déjà en cours — veuillez patienter",
       "E_EXPORT_IO": "Échec de l'écriture du fichier — réessayez ou choisissez un autre emplacement",

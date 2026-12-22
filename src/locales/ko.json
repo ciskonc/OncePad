@@ -44,9 +44,9 @@
       "progressLabel": "내보내기 진행 상태"
     },
     "notice": {
-      "render-fallback": "{{count}}개 항목이 기본 렌더러로 내보내졌습니다",
-      "syntax-rule-degraded": "{{count}}곳의 규칙 적용이 대체 스타일로 내보내졌습니다",
-      "syntax-budget": "{{count}}개 항목이 구문 예산을 초과해 원문 그대로 내보냈습니다",
+      "render-fallback": "고급 렌더링을 사용할 수 없어 해당 콘텐츠를 원문 그대로 내보냈습니다",
+      "syntax-rule-degraded": "{{count}}개 규칙이 시간 초과되어 원문 그대로 내보냈습니다",
+      "syntax-budget": "구문 분석 상한에 도달하여 {{count}}개 규칙을 원문 그대로 내보냈습니다",
       "large-document": "문서가 커서 일부 구문 처리를 단순화했습니다",
       "mermaid-unavailable": "Mermaid를 사용할 수 없어 {{count}}개 다이어그램을 소스 그대로 내보냈습니다",
       "mermaid-degraded": "{{count}}개 다이어그램 렌더링 실패로 소스 그대로 내보냈습니다",
@@ -57,9 +57,9 @@
       "katex-unavailable": "수식 렌더링을 사용할 수 없어 수식은 입력 그대로 내보냈습니다"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "내보내기 요청이 거부되었습니다(출처 검증 실패)",
+      "E_EXPORT_FORBIDDEN_SENDER": "내보내기 요청이 거부되었습니다",
       "E_EXPORT_BAD_REQUEST": "내보내기 요청이 잘못되었습니다 — 다시 시도하세요",
-      "E_EXPORT_TOO_LARGE": "내보내기가 크기 한도를 초과했습니다 — 폴더 형식 또는 분할을 이용하세요",
+      "E_EXPORT_TOO_LARGE": "내보내기가 크기 한도를 초과했습니다 — HTML 폴더를 사용하거나 문서를 분할하세요",
       "E_EXPORT_IMG_ALIAS": "일부 이미지 리소스가 없어 중단되었습니다 — 다시 시도하세요",
       "E_EXPORT_BUSY": "이미 내보내기가 진행 중입니다 — 잠시 기다려 주세요",
       "E_EXPORT_IO": "파일 쓰기 실패 — 다시 시도하거나 다른 위치를 선택하세요",

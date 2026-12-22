@@ -44,9 +44,9 @@
       "progressLabel": "Progreso de la exportación"
     },
     "notice": {
-      "render-fallback": "{{count}} parte(s) renderizada(s) con el motor base",
-      "syntax-rule-degraded": "{{count}} coincidencia(s) exportada(s) con el estilo alternativo",
-      "syntax-budget": "{{count}} elemento(s) por encima del presupuesto de sintaxis exportado(s) tal cual",
+      "render-fallback": "La renderización mejorada no estuvo disponible; el contenido afectado se exportó como texto.",
+      "syntax-rule-degraded": "{{count}} regla(s) agotaron el tiempo y se exportaron como texto.",
+      "syntax-budget": "Se alcanzó el límite de análisis de sintaxis; {{count}} regla(s) se exportaron como texto.",
       "large-document": "Documento grande: parte del procesamiento de sintaxis se simplificó",
       "mermaid-unavailable": "Mermaid no disponible — {{count}} diagrama(s) exportado(s) como código fuente",
       "mermaid-degraded": "{{count}} diagrama(s) con fallo de renderizado, exportado(s) como código fuente",
@@ -57,9 +57,9 @@
       "katex-unavailable": "Renderizado de fórmulas no disponible — las fórmulas se exportan tal cual"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "Solicitud de exportación rechazada (fallo en la verificación de origen)",
+      "E_EXPORT_FORBIDDEN_SENDER": "La solicitud de exportación fue rechazada.",
       "E_EXPORT_BAD_REQUEST": "Solicitud de exportación no válida — inténtalo de nuevo",
-      "E_EXPORT_TOO_LARGE": "La exportación supera el límite de tamaño — usa el formato de carpeta o divide el documento",
+      "E_EXPORT_TOO_LARGE": "La exportación supera el límite de tamaño — usa la carpeta HTML o divide el documento",
       "E_EXPORT_IMG_ALIAS": "Faltan recursos de imagen — exportación cancelada, inténtalo de nuevo",
       "E_EXPORT_BUSY": "Ya hay una exportación en curso — espera un momento",
       "E_EXPORT_IO": "Error al escribir el archivo — reintenta o elige otra ubicación",

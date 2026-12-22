@@ -5,7 +5,7 @@
     "format": "Format",
     "formatHtmlSingle": "HTML file",
     "formatHtmlSingleDesc": "Everything in one self-contained .html file (images and fonts embedded)",
-    "formatHtmlBundle": "HTML folder",
+    "formatHtmlBundle": "HTML folder bundle",
     "formatHtmlBundleDesc": "One .html file plus an image assets folder next to it",
     "formatPdf": "PDF",
     "formatPdfDesc": "Print-ready PDF produced by the system print engine",
@@ -44,9 +44,9 @@
       "progressLabel": "Export progress"
     },
     "notice": {
-      "render-fallback": "{{count}} part(s) rendered with the baseline renderer",
-      "syntax-rule-degraded": "{{count}} rule hit(s) exported with fallback styling",
-      "syntax-budget": "{{count}} item(s) beyond the syntax budget kept as source",
+      "render-fallback": "Enhanced rendering was unavailable; affected content was exported as plain text.",
+      "syntax-rule-degraded": "{{count}} rule(s) timed out and were exported as plain text.",
+      "syntax-budget": "The syntax analysis limit was reached; {{count}} rule(s) were exported as plain text.",
       "large-document": "Large document: some syntax processing was simplified",
       "mermaid-unavailable": "Mermaid unavailable — {{count}} diagram(s) exported as source",
       "mermaid-degraded": "{{count}} diagram(s) failed to render and were exported as source",
@@ -57,9 +57,9 @@
       "katex-unavailable": "Math rendering unavailable — formulas exported as written"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "Export request rejected (sender verification failed)",
+      "E_EXPORT_FORBIDDEN_SENDER": "The export request was rejected.",
       "E_EXPORT_BAD_REQUEST": "Invalid export request — please try again",
-      "E_EXPORT_TOO_LARGE": "Export exceeds the size limit — use the folder format or split the document",
+      "E_EXPORT_TOO_LARGE": "Export exceeds the size limit — use the HTML folder bundle or split the document",
       "E_EXPORT_IMG_ALIAS": "Some image resources are missing — export aborted, please retry",
       "E_EXPORT_BUSY": "An export is already running — please wait",
       "E_EXPORT_IO": "Writing the file failed — retry or pick another location",

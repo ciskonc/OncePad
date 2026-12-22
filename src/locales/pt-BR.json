@@ -44,9 +44,9 @@
       "progressLabel": "Progresso da exportação"
     },
     "notice": {
-      "render-fallback": "{{count}} parte(s) renderizada(s) com o motor base",
-      "syntax-rule-degraded": "{{count}} correspondência(s) exportada(s) com o estilo alternativo",
-      "syntax-budget": "{{count}} item(ns) acima do orçamento de sintaxe exportado(s) como está",
+      "render-fallback": "A renderização aprimorada ficou indisponível; o conteúdo afetado foi exportado como texto.",
+      "syntax-rule-degraded": "{{count}} regra(s) esgotaram o tempo e foram exportadas como texto.",
+      "syntax-budget": "O limite de análise de sintaxe foi atingido; {{count}} regra(s) foram exportadas como texto.",
       "large-document": "Documento grande: parte do processamento de sintaxe foi simplificada",
       "mermaid-unavailable": "Mermaid indisponível — {{count}} diagrama(s) exportado(s) como código-fonte",
       "mermaid-degraded": "{{count}} diagrama(s) com falha de renderização, exportado(s) como código-fonte",
@@ -57,9 +57,9 @@
       "katex-unavailable": "Renderização de fórmulas indisponível — fórmulas exportadas como foram escritas"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "Solicitação de exportação rejeitada (verificação de origem falhou)",
+      "E_EXPORT_FORBIDDEN_SENDER": "A solicitação de exportação foi rejeitada.",
       "E_EXPORT_BAD_REQUEST": "Solicitação de exportação inválida — tente novamente",
-      "E_EXPORT_TOO_LARGE": "A exportação excede o limite de tamanho — use o formato de pasta ou divida o documento",
+      "E_EXPORT_TOO_LARGE": "A exportação excede o limite de tamanho — use a pasta HTML ou divida o documento",
       "E_EXPORT_IMG_ALIAS": "Recursos de imagem ausentes — exportação cancelada, tente novamente",
       "E_EXPORT_BUSY": "Já há uma exportação em andamento — aguarde",
       "E_EXPORT_IO": "Falha ao gravar o arquivo — tente novamente ou escolha outro local",

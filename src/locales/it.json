@@ -44,9 +44,9 @@
       "progressLabel": "Avanzamento esportazione"
     },
     "notice": {
-      "render-fallback": "{{count}} parte(i) renderizzata(e) con il motore di base",
-      "syntax-rule-degraded": "{{count}} corrispondenza/e esportata/e con lo stile di ripiego",
-      "syntax-budget": "{{count}} elemento(i) oltre il budget di sintassi esportato/i come sorgente",
+      "render-fallback": "Il rendering avanzato non era disponibile; i contenuti interessati sono stati esportati come testo.",
+      "syntax-rule-degraded": "{{count}} regola/e sono andate in timeout e sono state esportate come testo.",
+      "syntax-budget": "È stato raggiunto il limite di analisi della sintassi; {{count}} regola/e sono state esportate come testo.",
       "large-document": "Documento grande: parte dell'elaborazione della sintassi è stata semplificata",
       "mermaid-unavailable": "Mermaid non disponibile — {{count}} diagramma(i) esportato(i) come codice sorgente",
       "mermaid-degraded": "{{count}} diagramma(i) con rendering non riuscito, esportato(i) come codice sorgente",
@@ -57,9 +57,9 @@
       "katex-unavailable": "Rendering formule non disponibile — le formule sono esportate letteralmente"
     },
     "err": {
-      "E_EXPORT_FORBIDDEN_SENDER": "Richiesta di esportazione rifiutata (verifica origine non superata)",
+      "E_EXPORT_FORBIDDEN_SENDER": "La richiesta di esportazione è stata rifiutata.",
       "E_EXPORT_BAD_REQUEST": "Richiesta di esportazione non valida — riprova",
-      "E_EXPORT_TOO_LARGE": "L'esportazione supera il limite di dimensione — usa il formato cartella o dividi il documento",
+      "E_EXPORT_TOO_LARGE": "L'esportazione supera il limite di dimensione — usa la cartella HTML o dividi il documento",
       "E_EXPORT_IMG_ALIAS": "Risorse immagine mancanti — esportazione interrotta, riprova",
       "E_EXPORT_BUSY": "Esportazione già in corso — attendi",
       "E_EXPORT_IO": "Scrittura del file non riuscita — riprova o scegli un'altra posizione",
