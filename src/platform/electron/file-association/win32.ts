@@ -20,6 +20,20 @@ export interface Win32AssocDeps {
 
 const HKCU = 'HKCU\\Software\\Classes'
 
+/**
+ * B-P2-2①: exact-value comparison of the REG_SZ line from `reg query /ve`
+ * (aligns with installer.nsh's StrCmp). Substring matching previously
+ * unregistered a different ProgID that merely shared our prefix.
+ */
+function queryPointsAtOurProgId (output: string, progId: string): boolean {
+  for (const line of output.split(/\r?\n/)) {
+    const i = line.indexOf('REG_SZ')
+    if (i < 0) continue
+    if (line.slice(i + 'REG_SZ'.length).trim() === progId) return true
+  }
+  return false
+}
+
 /** Enable: register ext -> ProgID, then the ProgID itself. */
 export async function setWin32Group (deps: Win32AssocDeps, group: FileAssociationGroupDef, enabled: boolean): Promise<void> {
   for (const ext of group.exts) {
@@ -35,7 +49,7 @@ export async function setWin32Group (deps: Win32AssocDeps, group: FileAssociatio
       // never remove another program's association.
       try {
         const output = await deps.exec(`reg query "${HKCU}\\.${ext}" /ve`)
-        if (output.includes(group.progId)) {
+        if (queryPointsAtOurProgId(output, group.progId)) {
           await deps.exec(`reg delete "${HKCU}\\.${ext}" /f`)
         }
       } catch {

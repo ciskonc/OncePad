@@ -89,18 +89,28 @@ export function buildExecValue (deps: LinuxAssocDeps): string {
 }
 
 function tmpName (target: string): string {
-  return `${target}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  // B-P2-2②: random suffix so two processes never share one tmp name.
+  return `${target}.${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}.tmp`
 }
 
-/** Atomic write: same-directory tmp file, then rename over the target. */
+/** Atomic write: same-directory tmp file (exclusive), then rename over the target. */
 async function atomicWrite (deps: LinuxAssocDeps, target: string, content: string): Promise<void> {
-  const tmp = tmpName(target)
-  await deps.fs.promises.writeFile(tmp, content, 'utf-8')
-  try {
-    await deps.fs.promises.rename(tmp, target)
-  } catch (e) {
-    try { await deps.fs.promises.unlink(tmp) } catch { /* tmp already gone */ }
-    throw e
+  // B-P2-2②: flag 'wx' fails on an existing tmp name -> retry once fresh.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const tmp = tmpName(target)
+    try {
+      await deps.fs.promises.writeFile(tmp, content, { encoding: 'utf-8', flag: 'wx' })
+    } catch (e) {
+      if (attempt === 0 && (e as { code?: string }).code === 'EEXIST') continue
+      throw e
+    }
+    try {
+      await deps.fs.promises.rename(tmp, target)
+    } catch (e) {
+      try { await deps.fs.promises.unlink(tmp) } catch { /* tmp already gone */ }
+      throw e
+    }
+    return
   }
 }
 
@@ -267,8 +277,22 @@ function editMimeAppsContent (content: string, edit: MimeAppsEdit): string {
  * copied to mimeapps.list.bak (kept even when the old file was corrupted --
  * we then rebuild a valid structure on top of the parsed lines).
  */
-export async function updateMimeApps (deps: LinuxAssocDeps, mimes: string[], enable: boolean): Promise<void> {
-  for (const m of mimes) assertValidMime(m)
+// B-P2-2③: module-level serialization -- the read-modify-write cycle must not
+// interleave (two windows enabling different groups concurrently would lose
+// one entry to the stale read).
+let mimeAppsQueue: Promise<unknown> = Promise.resolve()
+
+export function updateMimeApps (deps: LinuxAssocDeps, mimes: string[], enable: boolean): Promise<void> {
+  const run = async (): Promise<void> => {
+    for (const m of mimes) assertValidMime(m) // reject via the returned promise
+    await applyMimeAppsEdit(deps, mimes, enable)
+  }
+  const result = mimeAppsQueue.then(run, run)
+  mimeAppsQueue = result.catch(() => { /* keep the queue alive after failures */ })
+  return result
+}
+
+async function applyMimeAppsEdit (deps: LinuxAssocDeps, mimes: string[], enable: boolean): Promise<void> {
   const target = mimeAppsPath(deps)
   let existing = ''
   let existed = false

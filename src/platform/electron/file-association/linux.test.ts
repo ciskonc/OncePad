@@ -227,6 +227,48 @@ describe('.desktop fixed keys + hicolor icon (B-P2-2)', () => {
   })
 })
 
+describe('write hardening (B-P2-2②③)', () => {
+  it('② retries with a fresh tmp name when the first write hits EEXIST (flag wx)', async () => {
+    const realWrite = fs.promises.writeFile.bind(fs.promises)
+    let writeCalls = 0
+    const d = {
+      ...deps,
+      fs: {
+        ...fs,
+        promises: new Proxy(fs.promises, {
+          get (t, p, recv) {
+            if (p === 'writeFile') {
+              return async (p2: Parameters<typeof fs.promises.writeFile>[0], data: Parameters<typeof fs.promises.writeFile>[1], opts: Parameters<typeof fs.promises.writeFile>[2]) => {
+                writeCalls++
+                if (writeCalls === 1) {
+                  const e = new Error('EEXIST') as Error & { code?: string }
+                  e.code = 'EEXIST'
+                  throw e
+                }
+                return realWrite(p2, data, opts)
+              }
+            }
+            return Reflect.get(t, p, recv)
+          },
+        }),
+      },
+    }
+    await updateMimeApps(d, ['text/markdown'], true)
+    expect(writeCalls).toBe(2) // collided once -> new tmp name -> success
+    expect(readMimeApps()).toContain('text/markdown=OncePad.desktop;')
+  })
+
+  it('③ concurrent enables of two groups both survive (serialized read-modify-write)', async () => {
+    await Promise.all([
+      updateMimeApps(deps, ['text/markdown'], true),
+      updateMimeApps(deps, ['text/csv'], true),
+    ])
+    const out = readMimeApps()
+    expect(out).toContain('text/markdown=OncePad.desktop;')
+    expect(out).toContain('text/csv=OncePad.desktop;')
+  })
+})
+
 describe('invalid MIME is rejected', () => {
   it('throws AssociationError E_INVALID_MIME and writes nothing', async () => {
     await expect(updateMimeApps(deps, ['bad mime\n'], true)).rejects.toMatchObject({

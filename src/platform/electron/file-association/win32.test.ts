@@ -25,6 +25,11 @@ function makeDeps() {
   return { deps, calls, results }
 }
 
+/** B-P2-2①: realistic `reg query ... /ve` output (value on the REG_SZ line). */
+function queryOutput(value: string): string {
+  return `HKEY_CURRENT_USER\\Software\\Classes\n    (Default)    REG_SZ    ${value}`
+}
+
 describe('setWin32Group (enable)', () => {
   it('registers ext -> ProgID, ProgID, DefaultIcon and open command per ext', async () => {
     const { deps, calls } = makeDeps()
@@ -42,8 +47,8 @@ describe('setWin32Group (enable)', () => {
 describe('setWin32Group (disable)', () => {
   it('deletes the ext key only when it still points to our ProgID', async () => {
     const { deps, calls, results } = makeDeps()
-    results.set('reg query "HKCU\\Software\\Classes\\.csv" /ve', 'OncePad.DataFile')
-    results.set('reg query "HKCU\\Software\\Classes\\.tsv" /ve', 'Other.App')
+    results.set('reg query "HKCU\\Software\\Classes\\.csv" /ve', queryOutput('OncePad.DataFile'))
+    results.set('reg query "HKCU\\Software\\Classes\\.tsv" /ve', queryOutput('Other.App'))
     results.set('reg query "HKCU\\Software\\Classes\\.sql" /ve', new Error('missing'))
     const group = FILE_ASSOCIATION_GROUPS.find((g) => g.id === 'data')!
     await setWin32Group(deps, group, false)
@@ -54,11 +59,27 @@ describe('setWin32Group (disable)', () => {
     expect(calls.filter((c) => c.startsWith('reg query'))).toHaveLength(3)
   })
 
+  it('B-P2-2①: does NOT unregister a different ProgID sharing the same prefix', async () => {
+    const { deps, calls, results } = makeDeps()
+    results.set('reg query "HKCU\\Software\\Classes\\.csv" /ve', queryOutput('OncePad.DataFileOld'))
+    const group = FILE_ASSOCIATION_GROUPS.find((g) => g.id === 'data')!
+    await setWin32Group(deps, group, false)
+    expect(calls.some((c) => c.startsWith('reg delete "HKCU\\Software\\Classes\\.csv"'))).toBe(false)
+  })
+
+  it('B-P2-2①: unregisters when the REG_SZ value equals our ProgID exactly', async () => {
+    const { deps, calls, results } = makeDeps()
+    results.set('reg query "HKCU\\Software\\Classes\\.csv" /ve', queryOutput('OncePad.DataFile'))
+    const group = FILE_ASSOCIATION_GROUPS.find((g) => g.id === 'data')!
+    await setWin32Group(deps, group, false)
+    expect(calls.some((c) => c.startsWith('reg delete "HKCU\\Software\\Classes\\.csv"'))).toBe(true)
+  })
+
   it('clearWin32Associations unregisters every ext of every group and drops ProgIDs', async () => {
     const { deps, calls, results } = makeDeps()
     for (const g of FILE_ASSOCIATION_GROUPS) {
       for (const ext of g.exts) {
-        results.set(`reg query "HKCU\\Software\\Classes\\.${ext}" /ve`, g.progId)
+        results.set(`reg query "HKCU\\Software\\Classes\\.${ext}" /ve`, queryOutput(g.progId))
       }
     }
     await clearWin32Associations(deps, FILE_ASSOCIATION_GROUPS)
