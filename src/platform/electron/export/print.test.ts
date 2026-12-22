@@ -202,6 +202,34 @@ describe('onBeforeRequest 拦截（§7.1 / A-P2-7）', () => {
     await port.renderPdf(pdfInput({ headerFooter: false }))
     expect(listeners).toHaveLength(1)
   })
+
+  it('A-P2-5: 拦截计数为 createPrintPort 实例级，且拦截器用当前 deps.log', async () => {
+    const fake = makeFakeSession()
+    const logs1: string[] = []
+    const logs2: string[] = []
+    const base = {
+      BrowserWindow: FakeBrowserWindow as never,
+      session: { fromPartition: () => fake.ses } as never,
+      app: { getPath: () => root },
+      randomId: () => 'testid',
+    }
+    const port1 = createPrintPort({ ...base, log: (l) => logs1.push(l) })
+    const port2 = createPrintPort({ ...base, log: (l) => logs2.push(l) })
+    // trigger one interception through each instance (listeners registered per
+    // instance on the shared fake session; only the first registration sticks
+    // per session, but each instance's counter must restart at 1)
+    await port1.renderPdf(pdfInput())
+    await port2.renderPdf(pdfInput())
+    // collect all listeners registered across both instances
+    expect(fake.listeners.length).toBeGreaterThanOrEqual(1)
+    for (const listener of fake.listeners) {
+      listener({ url: 'https://example.invalid/x.png' }, () => {})
+    }
+    const count = (logs: string[]) => logs.filter((l) => l.includes('blocked-remote n=1')).length
+    expect(count(logs1)).toBe(1) // instance 1 counts from 1
+    expect(count(logs2)).toBe(1) // instance 2 counts from 1 (was shared before A-P2-5)
+    expect(logs2.some((l) => l.includes('n=2'))).toBe(false)
+  })
 })
 
 describe('三路径收尾（§7.3 / §7.4）', () => {

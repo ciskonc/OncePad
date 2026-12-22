@@ -66,25 +66,6 @@ const READY_SCRIPT =
   '...[...document.images].map((i) => i.complete ? null : new Promise((r) => { i.onload = i.onerror = r }))' +
   ']).then(() => true)'
 
-// 模块级：同一 session 只注册一次拦截（A-P2-7）；拦截计数跨导出累计
-const interceptedSessions = new WeakSet<object>()
-let blockedRemoteCount = 0
-
-/** 一次性注册远程请求拦截：http/https 全 cancel（零出站），其余放行 */
-function ensureRemoteInterceptor(ses: Session, log: (line: string) => void): void {
-  if (interceptedSessions.has(ses as object)) return
-  interceptedSessions.add(ses as object)
-  ses.webRequest.onBeforeRequest((details, callback) => {
-    if (details.url.startsWith('http://') || details.url.startsWith('https://')) {
-      blockedRemoteCount += 1
-      log(`[export] blocked-remote n=${blockedRemoteCount}`)
-      callback({ cancel: true })
-      return
-    }
-    callback({ cancel: false })
-  })
-}
-
 /** PdfTargetOptions → printToPDF 选项映射（§7.2；不传 pageSize/landscape/margins） */
 function mapPrintOptions(pdf: PdfTargetOptions): NativePrintToPdfOptions {
   const options: NativePrintToPdfOptions = {
@@ -104,10 +85,31 @@ function mapPrintOptions(pdf: PdfTargetOptions): NativePrintToPdfOptions {
 
 /** 创建 PDF 打印端口（隐藏窗口离线渲染；main 接线注入 electron 对象） */
 export function createPrintPort(deps: PrintPortDeps): ExportPrintPort {
+  // ★ A-P2-5（M7 D-M7-16）：拦截注册去重与拦截计数均为 createPrintPort 实例级
+  //   （原为模块级：多端口实例共享计数、且拦截器固化创建时的 deps.log）。
+  //   拦截器回调每次读当前 deps.log，不缓存引用。
+  const interceptedSessions = new WeakSet<object>()
+  let blockedRemoteCount = 0
+
+  /** 实例内一次性注册远程请求拦截：http/https 全 cancel（零出站），其余放行 */
+  const ensureRemoteInterceptor = (ses: Session): void => {
+    if (interceptedSessions.has(ses as object)) return
+    interceptedSessions.add(ses as object)
+    ses.webRequest.onBeforeRequest((details, callback) => {
+      if (details.url.startsWith('http://') || details.url.startsWith('https://')) {
+        blockedRemoteCount += 1
+        deps.log(`[export] blocked-remote n=${blockedRemoteCount}`)
+        callback({ cancel: true })
+        return
+      }
+      callback({ cancel: false })
+    })
+  }
+
   return {
     async renderPdf(input: RenderPdfInput): Promise<Uint8Array> {
       const ses = deps.session.fromPartition(EXPORT_PARTITION)
-      ensureRemoteInterceptor(ses, deps.log)
+      ensureRemoteInterceptor(ses)
       const dir = join(deps.app.getPath('temp'), `${EXPORT_TEMP_PREFIX}${deps.randomId()}`)
       let win: ElectronBrowserWindow | null = null
       let timer: ReturnType<typeof setTimeout> | undefined
