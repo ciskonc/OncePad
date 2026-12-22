@@ -19,6 +19,9 @@ import { useAutoSave } from './hooks/useAutoSave'
   //   直接复用其导出的 SyntaxPacksErrorBoundary 兜底导出懒 chunk 加载失败
   //   （零额外 chunk 开销，不改 SettingsPanel）。
 import { SettingsPanel, SyntaxPacksErrorBoundary, type SettingsTab, type ShortcutTarget } from './components/SettingsPanel'
+// ★ M7：页内提示组件（替代原生 alert/confirm，A-P2-8）+ getRuntimeStatus 运行态规整（任务 5）
+import { InlineNotice } from './components/InlineNotice'
+import { toRuntimeStatus, FALLBACK_RUNTIME_STATUS, type RuntimeStatus } from './components/runtime-status'
 // ★ M5 L0：语法包运行态单源（B-P1-6）—— App 调 syntax.state() 拉取并持有；
 //   设置面板受控传入，写后经 onSyntaxRefresh 重拉；预览不读盘（单源在此）。
 //   type-only import 不进运行时静态图（面板/校验器仍走各自懒 chunk）。
@@ -273,7 +276,8 @@ function App() {
   // v1.2.0 P0-A：链接点击行为（direct=直接系统浏览器打开，ask=弹窗询问）
   const [linkClickBehavior, setLinkClickBehavior] = useState<'direct' | 'ask'>('direct')
   // v1.2.0 P0-B：可选文件关联分组列表（用户在设置面板中手动开启/关闭）
-  const [fileAssociationGroups, setFileAssociationGroups] = useState<Array<{ id: string; name: string; description: string; exts: string[]; enabled: boolean }>>([])
+  // ★ M7：契约冻结后含 linuxUnsupportedExts（仅 Linux）；name/description 为英文兜底
+  const [fileAssociationGroups, setFileAssociationGroups] = useState<Array<{ id: string; name: string; description: string; exts: string[]; enabled: boolean; linuxUnsupportedExts?: string[] }>>([])
   // v1.1.0：文件菜单下拉
   const [showFileMenu, setShowFileMenu] = useState(false)
   // v1.1.0：关于对话框
@@ -288,6 +292,12 @@ function App() {
   const [copyFeedback, setCopyFeedback] = useState(false)
   // Toast 消息：用于编辑区内的操作反馈（如复制成功）
   const [toastMessage, setToastMessage] = useState<string | null>(null)
+  // ★ M7（A-P2-8）：页内确认单源——所有原 window.confirm 的人口（取消零写入）
+  const [inlineConfirm, setInlineConfirm] = useState<{ message: string; onConfirm: () => void } | null>(null)
+  // ★ M7（D-M7-10）：快捷键冲突页内提示（替代原生 alert，显示在设置面板快捷键页签顶部）
+  const [shortcutConflictNotice, setShortcutConflictNotice] = useState<string | null>(null)
+  // ★ M7：设置页运行态（getRuntimeStatus；失败按保守默认，不崩）
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
   const [indentType, setIndentType] = useState<'space' | 'tab'>('space')
   const [indentSize, setIndentSize] = useState(2)
   const [fontEn, setFontEn] = useState('SF Mono')
@@ -603,6 +613,22 @@ function App() {
     pendingRafsRef.current.add(id)
     return id
   }, [])
+
+  // ★ M7（A-P2-8）：页内确认入口——替代原生 window.confirm；取消 = 不设置即零副作用。
+  //   确认动作以闭包持有（挂起期间界面其余部分保持可用，不再阻塞主线程）。
+  const requestInlineConfirm = useCallback((message: string, onConfirm: () => void) => {
+    setInlineConfirm({ message, onConfirm })
+  }, [])
+
+  // ★ M7（任务 5）：打开设置页时拉取运行态；IPC 失败 → 保守默认（全 false / 不支持），不崩。
+  useEffect(() => {
+    if (!showSettings) return
+    let cancelled = false
+    window.electronAPI.getRuntimeStatus()
+      .then((raw) => { if (!cancelled) setRuntimeStatus(toRuntimeStatus(raw)) })
+      .catch(() => { if (!cancelled) setRuntimeStatus(FALLBACK_RUNTIME_STATUS) })
+    return () => { cancelled = true }
+  }, [showSettings])
 
   // 检测当前内容是否包含 Markdown 语法（用于决定是否显示模式切换按钮）
   // 笔记已标记为 md 格式 或 内容检测到 MD 语法时，都应显示按钮
@@ -1198,18 +1224,21 @@ function App() {
   }, [checkUnsavedAndExecute])
 
   // === 删除笔记 ===
-  const handleDeleteNote = useCallback(async (id: string, e: React.MouseEvent) => {
+  const handleDeleteNote = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    // 删除确认：避免误操作（移入回收站，可恢复）
-    if (!window.confirm(t('notes.deleteConfirm'))) return
-    await window.electronAPI.deleteNote(id)
-    // 若删除的是当前笔记，清空编辑器
-    if (currentNoteId === id) {
-      setText('')
-      setCurrentNote(null)
-      setCurrentNoteId(null)
-    }
-    await reloadNotes()
+    // ★ M7（A-P2-8）：删除确认改页内确认（移入回收站，可恢复）；取消零写入
+    requestInlineConfirm(t('notes.deleteConfirm'), () => {
+      void (async () => {
+        await window.electronAPI.deleteNote(id)
+        // 若删除的是当前笔记，清空编辑器
+        if (currentNoteId === id) {
+          setText('')
+          setCurrentNote(null)
+          setCurrentNoteId(null)
+        }
+        await reloadNotes()
+      })()
+    })
   }, [currentNoteId, reloadNotes, t])
 
   // === 回收站相关处理函数（回收站机制新增） ===
@@ -1229,34 +1258,46 @@ function App() {
   }, [reloadTrashNotes, reloadNotes])
 
   // 永久删除回收站中的笔记
-  const handlePermanentDelete = useCallback(async (id: string, e: React.MouseEvent) => {
+  const handlePermanentDelete = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    if (!confirm(t('trash.deleteConfirm'))) return
-    await window.electronAPI.permanentlyDeleteNote(id)
-    await reloadTrashNotes()
+    // ★ M7（A-P2-8）：永久删除确认改页内确认（不可恢复，取消零写入）
+    requestInlineConfirm(t('trash.deleteConfirm'), () => {
+      void (async () => {
+        await window.electronAPI.permanentlyDeleteNote(id)
+        await reloadTrashNotes()
+      })()
+    })
   }, [reloadTrashNotes, t])
 
   // 清空回收站
-  const handleEmptyTrash = useCallback(async () => {
-    if (!confirm(t('trash.emptyConfirm'))) return
-    await window.electronAPI.emptyTrash()
-    await reloadTrashNotes()
+  const handleEmptyTrash = useCallback(() => {
+    // ★ M7（A-P2-8）：清空回收站确认改页内确认（取消零写入）
+    requestInlineConfirm(t('trash.emptyConfirm'), () => {
+      void (async () => {
+        await window.electronAPI.emptyTrash()
+        await reloadTrashNotes()
+      })()
+    })
   }, [reloadTrashNotes, t])
 
   // 清空所有草稿：批量移入回收站
-  const handleClearAllDrafts = useCallback(async () => {
-    if (!confirm(t('notes.clearAllDraftsConfirm'))) return
-    // 获取当前所有草稿（notes 已经过滤为草稿列表）
-    for (const entry of notes) {
-      await window.electronAPI.deleteNote(entry.id)
-    }
-    // 若当前笔记是草稿之一，清空编辑器
-    if (currentNoteId && notes.some(n => n.id === currentNoteId)) {
-      setText('')
-      setCurrentNote(null)
-      setCurrentNoteId(null)
-    }
-    await reloadNotes()
+  const handleClearAllDrafts = useCallback(() => {
+    // ★ M7（A-P2-8）：清空草稿确认改页内确认（批量移入回收站，取消零写入）
+    requestInlineConfirm(t('notes.clearAllDraftsConfirm'), () => {
+      void (async () => {
+        // 获取当前所有草稿（notes 已经过滤为草稿列表）
+        for (const entry of notes) {
+          await window.electronAPI.deleteNote(entry.id)
+        }
+        // 若当前笔记是草稿之一，清空编辑器
+        if (currentNoteId && notes.some(n => n.id === currentNoteId)) {
+          setText('')
+          setCurrentNote(null)
+          setCurrentNoteId(null)
+        }
+        await reloadNotes()
+      })()
+    })
   }, [notes, currentNoteId, reloadNotes])
 
   // 切换到回收站视图时加载回收站数据
@@ -1399,24 +1440,27 @@ function App() {
   }, [])
 
   // 删除工作区：后端会将该工作区下的笔记 workspace 字段置空（移到默认区）
-  const handleDeleteWorkspace = useCallback(async (wsId: string, wsName: string) => {
+  const handleDeleteWorkspace = useCallback((wsId: string, wsName: string) => {
     setWorkspaceContextMenu(null)
-    const confirmMsg = t('workspace.deleteConfirm', { name: wsName, defaultValue: '确定要删除工作区「{{name}}」吗？该工作区下的笔记将移至默认工作区。' })
-    if (!confirm(confirmMsg)) return
-    const updated = await window.electronAPI.deleteWorkspace(wsId)
-    setWorkspaces(updated)
-    // 若删除的是当前选中工作区，切换回默认区
-    if (selectedWorkspaceId === wsId) {
-      setSelectedWorkspaceId('')
-    }
-    // 若删除的是默认工作区，重置为空
-    if (defaultWorkspaceId === wsId) {
-      setDefaultWorkspaceId('')
-    }
-    // 重新加载标签（删除工作区会将其下标签移至默认区）
-    const updatedTags = await window.electronAPI.getTags()
-    setTags(updatedTags)
-    await reloadNotes()
+    // ★ M7（A-P2-8）：删除工作区确认改页内确认（笔记移至默认区，取消零写入）
+    requestInlineConfirm(t('workspace.deleteConfirm', { name: wsName }), () => {
+      void (async () => {
+        const updated = await window.electronAPI.deleteWorkspace(wsId)
+        setWorkspaces(updated)
+        // 若删除的是当前选中工作区，切换回默认区
+        if (selectedWorkspaceId === wsId) {
+          setSelectedWorkspaceId('')
+        }
+        // 若删除的是默认工作区，重置为空
+        if (defaultWorkspaceId === wsId) {
+          setDefaultWorkspaceId('')
+        }
+        // 重新加载标签（删除工作区会将其下标签移至默认区）
+        const updatedTags = await window.electronAPI.getTags()
+        setTags(updatedTags)
+        await reloadNotes()
+      })()
+    })
   }, [selectedWorkspaceId, defaultWorkspaceId, reloadNotes, t])
 
   // === 工作区管理：重命名 ===
@@ -1461,12 +1505,15 @@ function App() {
   }, [])
 
   // === 标签管理：删除标签（设置面板中） ===
-  const handleDeleteTagFromSettings = useCallback(async (id: string, name: string) => {
-    const confirmMsg = t('tag.deleteConfirm', { name, defaultValue: '确定要删除标签「{{name}}」吗？该标签将从所有笔记中移除。' })
-    if (!confirm(confirmMsg)) return
-    const updated = await window.electronAPI.deleteTag(id)
-    setTags(updated)
-    await reloadNotes()
+  const handleDeleteTagFromSettings = useCallback((id: string, name: string) => {
+    // ★ M7（A-P2-8）：删除标签确认改页内确认（取消零写入）
+    requestInlineConfirm(t('tag.deleteConfirm', { name }), () => {
+      void (async () => {
+        const updated = await window.electronAPI.deleteTag(id)
+        setTags(updated)
+        await reloadNotes()
+      })()
+    })
   }, [reloadNotes, t])
 
   // 笔记列表右键菜单
@@ -1496,17 +1543,20 @@ function App() {
   }, [reloadNotes])
 
   // 从右键菜单删除笔记
-  const handleDeleteNoteFromMenu = useCallback(async (entry: NoteIndexEntry) => {
+  const handleDeleteNoteFromMenu = useCallback((entry: NoteIndexEntry) => {
     setNoteContextMenu(null)
-    // 删除确认：避免误操作（移入回收站，可恢复）
-    if (!window.confirm(t('notes.deleteConfirm'))) return
-    await window.electronAPI.deleteNote(entry.id)
-    if (currentNoteId === entry.id) {
-      setText('')
-      setCurrentNote(null)
-      setCurrentNoteId(null)
-    }
-    await reloadNotes()
+    // ★ M7（A-P2-8）：删除确认改页内确认（移入回收站，取消零写入）
+    requestInlineConfirm(t('notes.deleteConfirm'), () => {
+      void (async () => {
+        await window.electronAPI.deleteNote(entry.id)
+        if (currentNoteId === entry.id) {
+          setText('')
+          setCurrentNote(null)
+          setCurrentNoteId(null)
+        }
+        await reloadNotes()
+      })()
+    })
   }, [currentNoteId, reloadNotes, t])
 
   // 笔记列表键盘导航：上下箭头切换选中项，Enter 打开笔记
@@ -1614,7 +1664,9 @@ function App() {
       // 冲突检测：检查是否与 new/copy 快捷键冲突
       const conflict = detectShortcutConflict(toggleShortcutInput, [newShortcut, copyShortcut])
       if (conflict) {
-        window.alert(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
+        // ★ M7（A-P2-8）：冲突改页内提示（设置面板快捷键页签顶部 role=alert；替代原生 alert）
+        setShortcutConflictNotice(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
+        safeTimeout(() => { setShortcutConflictNotice(null) }, 4000)
         return
       }
       const success = await window.electronAPI.settings.set('shortcut', toggleShortcutInput)
@@ -1631,7 +1683,9 @@ function App() {
       if (newShortcutInput.trim()) {
         const conflict = detectShortcutConflict(newShortcutInput, [toggleShortcut, copyShortcut])
         if (conflict) {
-          window.alert(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
+          // ★ M7（A-P2-8）：冲突改页内提示（设置面板快捷键页签顶部 role=alert；替代原生 alert）
+        setShortcutConflictNotice(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
+        safeTimeout(() => { setShortcutConflictNotice(null) }, 4000)
           return
         }
       }
@@ -1649,7 +1703,9 @@ function App() {
       if (copyShortcutInput.trim()) {
         const conflict = detectShortcutConflict(copyShortcutInput, [toggleShortcut, newShortcut])
         if (conflict) {
-          window.alert(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
+          // ★ M7（A-P2-8）：冲突改页内提示（设置面板快捷键页签顶部 role=alert；替代原生 alert）
+        setShortcutConflictNotice(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
+        safeTimeout(() => { setShortcutConflictNotice(null) }, 4000)
           return
         }
       }
@@ -1706,7 +1762,9 @@ function App() {
       if (recentFilesShortcutInput.trim()) {
         const conflict = detectShortcutConflict(recentFilesShortcutInput, [toggleShortcut, newShortcut, copyShortcut])
         if (conflict) {
-          window.alert(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
+          // ★ M7（A-P2-8）：冲突改页内提示（设置面板快捷键页签顶部 role=alert；替代原生 alert）
+        setShortcutConflictNotice(t('settings.shortcutConflict', { conflict: formatShortcut(conflict) }))
+        safeTimeout(() => { setShortcutConflictNotice(null) }, 4000)
           return
         }
       }
@@ -1970,15 +2028,20 @@ function App() {
   }, [])
 
   // v1.2.0 P0-B：文件关联分组切换（乐观更新 + 失败回滚）
-  const handleFileAssociationGroupChange = useCallback((groupId: string, enabled: boolean) => {
+  // ★ M7：返回 IPC 结果给设置面板（失败由面板按 ResultCode 显示页内错误；替代原生 alert）
+  const handleFileAssociationGroupChange = useCallback(async (groupId: string, enabled: boolean) => {
     setFileAssociationGroups(prev => prev.map(g => g.id === groupId ? { ...g, enabled } : g))
-    window.electronAPI.setFileAssociationGroup(groupId, enabled).then((result) => {
-      if (!result.success) {
-        // 失败时回滚状态
-        setFileAssociationGroups(prev => prev.map(g => g.id === groupId ? { ...g, enabled: !enabled } : g))
-        alert(`设置文件关联失败: ${result.error || '未知错误'}`)
-      }
-    })
+    const result = await window.electronAPI.setFileAssociationGroup(groupId, enabled)
+    if (!result.success) {
+      // 失败时回滚状态；错误码交面板显示（USER_CANCELLED 静默）
+      setFileAssociationGroups(prev => prev.map(g => g.id === groupId ? { ...g, enabled: !enabled } : g))
+    }
+    return { success: result.success, error: result.error }
+  }, [])
+
+  // ★ M7：清除全部文件关联（设置面板页内二次确认后调用；结果交面板显示）
+  const handleClearFileAssociations = useCallback(async () => {
+    return await window.electronAPI.clearFileAssociations()
   }, [])
 
   // 调试模式开关（提取自 SettingsPanel JSX 内联 onChange）
@@ -2092,7 +2155,9 @@ function App() {
       const msg = result.error === 'META_PROBE_FAILED'
         ? t('file.saveProbeFailed')
         : t('file.saveFailed', { error: result.error || 'unknown' })
-      alert(msg)
+      // ★ M7（A-P2-8）：失败提示改页内 toast（3s 自动清除；替代原生 alert）
+      setToastMessage(msg)
+      safeTimeout(() => { setToastMessage(null) }, 3000)
     } else {
       // v1.1.0：更新 lastSavedText 以清除 dirty 状态
       setLastSavedText(text)
@@ -2160,7 +2225,9 @@ function App() {
         editorRef.current?.markSaved(text)
       } else {
         // v1.1.2 修复 Bug S-3：保存失败时中止后续动作，避免数据丢失
-        alert(`保存失败：${result.error || '未知错误'}`)
+        // ★ M7（A-P2-8）：失败提示改页内 toast（中止后续动作保持不变）
+        setToastMessage(t('file.saveFailed', { error: result.error || 'unknown' }))
+        safeTimeout(() => { setToastMessage(null) }, 3000)
         return
       }
     } else if (currentNote || text.trim()) {
@@ -2226,7 +2293,8 @@ function App() {
       setToastMessage(t('editor.pathCopied', '路径已复制'))
       safeTimeout(() => { setToastMessage(null) }, 1500)
     } catch (err) {
-      console.error('复制文件路径失败:', err)
+        // ★ M7（§3.1）：非测试源码零中文字面量——日志改英文
+        console.error('Failed to copy file path:', err)
     }
   }, [fileInfo, t])
 
@@ -2261,7 +2329,9 @@ function App() {
       const msg = result.error === 'META_PROBE_FAILED'
         ? t('file.saveProbeFailed')
         : t('file.saveFailed', { error: result.error || 'unknown' })
-      alert(msg)
+      // ★ M7（A-P2-8）：失败提示改页内 toast（3s 自动清除；替代原生 alert）
+      setToastMessage(msg)
+      safeTimeout(() => { setToastMessage(null) }, 3000)
     }
   }, [fileInfo, text, fileMeta, t])
 
@@ -3142,6 +3212,30 @@ function App() {
 
   return (
     <div className={`app${wcoVisible ? ' wco' : ''}`} onKeyDown={handleKeyDown}>
+      {/* ★ M7（A-P2-8）：页内确认条（单源 inlineConfirm）——替代全部原生 window.confirm。
+          悬浮于内容之上，取消即关闭且零写入；role=alertdialog + 焦点管理由 InlineNotice 提供 */}
+      {inlineConfirm && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 52,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 2000,
+            width: 'min(480px, calc(100vw - 32px))',
+          }}
+        >
+          <InlineNotice
+            kind="confirm"
+            message={inlineConfirm.message}
+            confirmLabel={t('common.confirm', '确认')}
+            cancelLabel={t('common.cancel', '取消')}
+            onConfirm={() => { const run = inlineConfirm.onConfirm; setInlineConfirm(null); run() }}
+            onCancel={() => setInlineConfirm(null)}
+          />
+        </div>
+      )}
+
       {/* Titlebar */}
       <div className="titlebar">
         <div className="titlebar-left">
@@ -3198,7 +3292,7 @@ function App() {
                   )}
                   <div className="context-menu-separator" />
                   <button className="context-menu-item" onClick={() => { setShowFileMenu(false); handleAbout() }}>
-                    {t('titlebar.about', '关于 {{name}}', { name: 'OncePad' })}
+        {t('titlebar.about', { name: 'OncePad', defaultValue: '关于 {{name}}' })}
                   </button>
                 </div>
               </>
@@ -3670,6 +3764,10 @@ function App() {
             onLinkClickBehaviorChange={handleLinkClickBehaviorChange}
             fileAssociationGroups={fileAssociationGroups}
             onFileAssociationGroupChange={handleFileAssociationGroupChange}
+            // ★ M7：运行态（设置页打开时拉取；失败已按保守默认回填）+ 清除入口 + 冲突页内提示
+            runtimeStatus={runtimeStatus}
+            onClearFileAssociations={handleClearFileAssociations}
+            shortcutConflictNotice={shortcutConflictNotice}
             workspaces={workspaces}
             tags={tags}
             defaultWorkspaceId={defaultWorkspaceId}
@@ -3742,7 +3840,7 @@ function App() {
           <div className="unsaved-dialog">
             <p className="unsaved-dialog-message">
               {fileInfo
-                ? t('unsaved.messageFile', '文件 "{{fileName}}" 已修改但未保存，是否保存？', { fileName: fileInfo.fileName })
+        ? t('unsaved.messageFile', { fileName: fileInfo.fileName, defaultValue: '文件 "{{fileName}}" 已修改但未保存，是否保存？' })
                 : t('unsaved.message', '文件内容已修改但未保存，是否保存？')}
             </p>
             <div className="unsaved-dialog-buttons">
