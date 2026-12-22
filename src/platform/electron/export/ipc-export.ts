@@ -22,7 +22,7 @@
 import { createHash } from 'node:crypto'
 import { buildExportDocument } from '../../../core/export/document'
 import { ExportError } from '../../../core/export/images'
-import { checkRequestShape } from '../../../core/export/limits'
+import { checkIntentBytes, checkRequestShape, utf8ByteLength } from '../../../core/export/limits'
 import { EXPORT_CHANNELS } from '../../../core/export/port'
 import type { ExportIntent, ExportRequest, ExportResult, ExportTargetKind, PdfTargetOptions } from '../../../core/export/types'
 import type { ResolvedExportImages } from './resolve-images'
@@ -171,6 +171,19 @@ export async function runExport(
   if (target.kind === 'pdf' && !isPdfTargetOptions(target.pdf)) {
     logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, 'E_EXPORT_BAD_REQUEST')
     return { ok: false, code: 'E_EXPORT_BAD_REQUEST' }
+  }
+  // ---- 意图字节上限（§9：全部上限主进程再次校验；D-M6-13）----
+  // 上界近似：bodyHtml / css / pageCss / 图片字节为意图负载大头；cssVars 与
+  // 骨架常量量级远小于 200MB 上限，不计入。零副作用拒绝（在 resolve 之前）。
+  const intentApproxBytes =
+    utf8ByteLength(intent.bodyHtml) +
+    utf8ByteLength(intent.style.css) +
+    utf8ByteLength(intent.style.pageCss) +
+    intent.images.reduce((n, img) => n + img.bytes.byteLength, 0)
+  const intentTooLarge = checkIntentBytes(intentApproxBytes)
+  if (intentTooLarge !== null) {
+    logLine(target.kind, intent.style.mode, intent.images.length, intent.notices.length, intentTooLarge)
+    return { ok: false, code: intentTooLarge }
   }
 
   try {

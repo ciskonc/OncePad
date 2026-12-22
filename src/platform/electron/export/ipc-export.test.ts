@@ -231,6 +231,27 @@ describe('入参校验（§9：不信任渲染层）', () => {
       await resultOf(invoke(makeRequest({ target: { kind: 'pdf', pdf: { paper: 'A4', landscape: 'x', headerFooter: true, outline: true } } }))),
     ).toMatchObject({ ok: false, code: 'E_EXPORT_BAD_REQUEST' })
   })
+
+  it('意图字节超 200MB（byteLength 上界近似）→ E_EXPORT_TOO_LARGE 且零副作用', async () => {
+    // 真实分配 8 字节的 Uint8Array 子类，覆写 byteLength 报 210MB：
+    // 单图 length 校验（≤20MB）照常通过，命中 runExport 入口的意图字节校验
+    class FakeHugeBytes extends Uint8Array {
+      get byteLength(): number {
+        return 210 * 1024 * 1024
+      }
+    }
+    setup()
+    const req = makeRequest()
+    req.intent.images = [{ alias: alias1, mime: 'image/png', ext: 'png', bytes: new FakeHugeBytes(8) }]
+    const r = await resultOf(invoke(req))
+    expect(r).toEqual({ ok: false, code: 'E_EXPORT_TOO_LARGE' })
+    expect(calls.resolve).toBe(0)
+    expect(calls.dialog).toBe(0)
+    expect(calls.renderPdf).toBe(0)
+    expect(calls.atomic).toBe(0)
+    expect(writtenFiles.size).toBe(0)
+    expect(logs[0]).toContain('code=E_EXPORT_TOO_LARGE')
+  })
 })
 
 describe('busy 单飞（D-M6-11）', () => {
