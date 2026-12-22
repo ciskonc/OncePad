@@ -12,6 +12,8 @@ import { matchShortcut, formatShortcut, detectShortcutConflict, matchesShortcutS
 import { sortNotes, isExpiringSoon, getDraftTtlMs, type SortBy } from './lib/notes'
 import { DEFAULT_TOGGLE_SHORTCUT, DEFAULT_NEW_SHORTCUT, DEFAULT_COPY_SHORTCUT, NOTE_COLORS, COLOR_HEX } from './lib/constants'
 import { normalizeFontName } from './lib/format'
+// ★ M5 P2-3b：重新检测「受理才触发」判定（纯函数；被拒时不再白白重跑全文档分析）
+import { planSyntaxRecheck } from './lib/syntax-recheck'
 import { useAutoSave } from './hooks/useAutoSave'
 import { SettingsPanel, type SettingsTab, type ShortcutTarget } from './components/SettingsPanel'
 // ★ M5 L0：语法包运行态单源（B-P1-6）—— App 调 syntax.state() 拉取并持有；
@@ -783,14 +785,19 @@ function App() {
   // 重新分析（规则已移出 fusedSession；若再超时重新熔断，渲染后刷新会捕获）。
   const handleSyntaxRecheck = useCallback((ruleKey: string) => {
     void (async () => {
+      let accepted = false
       try {
         const mod = await import('./core/syntax/preview-coordinator')
-        mod.recheckRule(ruleKey)
+        accepted = mod.recheckRule(ruleKey)
       } catch {
         // 懒 chunk 加载失败：不重检，保持当前状态
+        accepted = false
       }
+      // P2-3b：受理才递增 nonce（被拒：冷却 / 次数上限 / analyzer 未创建时不重跑分析）；
+      // 快照始终刷新（按钮冷却 / 上限禁用态实时）
+      const plan = planSyntaxRecheck(accepted)
       await refreshSyntaxFuseState()
-      setSyntaxNonce((n) => n + 1)
+      if (plan.reanalyze) setSyntaxNonce((n) => n + 1)
     })()
   }, [refreshSyntaxFuseState])
 
