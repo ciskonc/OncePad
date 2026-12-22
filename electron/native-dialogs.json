@@ -1,0 +1,244 @@
+{
+  "de": {
+    "native": {
+      "closeConfirm": {
+        "title": "Beenden bestätigen",
+        "message": "Dies ist das letzte Fenster. OncePad beenden?",
+        "detail": "Mit „Ausblenden“ läuft die App im Hintergrund weiter und lässt sich jederzeit per Tastenkürzel wieder aufrufen.",
+        "hide": "In den Tray ausblenden",
+        "quit": "App beenden",
+        "cancel": "Abbrechen"
+      },
+      "openDialog": { "title": "Datei öffnen" },
+      "saveDialog": { "title": "Speichern unter" },
+      "filters": {
+        "commonText": "Häufige Texte",
+        "code": "Codedateien",
+        "config": "Konfigurationsdateien",
+        "allFiles": "Alle Dateien"
+      },
+      "tray": { "showWindow": "Fenster anzeigen", "newNote": "Neue Notiz", "quit": "Beenden" },
+      "contextMenu": { "cut": "Ausschneiden", "copy": "Kopieren", "paste": "Einfügen", "selectAll": "Alles auswählen" }
+    }
+  },
+  "en": {
+    "native": {
+      "closeConfirm": {
+        "title": "Confirm Exit",
+        "message": "This is the last window. Quit OncePad?",
+        "detail": "Choose \"Hide\" to keep the app running in the background; bring it back anytime with the shortcut.",
+        "hide": "Hide to Tray",
+        "quit": "Quit App",
+        "cancel": "Cancel"
+      },
+      "openDialog": { "title": "Open File" },
+      "saveDialog": { "title": "Save As" },
+      "filters": {
+        "commonText": "Common Text",
+        "code": "Code Files",
+        "config": "Config Files",
+        "allFiles": "All Files"
+      },
+      "tray": { "showWindow": "Show Window", "newNote": "New Note", "quit": "Quit" },
+      "contextMenu": { "cut": "Cut", "copy": "Copy", "paste": "Paste", "selectAll": "Select All" }
+    }
+  },
+  "es": {
+    "native": {
+      "closeConfirm": {
+        "title": "Confirmar salida",
+        "message": "Esta es la última ventana. ¿Salir de OncePad?",
+        "detail": "«Ocultar» mantiene la aplicación en segundo plano; puede volver a abrirla en cualquier momento con el atajo.",
+        "hide": "Ocultar en la bandeja",
+        "quit": "Salir de la aplicación",
+        "cancel": "Cancelar"
+      },
+      "openDialog": { "title": "Abrir archivo" },
+      "saveDialog": { "title": "Guardar como" },
+      "filters": {
+        "commonText": "Texto común",
+        "code": "Archivos de código",
+        "config": "Archivos de configuración",
+        "allFiles": "Todos los archivos"
+      },
+      "tray": { "showWindow": "Mostrar ventana", "newNote": "Nueva nota", "quit": "Salir" },
+      "contextMenu": { "cut": "Cortar", "copy": "Copiar", "paste": "Pegar", "selectAll": "Seleccionar todo" }
+    }
+  },
+  "fr": {
+    "native": {
+      "closeConfirm": {
+        "title": "Confirmer la fermeture",
+        "message": "C'est la dernière fenêtre. Quitter OncePad ?",
+        "detail": "« Masquer » laisse l'application tourner en arrière-plan ; vous pouvez la rappeler à tout moment via le raccourci.",
+        "hide": "Masquer dans la zone de notification",
+        "quit": "Quitter l'application",
+        "cancel": "Annuler"
+      },
+      "openDialog": { "title": "Ouvrir un fichier" },
+      "saveDialog": { "title": "Enregistrer sous" },
+      "filters": {
+        "commonText": "Textes courants",
+        "code": "Fichiers de code",
+        "config": "Fichiers de configuration",
+        "allFiles": "Tous les fichiers"
+      },
+      "tray": { "showWindow": "Afficher la fenêtre", "newNote": "Nouvelle note", "quit": "Quitter" },
+      "contextMenu": { "cut": "Couper", "copy": "Copier", "paste": "Coller", "selectAll": "Tout sélectionner" }
+    }
+  },
+  "it": {
+    "native": {
+      "closeConfirm": {
+        "title": "Conferma uscita",
+        "message": "Questa è l'ultima finestra. Uscire da OncePad?",
+        "detail": "«Nascondi» mantiene l'app in background; la puoi richiamare in qualsiasi momento con la scorciatoia.",
+        "hide": "Nascondi nella tray",
+        "quit": "Esci dall'applicazione",
+        "cancel": "Annulla"
+      },
+      "openDialog": { "title": "Apri file" },
+      "saveDialog": { "title": "Salva come" },
+      "filters": {
+        "commonText": "Testo comune",
+        "code": "File di codice",
+        "config": "File di configurazione",
+        "allFiles": "Tutti i file"
+      },
+      "tray": { "showWindow": "Mostra finestra", "newNote": "Nuova nota", "quit": "Esci" },
+      "contextMenu": { "cut": "Taglia", "copy": "Copia", "paste": "Incolla", "selectAll": "Seleziona tutto" }
+    }
+  },
+  "ja": {
+    "native": {
+      "closeConfirm": {
+        "title": "終了の確認",
+        "message": "これが最後のウィンドウです。OncePad を終了しますか？",
+        "detail": "「隠す」を選ぶとアプリはバックグラウンドで動作し続け、ショートカットでいつでも再度呼び出せます。",
+        "hide": "トレイに隠す",
+        "quit": "アプリを終了",
+        "cancel": "キャンセル"
+      },
+      "openDialog": { "title": "ファイルを開く" },
+      "saveDialog": { "title": "名前を付けて保存" },
+      "filters": {
+        "commonText": "一般的なテキスト",
+        "code": "コードファイル",
+        "config": "設定ファイル",
+        "allFiles": "すべてのファイル"
+      },
+      "tray": { "showWindow": "ウィンドウを表示", "newNote": "新規ノート", "quit": "終了" },
+      "contextMenu": { "cut": "切り取り", "copy": "コピー", "paste": "貼り付け", "selectAll": "すべて選択" }
+    }
+  },
+  "ko": {
+    "native": {
+      "closeConfirm": {
+        "title": "종료 확인",
+        "message": "마지막 창입니다. OncePad를 종료할까요?",
+        "detail": "“숨기기”를 선택하면 앱이 백그라운드에서 계속 실행되며 단축키로 언제든 다시 불러올 수 있습니다.",
+        "hide": "트레이로 숨기기",
+        "quit": "앱 종료",
+        "cancel": "취소"
+      },
+      "openDialog": { "title": "파일 열기" },
+      "saveDialog": { "title": "다른 이름으로 저장" },
+      "filters": {
+        "commonText": "일반 텍스트",
+        "code": "코드 파일",
+        "config": "설정 파일",
+        "allFiles": "모든 파일"
+      },
+      "tray": { "showWindow": "창 표시", "newNote": "새 노트", "quit": "종료" },
+      "contextMenu": { "cut": "잘라내기", "copy": "복사", "paste": "붙여넣기", "selectAll": "모두 선택" }
+    }
+  },
+  "pt-BR": {
+    "native": {
+      "closeConfirm": {
+        "title": "Confirmar saída",
+        "message": "Esta é a última janela. Sair do OncePad?",
+        "detail": "«Ocultar» mantém o aplicativo em segundo plano; você pode reabri-lo a qualquer momento com o atalho.",
+        "hide": "Ocultar para a bandeja",
+        "quit": "Sair do aplicativo",
+        "cancel": "Cancelar"
+      },
+      "openDialog": { "title": "Abrir arquivo" },
+      "saveDialog": { "title": "Salvar como" },
+      "filters": {
+        "commonText": "Texto comum",
+        "code": "Arquivos de código",
+        "config": "Arquivos de configuração",
+        "allFiles": "Todos os arquivos"
+      },
+      "tray": { "showWindow": "Mostrar janela", "newNote": "Nova nota", "quit": "Sair" },
+      "contextMenu": { "cut": "Recortar", "copy": "Copiar", "paste": "Colar", "selectAll": "Selecionar tudo" }
+    }
+  },
+  "ru": {
+    "native": {
+      "closeConfirm": {
+        "title": "Подтверждение выхода",
+        "message": "Это последнее окно. Выйти из OncePad?",
+        "detail": "«Скрыть» — приложение останется работать в фоне, его можно вернуть в любой момент сочетанием клавиш.",
+        "hide": "Скрыть в трей",
+        "quit": "Выйти из приложения",
+        "cancel": "Отмена"
+      },
+      "openDialog": { "title": "Открыть файл" },
+      "saveDialog": { "title": "Сохранить как" },
+      "filters": {
+        "commonText": "Обычный текст",
+        "code": "Файлы кода",
+        "config": "Файлы конфигурации",
+        "allFiles": "Все файлы"
+      },
+      "tray": { "showWindow": "Показать окно", "newNote": "Новая заметка", "quit": "Выход" },
+      "contextMenu": { "cut": "Вырезать", "copy": "Копировать", "paste": "Вставить", "selectAll": "Выбрать всё" }
+    }
+  },
+  "zh-CN": {
+    "native": {
+      "closeConfirm": {
+        "title": "确认退出",
+        "message": "这是最后一个窗口，确定要退出 OncePad 吗？",
+        "detail": "选择“隐藏”将保留应用在后台运行，可通过快捷键随时重新唤出。",
+        "hide": "隐藏到托盘",
+        "quit": "退出应用",
+        "cancel": "取消"
+      },
+      "openDialog": { "title": "打开文件" },
+      "saveDialog": { "title": "另存为" },
+      "filters": {
+        "commonText": "常用文本",
+        "code": "代码文件",
+        "config": "配置文件",
+        "allFiles": "所有文件"
+      },
+      "tray": { "showWindow": "显示窗口", "newNote": "新建笔记", "quit": "退出" },
+      "contextMenu": { "cut": "剪切", "copy": "复制", "paste": "粘贴", "selectAll": "全选" }
+    }
+  },
+  "zh-TW": {
+    "native": {
+      "closeConfirm": {
+        "title": "確認結束",
+        "message": "這是最後一個視窗，確定要結束 OncePad 嗎？",
+        "detail": "選擇「隱藏」會將應用程式保留在背景執行，可隨時透過快速鍵重新喚出。",
+        "hide": "隱藏到系統匣",
+        "quit": "結束應用程式",
+        "cancel": "取消"
+      },
+      "openDialog": { "title": "開啟檔案" },
+      "saveDialog": { "title": "另存為" },
+      "filters": {
+        "commonText": "常用文字",
+        "code": "程式碼檔案",
+        "config": "設定檔",
+        "allFiles": "所有檔案"
+      },
+      "tray": { "showWindow": "顯示視窗", "newNote": "新增筆記", "quit": "結束" },
+      "contextMenu": { "cut": "剪下", "copy": "複製", "paste": "貼上", "selectAll": "全選" }
+    }
+  }
+}

@@ -11,7 +11,7 @@
 // 值非空检查可独立导入（checkLocaleValues）供单测构造空值夹具验证 FAIL（先红后绿）。
 // ============================================================================
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -124,6 +124,80 @@ for (const lang of langs) {
   if (emptyKeys.length) {
     console.error(`✗ [${lang}] ${emptyKeys.length} 个空值/纯空白 key: ${emptyKeys.slice(0, 10).join(', ')}${emptyKeys.length > 10 ? ' …' : ''}`)
     issues++
+  }
+}
+
+// ---- 4. native-dialogs.json（★ M7 D-M7-07：主进程原生文案表）----
+// 结构与 11 份独立语言包不同：单文件嵌套，顶层键 = 语言，内部键前缀 `native.`。
+// 校验：顶层语言集合必须与 locales 完全一致；每语 flatten 后键集合一致（以 en
+// 为基准，缺 en 用首语）；叶子值非空；占位符一致。环境变量 CHECK_NATIVE_DIALOGS
+// 供夹具测试指向临时文件（gates.locales.test.ts）。
+// 夹具模式（CHECK_LOCALES_DIR 指向临时目录）未显式给 CHECK_NATIVE_DIALOGS 时跳过
+// —— 夹具只验证 locales 口径；显式给出或现网模式才校验 native-dialogs。
+const NATIVE_FILE = process.env.CHECK_NATIVE_DIALOGS
+  || (process.env.CHECK_LOCALES_DIR ? null : join(__dirname, '..', 'electron', 'native-dialogs.json'))
+if (NATIVE_FILE === null) {
+  console.log('ℹ native-dialogs 校验跳过（夹具模式未提供 CHECK_NATIVE_DIALOGS）')
+}
+else if (!existsSync(NATIVE_FILE)) {
+  console.error(`✗ native-dialogs: file not found: ${NATIVE_FILE}`)
+  issues++
+} else {
+  let nativeParsed
+  try {
+    nativeParsed = JSON.parse(readFileSync(NATIVE_FILE, 'utf-8'))
+  } catch (e) {
+    console.error(`✗ native-dialogs.json: invalid JSON — ${e.message}`)
+    issues++
+  }
+  if (nativeParsed && typeof nativeParsed === 'object') {
+    const nativeLangs = Object.keys(nativeParsed).sort()
+    const localesLangs = langs.slice().sort()
+    const langMissing = localesLangs.filter((l) => !nativeLangs.includes(l))
+    const langExtra = nativeLangs.filter((l) => !localesLangs.includes(l))
+    if (langMissing.length || langExtra.length) {
+      console.error(`✗ native-dialogs.json: 语言集合与 locales 不一致（缺 ${langMissing.join(', ') || '-'} / 多 ${langExtra.join(', ') || '-'}）`)
+      issues++
+    }
+    const nativeFlat = new Map()
+    for (const lang of nativeLangs) nativeFlat.set(lang, flatten(nativeParsed[lang] ?? {}))
+    const nativeBase = nativeFlat.has('en') ? 'en' : nativeLangs[0]
+    const nativeBaseMap = nativeFlat.get(nativeBase)
+    const nativePrefixOk = [...nativeBaseMap.keys()].every((k) => k.startsWith('native.'))
+    if (!nativePrefixOk) {
+      console.error('✗ native-dialogs.json: 存在 native. 前缀之外的键')
+      issues++
+    }
+    for (const lang of nativeLangs) {
+      if (lang === nativeBase) continue
+      const map = nativeFlat.get(lang)
+      const missing = [...nativeBaseMap.keys()].filter((k) => !map.has(k))
+      const extra = [...map.keys()].filter((k) => !nativeBaseMap.has(k))
+      if (missing.length || extra.length) {
+        console.error(`✗ native-dialogs [${lang}] 键集合不一致（缺 ${missing.length} / 多 ${extra.length}，示例: ${(missing[0] ?? extra[0] ?? '-')}`)
+        issues++
+      }
+      const phErrors = []
+      for (const [key, baseVal] of nativeBaseMap) {
+        if (!map.has(key)) continue
+        const a = placeholders(baseVal)
+        const b = placeholders(map.get(key))
+        const same = a.size === b.size && [...a].every(([n, c]) => b.get(n) === c)
+        if (!same) phErrors.push(key)
+      }
+      if (phErrors.length) {
+        console.error(`✗ native-dialogs [${lang}] 占位符不一致（${phErrors.length} 处）: ${phErrors.slice(0, 5).join(', ')}`)
+        issues++
+      }
+      const emptyKeys = [...map].filter(([, v]) => typeof v !== 'string' || v.trim().length === 0).map(([k]) => k)
+      if (emptyKeys.length) {
+        console.error(`✗ native-dialogs [${lang}] 空值/非字符串 key: ${emptyKeys.slice(0, 5).join(', ')}`)
+        issues++
+      }
+    }
+    if (issues === 0) {
+      console.log(`✓ native-dialogs 校验通过：${nativeLangs.length} 语 × ${nativeBaseMap.size} 键（基准 [${nativeBase}]，单文件嵌套）`)
+    }
   }
 }
 
