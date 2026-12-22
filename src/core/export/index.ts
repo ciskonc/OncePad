@@ -1,23 +1,18 @@
 // ============================================================================
-// core/export/index.ts —— HTML 导出器 + PDF 打印编排（设计书 §11 / M6）
+// core/export/index.ts —— 契约层统一出口（方案 v1 §4.1；A-P2-2）
 //
-// M0a：占位。M6 落地：
-//   - HTML 导出（§11.1：两形态，离线可看）；
-//   - PDF 打印编排（§11.2：PrintPort.printToPDF + generateDocumentOutline 书签，
-//     §20.5 P1 实测 Electron 45 可产出 /Outlines，pdf-lib 后处理兜底）；
-//   - 打印样式与主题跟随（core/theme/schemes.ts）。
-// 渲染管线复用 core/markdown（renderMarkdown），不重复造轮子。
+// 只 re-export 纯模块（types / port / limits / images / theme-snapshot /
+// estimate / fonts / document）。**不得** re-export 任何含 ?raw / ?inline /
+// import.meta.glob / DOM 的模块 —— 主进程类型门禁沿 import 链检查
+// （tsconfig.electron lib 仅 ES2020、无 DOM / vite-client）。
+// export.css 的 ?raw 引入点在渲染层 lib/export/styles.ts（后续任务）。
 // ============================================================================
 
-/** 导出选项占位（M6 细化） */
-export interface ExportOptions {
-  /** 主题（跟随配色方案） */
-  theme?: string
-  /** 是否含大纲书签（PDF） */
-  outline?: boolean
-}
-
-/** HTML 导出入口占位（M6 实现） */
-export function exportHtml(_markdown: string, _opts?: ExportOptions): string {
-  throw new Error('[oncepad] exportHtml is reserved for M6 (see docs/architecture-v2-design.md §11.1)')
-}
+export * from './types'
+export * from './port'
+export * from './limits'
+export * from './images'
+export * from './theme-snapshot'
+export * from './estimate'
+export * from './fonts'
+export * from './document'
