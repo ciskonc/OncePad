@@ -1,60 +1,267 @@
 name: Release
 
+# M7 D-M7-03: three independent build jobs (each `contents: read`) + separate publish
+# jobs with `contents: write`. Publishing only happens on an explicit
+# `workflow_dispatch` with the `tag` input set; the tag must ALREADY exist —
+# this workflow never creates tags (plan D-M7-15 / A-P1-6).
+#
+# Trigger notes:
+# - `workflow_dispatch`: set `ref` to build another commit (optional), set `tag`
+#   (e.g. v2.0.0) to publish a draft release. Without `tag` it is a build-only run
+#   and artifacts are kept for acceptance (D-M7-15 ②).
+# - `push` of a `v*` tag: builds only. `inputs` is empty on push events, so both
+#   publish jobs are skipped — publishing stays driven by a tagged dispatch.
+# - macOS failure does NOT block the Windows/Linux build or the draft release:
+#   publish only needs [build-linux, build-win]; publish-mac runs independently
+#   and appends to the same release (A-P1-5).
+
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Optional git ref to build (defaults to the triggering ref)'
+        required: false
+        default: ''
+        type: string
+      tag:
+        description: 'Optional EXISTING release tag (e.g. v2.0.0); when set, a draft release is created/updated'
+        required: false
+        default: ''
+        type: string
 
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - os: macos-latest
-            platform: mac
-          - os: ubuntu-latest
-            platform: linux
-          - os: windows-latest
-            platform: win
-
-    runs-on: ${{ matrix.os }}
-
+  build-linux:
+    name: Build Linux (AppImage)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
+      # Empty `inputs.ref` (push events / unset) falls back to the triggering ref.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - run: npm ci
 
       - run: npm run build
 
-      - run: npx electron-builder --${{ matrix.platform }} --publish never
+      - run: npm test -- --testTimeout=30000
+
+      - run: npm run check:locales
+
+      - run: npm run check:arch
+
+      - run: npm run size:gate
+
+      - run: npx electron-builder --linux --publish never
+
+      # Keep only final artifacts under release/ so the `release/*` upload below
+      # carries no unpacked staging tree or builder debug files.
+      - run: rm -rf release/*-unpacked release/builder-debug.yml release/builder-effective-config.yaml
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.platform }}
-          path: |
-            release/*.dmg
-            release/*.exe
-            release/*.AppImage
+          name: release-linux
+          path: release/*
+          if-no-files-found: error
+
+  build-win:
+    name: Build Windows (NSIS + portable)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - run: npm test -- --testTimeout=30000
+
+      - run: npm run check:locales
+
+      - run: npm run check:arch
+
+      - run: npm run size:gate
+
+      - run: npx electron-builder --win --publish never
+
+      - name: Remove unpacked staging dir and builder debug files
+        shell: pwsh
+        run: |
+          foreach ($p in @('release/win-unpacked', 'release/builder-debug.yml', 'release/builder-effective-config.yaml')) {
+            if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-win
+          path: release/*
+          if-no-files-found: error
+
+  build-mac:
+    name: Build macOS (dmg, not accepted for release)
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - run: npm test -- --testTimeout=30000
+
+      - run: npm run check:locales
+
+      - run: npm run check:arch
+
+      - run: npm run size:gate
+
+      - run: npx electron-builder --mac --publish never
+
+      - run: rm -rf release/*-unpacked release/builder-debug.yml release/builder-effective-config.yaml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-mac
+          path: release/*
+          if-no-files-found: error
 
   publish:
-    needs: build
+    name: Publish Windows + Linux draft release
+    needs: [build-linux, build-win]
+    if: inputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: release-{linux,win}
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v2
+      # Evidence step (plan A-P1-7): the `files` globs below assume a flat layout
+      # under artifacts/. FIRST CI RUN: cross-check this `ls -R` output and adjust
+      # the globs (here and in publish-mac) if download kept subdirectories.
+      - name: List artifact layout
+        run: ls -R artifacts
+
+      # One checksum file for all Windows/Linux artifacts, generated with Node so
+      # the output is byte-identical on any runner OS (plan B-P1-2: no reliance on
+      # the `sha256sum` binary).
+      - name: Generate SHA256SUMS
+        shell: node {0}
+        run: |
+          const fs = require('fs');
+          const path = require('path');
+          const crypto = require('crypto');
+          const root = 'artifacts';
+          const files = [];
+          (function walk(dir) {
+            const entries = fs.readdirSync(dir, { withFileTypes: true })
+              .sort((a, b) => a.name.localeCompare(b.name));
+            for (const entry of entries) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else files.push(full);
+            }
+          })(root);
+          if (files.length === 0) throw new Error('no artifact files found under ' + root);
+          const lines = [];
+          for (const f of files) {
+            const sha = crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+            lines.push(sha + '  ' + path.relative(root, f).split(path.sep).join('/'));
+          }
+          fs.writeFileSync(path.join(root, 'SHA256SUMS'), lines.join('\n') + '\n');
+          console.log(lines.join('\n'));
+
+      # Pinned to the commit SHA of tag v2 (= v2.6.2) per plan §14 / D-M7-03.
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          tag_name: ${{ inputs.tag }}
+          files: artifacts/*
+          draft: true
+
+  publish-mac:
+    # macOS publish stays decoupled (A-P1-5): needs only build-mac, never blocks or
+    # waits for the Windows/Linux publish. CHOICE (one of two allowed by D-M7-03):
+    # append to the SAME release by calling the release action with the same
+    # `tag_name` — a second action call on an existing release only adds assets.
+    name: Publish macOS dmg (append to draft release)
+    needs: build-mac
+    if: inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: release-mac
+          merge-multiple: true
+
+      - name: List artifact layout
+        run: ls -R artifacts
+
+      # Separate checksum file (SHA256SUMS-mac): this job cannot see the
+      # Windows/Linux artifacts (publish depends only on build-linux + build-win),
+      # so merging everything into one SHA256SUMS would require coupling the jobs
+      # and re-introduce the mac-fails-everything problem.
+      - name: Generate SHA256SUMS-mac
+        shell: node {0}
+        run: |
+          const fs = require('fs');
+          const path = require('path');
+          const crypto = require('crypto');
+          const root = 'artifacts';
+          const files = [];
+          (function walk(dir) {
+            const entries = fs.readdirSync(dir, { withFileTypes: true })
+              .sort((a, b) => a.name.localeCompare(b.name));
+            for (const entry of entries) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else files.push(full);
+            }
+          })(root);
+          if (files.length === 0) throw new Error('no artifact files found under ' + root);
+          const lines = [];
+          for (const f of files) {
+            const sha = crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+            lines.push(sha + '  ' + path.relative(root, f).split(path.sep).join('/'));
+          }
+          fs.writeFileSync(path.join(root, 'SHA256SUMS-mac'), lines.join('\n') + '\n');
+          console.log(lines.join('\n'));
+
+      # Pinned to the commit SHA of tag v2 (= v2.6.2) per plan §14 / D-M7-03.
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ inputs.tag }}
           files: artifacts/*
           draft: true
