@@ -419,6 +419,9 @@ const linuxAdapter = createLinuxAdapter({
   homedir: () => os.homedir(),
   env: process.env,
   execPath: process.execPath,
+  // B-P2-2: packed tray icon (extraResources) doubles as the hicolor icon
+  // source; absent in dev mode -> the copy is skipped inside the adapter.
+  iconSourcePath: path.join(process.resourcesPath || '', 'tray-icon.png') || undefined,
   runTool: (cmd, args) =>
     new Promise((resolve, reject) => {
       execFile(cmd, args, (err) => (err ? reject(err) : resolve()))

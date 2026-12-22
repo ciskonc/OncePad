@@ -184,6 +184,49 @@ describe('missing keys land inside [Default Applications] (B-P1-1)', () => {
   })
 })
 
+describe('.desktop fixed keys + hicolor icon (B-P2-2)', () => {
+  function hicolorIcon(h: string): string {
+    return path.join(h, '.local', 'share', 'icons', 'hicolor', '32x32', 'apps', 'oncepad.png')
+  }
+
+  it('writes StartupWMClass / Categories / Icon keys into the desktop entry', async () => {
+    await writeDesktopFile(deps, ['text/markdown'])
+    const c = fs.readFileSync(desktopFilePath(deps), 'utf-8')
+    expect(c).toContain('StartupWMClass=OncePad')
+    expect(c).toContain('Categories=Utility;TextEditor;')
+    expect(c).toContain('Icon=oncepad')
+  })
+
+  it('copies the injected icon to hicolor 32x32 when the source exists', async () => {
+    const src = path.join(home, 'icon-src', 'tray-icon.png')
+    fs.mkdirSync(path.dirname(src), { recursive: true })
+    fs.writeFileSync(src, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]))
+    const d = { ...deps, iconSourcePath: src }
+    await writeDesktopFile(d, ['text/markdown'])
+    const dst = hicolorIcon(home)
+    expect(fs.existsSync(dst)).toBe(true)
+    expect(fs.readFileSync(dst).equals(fs.readFileSync(src))).toBe(true)
+    // no temp leftovers next to the icon
+    const leftovers = fs.readdirSync(path.dirname(dst)).filter((f) => f !== 'oncepad.png')
+    expect(leftovers).toHaveLength(0)
+  })
+
+  it('skips the copy when the source is missing; .desktop still writes Icon=oncepad', async () => {
+    const d = { ...deps, iconSourcePath: path.join(home, 'missing', 'tray-icon.png') }
+    await expect(writeDesktopFile(d, ['text/markdown'])).resolves.toBeUndefined()
+    expect(fs.readFileSync(desktopFilePath(d), 'utf-8')).toContain('Icon=oncepad')
+    expect(fs.existsSync(hicolorIcon(home))).toBe(false)
+  })
+
+  it('clear removes the copied hicolor icon', async () => {
+    const dst = hicolorIcon(home)
+    fs.mkdirSync(path.dirname(dst), { recursive: true })
+    fs.writeFileSync(dst, 'x')
+    await clearLinuxAssociations(deps, ['text/markdown'])
+    expect(fs.existsSync(dst)).toBe(false)
+  })
+})
+
 describe('invalid MIME is rejected', () => {
   it('throws AssociationError E_INVALID_MIME and writes nothing', async () => {
     await expect(updateMimeApps(deps, ['bad mime\n'], true)).rejects.toMatchObject({

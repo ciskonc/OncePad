@@ -32,10 +32,17 @@ export interface LinuxAssocDeps {
   runTool: (cmd: string, args: string[]) => Promise<void>
   /** Whitelist logger (enum reasons only). */
   log: (line: string) => void
+  /**
+   * B-P2-2: packed tray icon source (process.resourcesPath/tray-icon.png).
+   * Missing (e.g. dev mode) -> skip the hicolor copy, keep Icon=oncepad.
+   */
+  iconSourcePath?: string
 }
 
 export const DESKTOP_FILE_NAME = 'OncePad.desktop'
 export const APP_DESKTOP_ID = DESKTOP_FILE_NAME
+/** B-P2-2: hicolor icon name -- app-owned name, safe to remove on clear. */
+const HICOLOR_ICON_NAME = 'oncepad.png'
 
 /** Association error carrying a stable enum code (no free text at IPC). */
 export class AssociationError extends Error {
@@ -67,6 +74,11 @@ export function mimeAppsPath (deps: LinuxAssocDeps): string {
   return joinUnder(deps, ['.config', 'mimeapps.list'])
 }
 
+/** B-P2-2: ~/.local/share/icons/hicolor/32x32/apps/oncepad.png */
+export function hicolorIconPath (deps: LinuxAssocDeps): string {
+  return joinUnder(deps, ['.local', 'share', 'icons', 'hicolor', '32x32', 'apps', HICOLOR_ICON_NAME])
+}
+
 /** Exec value: APPIMAGE ?? execPath, quoted + escaped, ending in %F. */
 export function buildExecValue (deps: LinuxAssocDeps): string {
   const target = deps.env.APPIMAGE || deps.execPath
@@ -92,12 +104,50 @@ async function atomicWrite (deps: LinuxAssocDeps, target: string, content: strin
   }
 }
 
+/** B-P2-2: atomic copy (src -> same-directory tmp -> rename over the target). */
+async function atomicCopyFile (deps: LinuxAssocDeps, src: string, target: string): Promise<void> {
+  const tmp = tmpName(target)
+  await deps.fs.promises.copyFile(src, tmp)
+  try {
+    await deps.fs.promises.rename(tmp, target)
+  } catch (e) {
+    try { await deps.fs.promises.unlink(tmp) } catch { /* tmp already gone */ }
+    throw e
+  }
+}
+
+/**
+ * B-P2-2: install the app icon as ~/.local/share/icons/hicolor/32x32/apps/
+ * oncepad.png so Icon=oncepad resolves without a system package. Best-effort:
+ * a missing source (dev mode) or copy failure logs and never fails the
+ * association -- the .desktop entry still references Icon=oncepad.
+ */
+async function installHicolorIcon (deps: LinuxAssocDeps): Promise<void> {
+  const src = deps.iconSourcePath
+  if (!src) return
+  if (!deps.fs.existsSync(src)) {
+    deps.log('[linux-assoc] icon-skipped reason=source-absent')
+    return
+  }
+  try {
+    const target = hicolorIconPath(deps)
+    deps.fs.mkdirSync(dirnameOf(target), { recursive: true })
+    await atomicCopyFile(deps, src, target)
+    deps.log('[linux-assoc] icon-installed')
+  } catch {
+    deps.log('[linux-assoc] icon-skipped reason=copy-failed')
+  }
+}
+
 export function buildDesktopFileContent (deps: LinuxAssocDeps, mimes: string[]): string {
   for (const m of mimes) assertValidMime(m)
   const lines = [
     '[Desktop Entry]',
     'Type=Application',
     'Name=OncePad',
+    'StartupWMClass=OncePad',
+    'Categories=Utility;TextEditor;',
+    'Icon=oncepad',
     `Exec=${buildExecValue(deps)}`,
     `MimeType=${mimes.join(';')}${mimes.length ? ';' : ''}`,
   ]
@@ -113,6 +163,7 @@ export async function writeDesktopFile (deps: LinuxAssocDeps, mimes: string[]): 
   } catch {
     throw new AssociationError('E_DESKTOP_WRITE_FAILED')
   }
+  await installHicolorIcon(deps)
 }
 
 function dirnameOf (p: string): string {
@@ -272,6 +323,14 @@ export async function clearLinuxAssociations (deps: LinuxAssocDeps, mimes: strin
     deps.log('[linux-assoc] desktop-removed')
   } catch {
     deps.log('[linux-assoc] desktop-removed reason=absent')
+  }
+  // B-P2-2: remove the app-owned hicolor icon written by installHicolorIcon.
+  const icon = hicolorIconPath(deps)
+  try {
+    deps.fs.unlinkSync(icon)
+    deps.log('[linux-assoc] icon-removed')
+  } catch {
+    deps.log('[linux-assoc] icon-removed reason=absent')
   }
 }
 
