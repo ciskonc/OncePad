@@ -25,7 +25,7 @@
 //     missing -> math omitted + katex-unavailable.
 // ============================================================================
 
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { buildExportPlan, ExportCancelledError } from './plan'
 import type { PlanDeps, PlanSyntaxResult, KatexCapability } from './plan'
 import { MAX_EXPORT_IMAGES, MAX_EXPORT_DIAGRAMS } from '../../core/export/limits'
@@ -473,6 +473,67 @@ describe('styles and stats', () => {
       buildExportPlan('t', h.deps, { ...baseOpts, signal: controller.signal }),
     ).rejects.toThrow(ExportCancelledError)
     expect(h.requestSyntax).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// createPlanDeps production assembly (mermaid labels passthrough)
+// ---------------------------------------------------------------------------
+
+// createPlanDeps lazy-imports these modules; replaced wholesale so the test
+// never loads the real coordinator / batch / renderer / css pipelines.
+vi.mock('../../core/syntax/preview-coordinator', () => ({
+  createPreviewCoordinator: vi.fn(() => ({
+    request: async () => ({ html: '<p>coord</p>', status: 'syntax', notices: [], superseded: false }),
+    cancel: () => undefined,
+  })),
+  hasEnabledPacks: vi.fn(() => false),
+}))
+vi.mock('./mermaid-batch', () => ({
+  renderDiagrams: vi.fn(async (input: { bodyHtml: string }) => ({
+    bodyHtml: input.bodyHtml,
+    stats: { diagrams: 0, diagramsDegraded: 0, capped: 0 },
+    notices: [],
+    cancelled: false,
+  })),
+}))
+vi.mock('../mermaid-renderer', () => ({
+  createMermaidRenderer: vi.fn(() => {
+    throw new Error('renderer factory must stay lazy in this test')
+  }),
+}))
+// NOTE: './styles' is deliberately NOT mocked -- plan.ts statically imports
+// loadStyleAssets from it for the real pipeline; createPlanDeps only keeps an
+// unused dynamic reference, so the real module stays load-safe here.
+
+import { createPlanDeps } from './plan'
+import { renderDiagrams as mockedBatchRenderDiagrams } from './mermaid-batch'
+
+describe('createPlanDeps production assembly', () => {
+  const RUNTIME = { loaded: true, revision: 0, packages: [] } as unknown as Parameters<typeof createPlanDeps>[0]['runtime']
+
+  beforeEach(() => {
+    ;(mockedBatchRenderDiagrams as ReturnType<typeof vi.fn>).mockClear()
+  })
+
+  it('mermaidLabels option reaches the batch input (renderer default copy must never leak)', async () => {
+    const labels = { failed: 'F', timeout: 'T', tooLong: 'L', queueFull: 'Q' }
+    const deps = await createPlanDeps({ runtime: RUNTIME, mermaidLabels: labels })
+    await deps.renderDiagrams({ bodyHtml: '<p>x</p>', theme: 'default', maxDiagrams: 5 })
+    expect(mockedBatchRenderDiagrams).toHaveBeenCalledTimes(1)
+    const input = (mockedBatchRenderDiagrams as ReturnType<typeof vi.fn>).mock.calls[0][0] as {
+      labels?: typeof labels
+    }
+    expect(input.labels).toEqual(labels)
+  })
+
+  it('omitted mermaidLabels stay undefined (no accidental default copy)', async () => {
+    const deps = await createPlanDeps({ runtime: RUNTIME, renderToHtml: null })
+    await deps.renderDiagrams({ bodyHtml: '<p>x</p>', theme: 'default', maxDiagrams: 5 })
+    const input = (mockedBatchRenderDiagrams as ReturnType<typeof vi.fn>).mock.calls[0][0] as {
+      labels?: unknown
+    }
+    expect(input.labels).toBeUndefined()
   })
 })
 

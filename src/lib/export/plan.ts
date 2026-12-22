@@ -45,7 +45,7 @@ import type { SyntaxRuntime } from '../../core/syntax/preview-renderer'
 import type { KatexLike } from '../katex-renderer'
 import type { RenderMarkdownOptions } from '../../core/markdown/engine'
 import type { MermaidBatchResult } from './mermaid-batch'
-import type { MermaidLike, MermaidTheme } from '../mermaid-renderer'
+import type { MermaidLike, MermaidRendererLabels, MermaidTheme } from '../mermaid-renderer'
 import type { BuildExportStylesInput, ExportStyles } from './styles'
 import { loadStyleAssets } from './styles'
 import type { ThemeMode } from '../../core/export/theme-snapshot'
@@ -420,6 +420,13 @@ export interface PlanDepsOptions {
   runtime: SyntaxRuntime
   /** App preview renderer's renderToHtml, when already loaded; null = try fresh load */
   renderToHtml?: ((tex: string, display: boolean) => string) | null
+  /**
+   * Mermaid degraded-copy labels (App i18n `mermaidLabels` forwarded by the
+   * export dialog). The renderer's built-in fallback copy is Chinese, so the
+   * export path must always forward the active locale's labels -- degraded
+   * blocks land in the exported document verbatim.
+   */
+  mermaidLabels?: MermaidRendererLabels
 }
 
 async function buildKatexCapability(
@@ -510,6 +517,7 @@ export async function createPlanDeps(options: PlanDepsOptions): Promise<PlanDeps
   const renderDiagrams: PlanDeps['renderDiagrams'] = (input) =>
     mermaidBatchMod.renderDiagrams({
       ...input,
+      labels: options.mermaidLabels,
       createRenderer: (batchOpts) =>
         mermaidRendererMod.createMermaidRenderer({
           ...batchOpts,
