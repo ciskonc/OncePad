@@ -282,6 +282,24 @@ describe('buildExportDocument 变量值防御', () => {
   })
 })
 
+// ---------------------------------------------------------------------------
+// style.css 原样保留（D1 防回归锁定：<style> 内 CSS 不得做 HTML 转义）
+// ---------------------------------------------------------------------------
+
+describe('buildExportDocument style.css 原样保留', () => {
+  it("CSS 进入 <style> 不转义：单引号 format('woff2') / data URI / & 逐字存活", () => {
+    const katexFace =
+      "@font-face{font-family:KaTeX_Main;src:url(data:font/woff2;base64,QUJD) format('woff2');font-weight:400}"
+    const doc = buildExportDocument(intent({ style: { ...intent().style, css: katexFace } as ExportIntent['style'] }), dataUri)
+    expect(doc.html).toContain(`<style>${katexFace}</style>`)
+    // HTML 实体转义（escapeHtml 误用于 CSS 会把引号变实体 → src 描述符失效）
+    expect(doc.html).not.toContain('&#39;')
+    expect(doc.html).not.toContain('&quot;')
+    // 根块仍是逐字内插（防止把 css 与 cssVars 的防御路径混淆）
+    expect(doc.html).toContain("<style>:root{--export-bg:#ffffff;--export-text:#000000;}</style>")
+  })
+})
+
 describe('字节计数', () => {
   it('bytes = UTF-8 编码长度（Buffer.byteLength 对齐）', () => {
     const doc = buildExportDocument(intent(), dataUri)

@@ -22,14 +22,24 @@
 // dev/build. katex-assets.test.ts locks the measured vitest reality, the
 // vite.config regression guard, and the build contract (grep
 // `data:font/woff2` in the built export chunk).
+//
+// Measured glob VALUE shapes (L2 defect D1 root cause, 2026-12-22):
+//   - vite build: each glob entry is a MODULE NAMESPACE OBJECT
+//     `Object.freeze(Object.defineProperty({ __proto__: null, default: <data
+//     URI> }, ...))` -- NOT a string. The former `typeof value === 'string'`
+//     filter silently dropped all 20 entries, so every @font-face kept its
+//     relative `fonts/*.woff2` src and failed to load offline (FontFace
+//     status `error`; E7 evidence: 20 @font-face, 0 data URIs in the export).
+//     toFontMap() unwraps both shapes; unit-tested without a vite transform.
+//   - vitest / node SSR transform: entries are plain strings.
 // ============================================================================
 
 import katexCssText from 'katex/dist/katex.min.css?raw'
 
-const fontModules = import.meta.glob<string>('/node_modules/katex/dist/fonts/*.woff2', {
+const fontModules = import.meta.glob<unknown>('/node_modules/katex/dist/fonts/*.woff2', {
   eager: true,
   exhaustive: true,
-}) as Record<string, string>
+}) as Record<string, unknown>
 
 /** Assets needed by buildKatexCss: raw katex.min.css + filename -> data URI map */
 export interface KatexAssets {
@@ -38,18 +48,41 @@ export interface KatexAssets {
 }
 
 /**
+ * Normalize one glob entry to its asset string: vite build wraps the data URI
+ * in a module namespace object (`default` export), vitest/SSR hands over the
+ * string directly. Anything else (no string payload) yields undefined.
+ */
+function globEntryValue(entry: unknown): string | undefined {
+  if (typeof entry === 'string') return entry
+  if (entry !== null && typeof entry === 'object') {
+    const mod = entry as { default?: unknown }
+    if (typeof mod.default === 'string') return mod.default
+  }
+  return undefined
+}
+
+/**
+ * Extract the basename -> data URI map from glob modules. Pure function so the
+ * measured build-shape behavior is unit-testable without a vite transform
+ * (see the file header for both measured shapes).
+ */
+export function toFontMap(modules: Record<string, unknown>): Record<string, string> {
+  const fonts: Record<string, string> = {}
+  for (const key of Object.keys(modules)) {
+    const value = globEntryValue(modules[key])
+    if (typeof value === 'string' && value.length > 0) {
+      fonts[key.slice(key.lastIndexOf('/') + 1)] = value
+    }
+  }
+  return fonts
+}
+
+/**
  * Load KaTeX css/asset inputs for buildKatexCss. Font map keys are basenames
  * (e.g. `KaTeX_Main-Regular.woff2`) exactly as referenced by buildKatexCss.
  */
 export function loadKatexAssets(): KatexAssets {
-  const fonts: Record<string, string> = {}
-  for (const key of Object.keys(fontModules)) {
-    const value = fontModules[key]
-    if (typeof value === 'string') {
-      fonts[key.slice(key.lastIndexOf('/') + 1)] = value
-    }
-  }
-  return { cssText: katexCssText, fonts }
+  return { cssText: katexCssText, fonts: toFontMap(fontModules) }
 }
 
 /** buildKatexCss result: rewritten css, overall success, missing font names */

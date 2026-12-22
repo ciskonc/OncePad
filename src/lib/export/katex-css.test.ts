@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
-import { buildKatexCss } from './katex-css'
+import { buildKatexCss, toFontMap } from './katex-css'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const katexCssPath = resolve(here, '../../../node_modules/katex/dist/katex.min.css')
@@ -102,5 +102,54 @@ describe('buildKatexCss rewrites @font-face src to woff2 data URIs', () => {
     expect(ok).toBe(true)
     expect(missingFonts).toEqual([])
     expect(css).toBe(synthetic)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// D1 regression lock: vite build wraps every glob asset in a MODULE NAMESPACE
+// OBJECT (`default` export), not a string. The former string-only filter
+// dropped all 20 fonts, kept relative `fonts/*.woff2` srcs in the export and
+// made KaTeX fonts fail offline (L2 E2/E3/E7: FontFace status `error`).
+// Measured shapes are documented in katex-css.ts; these tests lock both.
+// ---------------------------------------------------------------------------
+
+describe('toFontMap unwraps both measured vite glob entry shapes', () => {
+  const PATH = '/node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2'
+  const NAME = 'KaTeX_Main-Regular.woff2'
+
+  /** Exact production vite build shape (measured in the built export chunk). */
+  function buildShape(defaultExport: unknown): unknown {
+    return Object.freeze(
+      Object.defineProperty({ __proto__: null, default: defaultExport }, Symbol.toStringTag, { value: 'Module' }),
+    )
+  }
+
+  it('vite build shape: module namespace object unwraps to its default data URI', () => {
+    const map = toFontMap({ [PATH]: buildShape('data:font/woff2;base64,AAA') })
+    expect(map[NAME]).toBe('data:font/woff2;base64,AAA')
+  })
+
+  it('vitest/SSR shape: plain string entries pass through verbatim', () => {
+    const map = toFontMap({ [PATH]: 'data:font/woff2;base64,BBB' })
+    expect(map[NAME]).toBe('data:font/woff2;base64,BBB')
+  })
+
+  it('entries without a string payload are dropped, never poison the map', () => {
+    const map = toFontMap({ [PATH]: buildShape(123), [PATH + '.x']: null })
+    expect(Object.keys(map)).toEqual([])
+  })
+
+  it('END-TO-END D1 lock: build-shape font map inlines all 20 faces, zero fonts/ residue', () => {
+    const shape: Record<string, unknown> = {}
+    for (const name of allNames) {
+      shape[`/node_modules/katex/dist/fonts/${name}`] = buildShape(`data:font/woff2;base64,${name}`)
+    }
+    const { css, ok } = buildKatexCss(realCss, toFontMap(shape))
+    expect(ok).toBe(true)
+    expect(countOccurrences(css, 'url(data:font/woff2;base64,')).toBe(20)
+    expect(countOccurrences(css, "format('woff2')")).toBe(20)
+    expect(css).not.toContain('fonts/')
+    expect(css).not.toContain('.woff)')
+    expect(css).not.toContain('.ttf')
   })
 })
